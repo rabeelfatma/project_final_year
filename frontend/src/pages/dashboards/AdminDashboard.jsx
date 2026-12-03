@@ -1,9 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { 
   Layout, Users, GraduationCap, FileText, Activity, 
   Trash2, X, UserRound, UsersRound, ClipboardList,
-  UserPlus, Check, Ban
+  UserPlus, Check, Ban, ChevronLeft, ChevronRight
 } from 'lucide-react';
 import { 
   AreaChart, Area, BarChart, Bar, LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, 
@@ -17,8 +17,21 @@ import DashboardTopBar from '../../components/common/DashboardTopBar';
 import AIChatbot from '../../components/common/AIChatbot';
 import MessagePanel from '../../components/common/MessagePanel';
 import OverflowMenu from '../../components/ui/OverflowMenu';
+import SearchField from '../../components/ui/SearchField';
 import ProfilePage from '../account/ProfilePage';
 import SettingsPage from '../account/SettingsPage';
+import { getApiOrigin } from '../../utils/apiBase';
+import {
+  clampSubmissionPage,
+  goToNextSubmissionPage,
+  goToPreviousSubmissionPage,
+  submissionPageMeta,
+  submissionsTotalPages,
+} from '../../utils/submissionsPagination';
+
+const API_ORIGIN = getApiOrigin();
+const DIRECTORY_PAGE_SIZE = 8;
+const SEARCH_DEBOUNCE_MS = 300;
 
 export default function AdminDashboard() {
   const navigate = useNavigate();
@@ -43,6 +56,13 @@ export default function AdminDashboard() {
   const [rejectReason, setRejectReason] = useState('');
   const [rejectPermanent, setRejectPermanent] = useState(false);
   const [historyModal, setHistoryModal] = useState(null);
+  const [recordDetailModal, setRecordDetailModal] = useState(null);
+
+  const [directoryQuery, setDirectoryQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [directoryPage, setDirectoryPage] = useState(1);
+  const [directoryTotal, setDirectoryTotal] = useState(0);
+  const directoryRequestId = useRef(0);
 
   const applyRegistrationCounts = (payload) => {
     const ready = Number(payload?.readyForApprovalCount ?? payload?.pendingCount ?? 0) || 0;
@@ -58,8 +78,49 @@ export default function AdminDashboard() {
   const COLORS = ['var(--chart-primary)', 'var(--chart-secondary)', 'var(--chart-tertiary)', 'var(--chart-quaternary)'];
 
   useEffect(() => {
+    const next = directoryQuery.trim();
+    const timer = setTimeout(() => {
+      setDebouncedQuery((prev) => {
+        if (prev === next) return prev;
+        setDirectoryPage(1);
+        return next;
+      });
+    }, SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [directoryQuery]);
+
+  useEffect(() => {
+    setDirectoryQuery('');
+    setDebouncedQuery('');
+    setDirectoryPage(1);
+  }, [activeTab]);
+
+  useEffect(() => {
     fetchContent();
-  }, [activeTab, registrationFilter]);
+  }, [activeTab, registrationFilter, debouncedQuery, directoryPage]);
+
+  const buildDirectoryParams = () => {
+    const params = {
+      page: directoryPage,
+      pageSize: DIRECTORY_PAGE_SIZE,
+    };
+    if (debouncedQuery) params.q = debouncedQuery;
+    return params;
+  };
+
+  const directoryTotalPages =
+    directoryTotal === 0
+      ? 0
+      : submissionsTotalPages(directoryTotal, DIRECTORY_PAGE_SIZE);
+  const safeDirectoryPage =
+    directoryTotalPages === 0
+      ? 1
+      : clampSubmissionPage(directoryPage, directoryTotalPages);
+  const directoryRange = submissionPageMeta(
+    safeDirectoryPage,
+    DIRECTORY_PAGE_SIZE,
+    directoryTotal
+  );
 
   const fetchContent = async () => {
     setLoading(true);
@@ -87,29 +148,39 @@ export default function AdminDashboard() {
         const res = await adminService.getRegistrationRequests(registrationFilter);
         setRegistrationRequests(Array.isArray(res?.requests) ? res.requests : []);
         applyRegistrationCounts(res);
-      } else {
-        let data = [];
-        if (activeTab === 'Students') data = await adminService.getRecentUsers();
-        else if (activeTab === 'Teachers') data = await adminService.getAllTeachers();
-        else if (activeTab === 'Assignments') data = await adminService.getAllAssignments();
+      } else if (activeTab === 'Students' || activeTab === 'Teachers') {
+        const requestId = ++directoryRequestId.current;
+        const params = buildDirectoryParams();
+        const payload =
+          activeTab === 'Students'
+            ? await adminService.getAllStudents(params)
+            : await adminService.getAllTeachers(params);
+        if (requestId !== directoryRequestId.current) return;
 
         // Defense in depth: backend already filters; exclude pending/rejected if present.
-        if (
-          (activeTab === 'Students' || activeTab === 'Teachers') &&
-          Array.isArray(data)
-        ) {
-          data = data.filter(
-            (row) =>
-              row?.approvalStatus !== 'pending' &&
-              row?.approvalStatus !== 'rejected'
-          );
-        }
-
+        const rows = (payload.users || []).filter(
+          (row) =>
+            row?.approvalStatus !== 'pending' &&
+            row?.approvalStatus !== 'rejected'
+        );
+        setViewData(rows);
+        setDirectoryTotal(Number(payload.total) || 0);
+        const nextTotal = Number(payload.total) || 0;
+        const nextPages =
+          nextTotal === 0 ? 0 : submissionsTotalPages(nextTotal, DIRECTORY_PAGE_SIZE);
+        const nextPage =
+          nextPages === 0
+            ? 1
+            : clampSubmissionPage(Number(payload.page) || directoryPage, nextPages);
+        if (nextPage !== directoryPage) setDirectoryPage(nextPage);
+      } else if (activeTab === 'Assignments') {
+        const data = await adminService.getAllAssignments();
         setViewData(Array.isArray(data) ? data : []);
       }
     } catch (err) {
       console.error("Fetch Error:", err);
       setViewData([]);
+      setDirectoryTotal(0);
       if (activeTab === 'Registration Requests') setRegistrationRequests([]);
     } finally {
       setLoading(false);
@@ -394,15 +465,50 @@ export default function AdminDashboard() {
               actionId={registrationActionId}
               onApprove={(id) => handleRegistrationAction(id, 'approve')}
               onReject={(item) => openRejectModal(item)}
-              onViewHistory={(item) => setHistoryModal(item)}
+              onViewHistory={async (item) => {
+                setHistoryModal(item);
+                if (!item?.id) return;
+                try {
+                  const detail = await adminService.getRegistrationRequest(item.id);
+                  if (detail && detail.id) {
+                    setHistoryModal(detail);
+                  }
+                } catch (err) {
+                  console.error('Failed to refresh registration details:', err);
+                }
+              }}
             />
           </div>
+        ) : activeTab === 'Students' || activeTab === 'Teachers' ? (
+          <DirectoryManagementPanel
+            type={activeTab}
+            loading={loading}
+            data={viewData}
+            total={directoryTotal}
+            page={safeDirectoryPage}
+            totalPages={directoryTotalPages}
+            range={directoryRange}
+            query={directoryQuery}
+            onQueryChange={setDirectoryQuery}
+            onPageChange={setDirectoryPage}
+            onDelete={handleDelete}
+            onViewDetails={(item) =>
+              setRecordDetailModal({
+                ...item,
+                role: activeTab === 'Teachers' ? 'teacher' : 'student',
+              })
+            }
+          />
         ) : (
           <div className="space-y-4">
             <div className="flex flex-wrap justify-between items-center gap-3">
                 <p className="text-sm theme-muted">{viewData.length} records</p>
             </div>
-            <DataTable data={viewData} onDelete={handleDelete} type={activeTab} />
+            <DataTable
+              data={viewData}
+              onDelete={handleDelete}
+              type={activeTab}
+            />
           </div>
         )}
         </>
@@ -551,6 +657,7 @@ export default function AdminDashboard() {
                 </dd>
               </div>
             </dl>
+            <RegistrationProfileDetails user={historyModal} />
             <p className="qc-stat-label mb-2">Previous decisions</p>
             {Array.isArray(historyModal.applicationHistory) &&
             historyModal.applicationHistory.length > 0 ? (
@@ -592,7 +699,399 @@ export default function AdminDashboard() {
         </div>
       )}
 
+      {recordDetailModal && (
+        <div className="qc-modal-backdrop">
+          <div className="qc-modal max-w-lg">
+            <button
+              type="button"
+              onClick={() => setRecordDetailModal(null)}
+              className="absolute top-3 right-3 p-2 theme-muted hover:text-[var(--text)]"
+              aria-label="Close record details"
+            >
+              <X size={20} />
+            </button>
+            <h2 className="qc-page-title pr-10 mb-2">
+              {recordDetailModal.role === 'teacher' ? 'Teacher Details' : 'Student Details'}
+            </h2>
+            <p className="text-sm theme-muted mb-4 break-all">
+              {recordDetailModal.name} · {recordDetailModal.email}
+            </p>
+            <RegistrationProfileDetails user={recordDetailModal} />
+          </div>
+        </div>
+      )}
+
     </DashboardNavShell>
+  );
+}
+
+function displayOrNA(value) {
+  if (value == null) return 'N/A';
+  const text = String(value).trim();
+  return text ? text : 'N/A';
+}
+
+function profilePictureUrl(path) {
+  if (!path) return '';
+  const cleaned = String(path).replace(/^\/+/, '');
+  return `${API_ORIGIN}/${cleaned}?v=${encodeURIComponent(cleaned)}`;
+}
+
+function accountStatusLabel(user) {
+  const status = String(user?.approvalStatus || 'approved').toLowerCase();
+  if (status === 'pending') return 'Pending';
+  if (status === 'rejected') return 'Rejected';
+  return 'Approved';
+}
+
+function RegistrationProfileDetails({ user }) {
+  if (!user) return null;
+  const isStudent = user.role === 'student';
+  const isTeacher = user.role === 'teacher';
+  const teaching = Array.isArray(user.teachingInformation) ? user.teachingInformation : [];
+  const picture = profilePictureUrl(user.profilePicture);
+
+  return (
+    <div className="mb-4">
+      <p className="qc-stat-label mb-2">Registration profile</p>
+      <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+        <div>
+          <dt className="qc-stat-label">Full Name</dt>
+          <dd className="font-semibold">{displayOrNA(user.name)}</dd>
+        </div>
+        <div>
+          <dt className="qc-stat-label">Email Address</dt>
+          <dd className="break-all">{displayOrNA(user.email)}</dd>
+        </div>
+        {isStudent ? (
+          <>
+            <div>
+              <dt className="qc-stat-label">Registration Number</dt>
+              <dd className="font-semibold">{displayOrNA(user.registrationNumber)}</dd>
+            </div>
+            <div>
+              <dt className="qc-stat-label">Campus</dt>
+              <dd>{displayOrNA(user.campus)}</dd>
+            </div>
+            <div>
+              <dt className="qc-stat-label">Department</dt>
+              <dd>{displayOrNA(user.department)}</dd>
+            </div>
+            <div>
+              <dt className="qc-stat-label">Degree Program</dt>
+              <dd>{displayOrNA(user.degreeProgram || user.program)}</dd>
+            </div>
+            <div>
+              <dt className="qc-stat-label">Academic Session</dt>
+              <dd>{displayOrNA(user.academicSession)}</dd>
+            </div>
+            <div>
+              <dt className="qc-stat-label">Batch</dt>
+              <dd>{displayOrNA(user.batch)}</dd>
+            </div>
+            <div>
+              <dt className="qc-stat-label">Current Semester</dt>
+              <dd>{displayOrNA(user.currentSemester)}</dd>
+            </div>
+            <div>
+              <dt className="qc-stat-label">Section</dt>
+              <dd>{displayOrNA(user.section)}</dd>
+            </div>
+          </>
+        ) : null}
+        {isTeacher ? (
+          <>
+            <div>
+              <dt className="qc-stat-label">Faculty / Employee ID</dt>
+              <dd className="font-semibold">{displayOrNA(user.facultyEmployeeId)}</dd>
+            </div>
+            <div>
+              <dt className="qc-stat-label">Campus</dt>
+              <dd>{displayOrNA(user.campus)}</dd>
+            </div>
+            <div>
+              <dt className="qc-stat-label">Primary Department</dt>
+              <dd>{displayOrNA(user.department)}</dd>
+            </div>
+            <div>
+              <dt className="qc-stat-label">Designation</dt>
+              <dd>{displayOrNA(user.designation)}</dd>
+            </div>
+            <div className="sm:col-span-2">
+              <dt className="qc-stat-label">Contact Number</dt>
+              <dd>{displayOrNA(user.contactNumber)}</dd>
+            </div>
+          </>
+        ) : null}
+        <div>
+          <dt className="qc-stat-label">Account Status</dt>
+          <dd className="font-semibold">{accountStatusLabel(user)}</dd>
+        </div>
+        <div>
+          <dt className="qc-stat-label">Email Verification Status</dt>
+          <dd>{user.emailVerified === true ? 'Verified' : 'Unverified'}</dd>
+        </div>
+        <div className="sm:col-span-2">
+          <dt className="qc-stat-label mb-1">Profile Picture</dt>
+          <dd>
+            {picture ? (
+              <img
+                src={picture}
+                alt=""
+                className="w-16 h-16 rounded-qc object-cover border"
+                style={{ borderColor: 'var(--border)' }}
+              />
+            ) : (
+              <span className="theme-muted">N/A</span>
+            )}
+          </dd>
+        </div>
+      </dl>
+      {isTeacher ? (
+        <div className="mt-4">
+          <p className="qc-stat-label mb-2">Teaching Information</p>
+          <p className="text-xs theme-muted mb-2">
+            Each entry is independent and may target a different department or section
+            within the same campus.
+          </p>
+          {teaching.length > 0 ? (
+            <ul className="space-y-3 max-h-72 overflow-y-auto text-sm pr-1">
+              {teaching.map((entry, idx) => {
+                const courseCode = entry.courseCode || entry.code || entry.course_code || "";
+                return (
+                <li
+                  key={`${courseCode || 'course'}-${entry.department || 'dept'}-${entry.section || 'sec'}-${idx}`}
+                  className="rounded-lg border border-[var(--border)] px-3 py-2.5"
+                >
+                  <p className="font-semibold mb-2">
+                    Entry {idx + 1}
+                  </p>
+                  <dl className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                    <div>
+                      <dt className="qc-stat-label">Department</dt>
+                      <dd>{displayOrNA(entry.department)}</dd>
+                    </div>
+                    <div>
+                      <dt className="qc-stat-label">Degree Program</dt>
+                      <dd>{displayOrNA(entry.degreeProgram)}</dd>
+                    </div>
+                    <div>
+                      <dt className="qc-stat-label">Semester</dt>
+                      <dd>{displayOrNA(entry.semester)}</dd>
+                    </div>
+                    <div>
+                      <dt className="qc-stat-label">Subject Name</dt>
+                      <dd className="font-semibold">{displayOrNA(entry.subjectName)}</dd>
+                    </div>
+                    <div>
+                      <dt className="qc-stat-label">Course Code</dt>
+                      <dd className="font-semibold">{displayOrNA(courseCode)}</dd>
+                    </div>
+                    <div>
+                      <dt className="qc-stat-label">Credit Hours</dt>
+                      <dd>{displayOrNA(entry.creditHours)}</dd>
+                    </div>
+                    <div>
+                      <dt className="qc-stat-label">Course Type</dt>
+                      <dd>{displayOrNA(entry.courseType)}</dd>
+                    </div>
+                    <div>
+                      <dt className="qc-stat-label">Section</dt>
+                      <dd>{displayOrNA(entry.section)}</dd>
+                    </div>
+                    <div className="sm:col-span-2">
+                      <dt className="qc-stat-label">Academic Year</dt>
+                      <dd>{displayOrNA(entry.academicYear)}</dd>
+                    </div>
+                  </dl>
+                </li>
+              );
+              })}
+            </ul>
+          ) : (
+            <p className="text-sm theme-muted">No teaching entries recorded.</p>
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function DirectoryManagementPanel({
+  type,
+  loading,
+  data,
+  total,
+  page,
+  totalPages,
+  range,
+  query,
+  onQueryChange,
+  onPageChange,
+  onDelete,
+  onViewDetails,
+}) {
+  const isStudent = type === 'Students';
+  const hasSearch = Boolean(String(query || '').trim());
+  const showPagination = total > 0 && totalPages > 1;
+
+  return (
+    <div className="space-y-4">
+      <SearchField
+        value={query}
+        onChange={onQueryChange}
+        placeholder={isStudent ? 'Search students...' : 'Search teachers...'}
+        label={isStudent ? 'Search students' : 'Search teachers'}
+        className="max-w-md"
+      />
+      <p className="text-sm theme-muted">
+        {loading
+          ? 'Loading…'
+          : `${total} ${isStudent ? 'student' : 'teacher'}${total === 1 ? '' : 's'}`}
+      </p>
+
+      <DirectoryTable
+        type={type}
+        data={data}
+        loading={loading}
+        total={total}
+        hasSearch={hasSearch}
+        onDelete={onDelete}
+        onViewDetails={onViewDetails}
+      />
+
+      {showPagination ? (
+        <div className="qc-submissions-pagination !border-0 !px-0">
+          <p className="qc-submissions-pagination__meta">
+            Showing {range.from}–{range.to} of {range.total}
+          </p>
+          <div className="qc-submissions-pagination__controls">
+            <button
+              type="button"
+              className="qc-btn qc-btn-ghost"
+              disabled={page <= 1 || loading}
+              onClick={() =>
+                onPageChange((current) =>
+                  goToPreviousSubmissionPage(current, totalPages)
+                )
+              }
+              aria-label="Previous page"
+            >
+              <ChevronLeft size={14} aria-hidden="true" /> Previous
+            </button>
+            <span className="qc-submissions-pagination__page" aria-current="page">
+              {page} / {totalPages}
+            </span>
+            <button
+              type="button"
+              className="qc-btn qc-btn-ghost"
+              disabled={page >= totalPages || loading}
+              onClick={() =>
+                onPageChange((current) =>
+                  goToNextSubmissionPage(current, totalPages)
+                )
+              }
+              aria-label="Next page"
+            >
+              Next <ChevronRight size={14} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function DirectoryTable({ type, data, loading, total, hasSearch, onDelete, onViewDetails }) {
+  const isStudent = type === 'Students';
+  const colSpan = isStudent ? 9 : 8;
+
+  return (
+    <div className="qc-table-wrap">
+      <table className={`qc-table ${isStudent ? 'min-w-[980px]' : 'min-w-[920px]'}`}>
+        <thead>
+          <tr>
+            <th>Full Name</th>
+            <th>{isStudent ? 'Registration Number' : 'Faculty/Employee ID'}</th>
+            <th>Campus</th>
+            <th>{isStudent ? 'Department' : 'Primary Department'}</th>
+            <th>{isStudent ? 'Degree Program' : 'Designation'}</th>
+            <th>{isStudent ? 'Batch' : 'Contact Number'}</th>
+            <th>{isStudent ? 'Current Semester' : 'Teaching Subjects'}</th>
+            {isStudent ? <th>Section</th> : null}
+            <th className="text-center">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {data.length > 0 ? data.map((item) => (
+            <tr key={item._id}>
+              <td className="font-semibold">
+                {item.name || 'N/A'}
+                <div className="text-xs theme-muted font-normal break-all mt-0.5">{item.email || ''}</div>
+              </td>
+              <td className="theme-muted whitespace-nowrap">
+                {isStudent
+                  ? displayOrNA(item.registrationNumber)
+                  : displayOrNA(item.facultyEmployeeId)}
+              </td>
+              <td className="theme-muted text-xs whitespace-nowrap">{displayOrNA(item.campus)}</td>
+              <td className="theme-muted text-xs whitespace-nowrap">{displayOrNA(item.department)}</td>
+              <td className="theme-muted text-xs">
+                {isStudent
+                  ? displayOrNA(item.degreeProgram || item.program)
+                  : displayOrNA(item.designation)}
+              </td>
+              <td className="theme-muted text-xs whitespace-nowrap">
+                {isStudent ? displayOrNA(item.batch) : displayOrNA(item.contactNumber)}
+              </td>
+              <td className="theme-muted text-xs">
+                {isStudent
+                  ? displayOrNA(item.currentSemester)
+                  : (Array.isArray(item.teachingSubjects) && item.teachingSubjects.length
+                      ? item.teachingSubjects.join(', ')
+                      : displayOrNA(item.subject))}
+              </td>
+              {isStudent ? (
+                <td className="theme-muted text-xs whitespace-nowrap">{displayOrNA(item.section)}</td>
+              ) : null}
+              <td className="text-center whitespace-nowrap">
+                <div className="inline-flex items-center justify-center">
+                  <OverflowMenu
+                    label={`More actions for ${item.name || 'record'}`}
+                    items={[
+                      {
+                        id: `view-${item._id}`,
+                        label: 'View details',
+                        onSelect: () => onViewDetails(item),
+                      },
+                      {
+                        id: `delete-${item._id}`,
+                        label: 'Delete record',
+                        danger: true,
+                        icon: <Trash2 size={14} />,
+                        onSelect: () => onDelete(item._id),
+                      },
+                    ]}
+                  />
+                </div>
+              </td>
+            </tr>
+          )) : (
+            <tr>
+              <td colSpan={colSpan} className="qc-empty">
+                {loading
+                  ? `Loading ${type.toLowerCase()}…`
+                  : hasSearch
+                    ? `No matching ${type.toLowerCase()} found.`
+                    : total === 0
+                      ? `No approved ${type.toLowerCase()} yet. Pending and rejected accounts stay in Registration Requests.`
+                      : `No ${type.toLowerCase()} found.`}
+              </td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -711,6 +1210,15 @@ function RegistrationRequestsTable({ data, filter, actionId, onApprove, onReject
                   <div className="qc-table-actions__btns">
                     <button
                       type="button"
+                      onClick={() => onViewHistory?.(item)}
+                      className="qc-btn qc-btn-secondary !min-h-7 !px-2 !text-[11px] !gap-1"
+                      aria-label={`Review details for ${item.name}`}
+                      title="Review registration details"
+                    >
+                      Review
+                    </button>
+                    <button
+                      type="button"
                       disabled={Boolean(actionId) || item.emailVerified !== true}
                       onClick={() => onApprove(item.id)}
                       className="qc-btn qc-btn-secondary !min-h-7 !px-2 !text-[11px] !gap-1"
@@ -769,9 +1277,11 @@ function StatBox({ label, value, icon }) {
   );
 }
 
-function DataTable({ data, onDelete, type }) {
+function DataTable({ data, onDelete, type, onViewDetails }) {
   const isAssignment = type === 'Assignments';
   const isStudent = type === 'Students';
+  const isTeacher = type === 'Teachers';
+  const colSpan = isStudent ? 5 : 4;
 
   return (
     <div className="qc-table-wrap">
@@ -780,6 +1290,7 @@ function DataTable({ data, onDelete, type }) {
           <tr>
             <th>{isAssignment ? 'Title' : 'Full Name'}</th>
             <th>{isStudent ? 'Reg #' : (isAssignment ? 'Teacher' : 'Subject')}</th>
+            {isStudent ? <th>Campus</th> : null}
             <th>{isAssignment ? 'Due Date' : 'Dept'}</th>
             <th className="text-center">Actions</th>
           </tr>
@@ -794,26 +1305,38 @@ function DataTable({ data, onDelete, type }) {
               <td className="theme-muted whitespace-nowrap">
                 {isStudent ? (item.registrationNumber || 'N/A') : (isAssignment ? (item.teacherName || "Admin") : (item.subject || 'Not Assigned'))}
               </td>
+              {isStudent ? (
+                <td className="theme-muted text-xs whitespace-nowrap">{item.campus || 'N/A'}</td>
+              ) : null}
               <td className="theme-muted text-xs font-semibold uppercase tracking-wide whitespace-nowrap">
-                {isAssignment ? (item.deadline ? new Date(item.deadline).toLocaleDateString() : 'N/A') : (item.department || 'CS')}
+                {isAssignment ? (item.deadline ? new Date(item.deadline).toLocaleDateString() : 'N/A') : (item.department || 'N/A')}
               </td>
               <td className="text-center whitespace-nowrap">
                 <div className="inline-flex items-center justify-center">
                   <OverflowMenu
                     label={`More actions for ${isAssignment ? (item.title || 'assignment') : (item.name || 'record')}`}
-                    items={[{
-                      id: `delete-${item._id}`,
-                      label: isAssignment ? 'Delete assignment' : 'Delete record',
-                      danger: true,
-                      icon: <Trash2 size={14} />,
-                      onSelect: () => onDelete(item._id),
-                    }]}
+                    items={[
+                      ...((isStudent || isTeacher) && onViewDetails
+                        ? [{
+                            id: `view-${item._id}`,
+                            label: 'View details',
+                            onSelect: () => onViewDetails(item),
+                          }]
+                        : []),
+                      {
+                        id: `delete-${item._id}`,
+                        label: isAssignment ? 'Delete assignment' : 'Delete record',
+                        danger: true,
+                        icon: <Trash2 size={14} />,
+                        onSelect: () => onDelete(item._id),
+                      },
+                    ]}
                   />
                 </div>
               </td>
             </tr>
           )) : (
-            <tr><td colSpan="4" className="qc-empty">No {type} found.</td></tr>
+            <tr><td colSpan={colSpan} className="qc-empty">No {type} found.</td></tr>
           )}
         </tbody>
       </table>

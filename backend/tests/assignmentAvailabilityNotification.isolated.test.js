@@ -99,10 +99,25 @@ function createHarness() {
 
   const User = {
     find(filter) {
-      const rows = users.filter((u) => !filter.role || u.role === filter.role);
+      const rows = users.filter((u) => {
+        if (filter.role && u.role !== filter.role) return false;
+        const blocked = filter.approvalStatus?.$nin;
+        if (Array.isArray(blocked) && blocked.includes(u.approvalStatus)) return false;
+        return true;
+      });
       return {
         select() {
           return Promise.resolve(rows);
+        },
+      };
+    },
+    findById(id) {
+      const row = users.find((u) => String(u._id) === String(id)) || null;
+      return {
+        select() {
+          return {
+            lean: async () => row,
+          };
         },
       };
     },

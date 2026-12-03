@@ -49,6 +49,9 @@ export default function ProfileModal({ onClose, onSaved }) {
       localStorage.setItem("userName", data.name || profile.name);
       localStorage.setItem("userEmail", data.email || profile.email);
       if (data.profilePicture) localStorage.setItem("userProfilePicture", data.profilePicture);
+      window.dispatchEvent(
+        new CustomEvent("quickcheck:profile-saved", { detail: data })
+      );
       onSaved?.(data);
       onClose();
     } catch (error) {

@@ -7,7 +7,6 @@ import {
   Settings,
   Trash2,
   User,
-  UserCircle,
   X,
 } from "lucide-react";
 import api from "../../utils/api";
@@ -273,7 +272,7 @@ export default function DashboardTopBar({
     }
   };
 
-  const loadNotifications = async () => {
+  const loadNotifications = async ({ silent = false } = {}) => {
     if (!getInAppNotificationsEnabled()) {
       setNotifications([]);
       setNotificationsStatus("disabled");
@@ -284,7 +283,9 @@ export default function DashboardTopBar({
       setNotificationsStatus("unavailable");
       return;
     }
-    setNotificationsStatus("loading");
+    // Background polls must not flip status to "loading" — that unmounts the
+    // list and makes notifications appear to vanish every refresh cycle.
+    if (!silent) setNotificationsStatus("loading");
     try {
       const { data } = await api.get("/notifications");
       const next = Array.isArray(data) ? data : [];
@@ -293,6 +294,10 @@ export default function DashboardTopBar({
       setNotificationsStatus("ready");
     } catch (error) {
       console.error("Could not load notifications:", error);
+      if (silent) {
+        // Keep the last successful list; do not wipe on transient poll failures.
+        return;
+      }
       setNotifications([]);
       setNotificationsStatus("unavailable");
     }
@@ -302,8 +307,8 @@ export default function DashboardTopBar({
     if (!token) return undefined;
     loadProfile();
     if (notificationsEnabled) {
-      loadNotifications();
-      const timer = setInterval(loadNotifications, 10000);
+      loadNotifications({ silent: false });
+      const timer = setInterval(() => loadNotifications({ silent: true }), 10000);
       return () => clearInterval(timer);
     }
     setNotifications([]);
@@ -361,7 +366,10 @@ export default function DashboardTopBar({
     window.dispatchEvent(new CustomEvent("quickcheck:close-messages"));
     setMenuOpen(false);
     setNotificationsOpen(true);
-    if (notificationsEnabled) loadNotifications();
+    // Refresh quietly when we already have rows so open/close never blanks the panel.
+    if (notificationsEnabled) {
+      loadNotifications({ silent: notificationsStatus === "ready" });
+    }
   };
 
   const markAllRead = async () => {
@@ -431,6 +439,12 @@ export default function DashboardTopBar({
   const picture = profile.profilePicture
     ? `${API_ORIGIN}/${String(profile.profilePicture).replace(/^\/+/, "")}?v=${encodeURIComponent(profile.profilePicture)}`
     : "";
+  const initials = String(profile.name || "U")
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part.charAt(0).toUpperCase())
+    .join("") || "U";
 
   return (
     <>
@@ -492,7 +506,9 @@ export default function DashboardTopBar({
                 className="w-full h-full object-cover"
               />
             ) : (
-              <UserCircle size={20} className="accent-text" />
+              <span className="text-[10px] font-bold accent-text" aria-hidden="true">
+                {initials}
+              </span>
             )}
           </span>
           <span className="hidden sm:block min-w-0 text-left">

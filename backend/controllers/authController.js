@@ -4,6 +4,7 @@ const {
   ALLOWED_ROLES,
   normalizeRole,
   validatePasswordInput,
+  validatePasswordConfirmation,
   validateLoginPasswordInput,
   hashPassword,
   passwordsMatch,
@@ -17,10 +18,69 @@ const { assertWithinRateLimit, DEFAULT_WINDOW_MS } = require("../services/authRa
 const {
   toPublicReapplicationInfo,
 } = require("../utils/registrationApplication");
+const {
+  validateRegistrationProfile,
+  applyRegistrationProfile,
+} = require("../utils/registrationProfileValidation");
 
 function clientIp(req) {
   const resolved = req.ip || req.socket?.remoteAddress || "unknown";
   return String(resolved).replace(/^::ffff:/i, "");
+}
+
+async function assertUniqueRegistrationIdentifiers({
+  role,
+  profile,
+  excludeUserId = null,
+}) {
+  if (role === "student" && profile.registrationNumber) {
+    const query = { registrationNumber: profile.registrationNumber };
+    if (excludeUserId) query._id = { $ne: excludeUserId };
+    // Avoid .select() chaining so isolated mocks (plain async findOne) keep working.
+    const clash = await User.findOne(query);
+    if (clash) {
+      return {
+        ok: false,
+        status: 409,
+        message: "This Registration Number is already registered.",
+        code: "REGISTRATION_NUMBER_IN_USE",
+      };
+    }
+  }
+  if (role === "teacher" && profile.facultyEmployeeId) {
+    const query = { facultyEmployeeId: profile.facultyEmployeeId };
+    if (excludeUserId) query._id = { $ne: excludeUserId };
+    const clash = await User.findOne(query);
+    if (clash) {
+      return {
+        ok: false,
+        status: 409,
+        message: "This Faculty/Employee ID is already registered.",
+        code: "FACULTY_ID_IN_USE",
+      };
+    }
+  }
+  return { ok: true };
+}
+
+function duplicateKeyMessage(error) {
+  const key = error?.keyPattern ? Object.keys(error.keyPattern)[0] : "";
+  if (key === "registrationNumber") {
+    return {
+      message: "This Registration Number is already registered.",
+      code: "REGISTRATION_NUMBER_IN_USE",
+    };
+  }
+  if (key === "facultyEmployeeId") {
+    return {
+      message: "This Faculty/Employee ID is already registered.",
+      code: "FACULTY_ID_IN_USE",
+    };
+  }
+  return {
+    message: "Unable to create registration request for this email.",
+    code: "EMAIL_IN_USE",
+  };
 }
 
 // ==========================================
@@ -86,7 +146,6 @@ exports.registerUser = async (req, res) => {
       email: normalizedEmail,
       password: hashedPassword,
       role: userRole,
-      department: department || "CS",
       program: program || null,
       subject: subject || null,
       // Admin-created accounts are immediately eligible to log in.
@@ -98,20 +157,19 @@ exports.registerUser = async (req, res) => {
       approvedBy: req.user?._id || null,
     };
 
-    if (userRole === "student") {
-      const date = new Date();
-      const month = date.getMonth();
-      const year = date.getFullYear().toString().slice(-2);
-      const season = month < 6 ? "SP" : "FA";
-      const deptCode = (department || "CS") === "SE" ? "BSE" : "BCS";
+    // Department is optional here; never force CS/SE. Phase 2 will collect campus-scoped departments.
+    if (typeof department === "string" && department.trim()) {
+      newUserPayload.department = department.trim();
+    }
 
-      const count = await User.countDocuments({
-        role: "student",
-        department: department || "CS"
-      });
-
-      const sequence = (count + 1).toString().padStart(3, "0");
-      newUserPayload.registrationNumber = `${season}${year}-${deptCode}-${sequence}`;
+    // Do not auto-generate university Roll Numbers (registrationNumber).
+    // Preserve any explicitly supplied value from admin tooling only.
+    if (
+      userRole === "student" &&
+      typeof req.body?.registrationNumber === "string" &&
+      req.body.registrationNumber.trim()
+    ) {
+      newUserPayload.registrationNumber = req.body.registrationNumber.trim();
     }
 
     const user = await User.create(newUserPayload);
@@ -265,7 +323,7 @@ exports.loginUser = async (req, res) => {
 // ==========================================
 exports.requestPublicSignup = async (req, res) => {
   try {
-    const { name, email, password, role } = req.body || {};
+    const { name, email, password, confirmPassword, role } = req.body || {};
     const {
       getEmailConfig,
     } = require("../services/transactionalEmail");
@@ -307,6 +365,24 @@ exports.requestPublicSignup = async (req, res) => {
     const passwordCheck = validatePasswordInput(password);
     if (!passwordCheck.ok) {
       return res.status(400).json({ message: passwordCheck.message });
+    }
+    const confirmCheck = validatePasswordConfirmation(
+      passwordCheck.password,
+      confirmPassword
+    );
+    if (!confirmCheck.ok) {
+      return res.status(400).json({
+        message: confirmCheck.message,
+        code: confirmCheck.code,
+      });
+    }
+
+    const profileCheck = validateRegistrationProfile(userRole, req.body || {});
+    if (!profileCheck.ok) {
+      return res.status(400).json({
+        message: profileCheck.message,
+        code: profileCheck.code || "PROFILE_INVALID",
+      });
     }
 
     const ip = clientIp(req);
@@ -386,15 +462,26 @@ exports.requestPublicSignup = async (req, res) => {
       });
     }
 
+    const uniqueCheck = await assertUniqueRegistrationIdentifiers({
+      role: userRole,
+      profile: profileCheck.profile,
+    });
+    if (!uniqueCheck.ok) {
+      return res.status(uniqueCheck.status).json({
+        message: uniqueCheck.message,
+        code: uniqueCheck.code,
+      });
+    }
+
     const hashedPassword = await hashPassword(passwordCheck.password);
 
     const submittedAt = new Date();
+    // Public registration: no department default and no auto-generated Roll Number.
     const newUserPayload = {
       name: trimmedName,
       email: normalizedEmail,
       password: hashedPassword,
       role: userRole,
-      department: "CS",
       approvalStatus: "pending",
       isAllowedLogin: false,
       emailVerified: false,
@@ -409,17 +496,10 @@ exports.requestPublicSignup = async (req, res) => {
       applicationAttempt: 1,
       lastSubmittedAt: submittedAt,
       applicationHistory: [],
+      profilePicture: "",
     };
 
-    if (userRole === "student") {
-      const date = new Date();
-      const month = date.getMonth();
-      const year = date.getFullYear().toString().slice(-2);
-      const season = month < 6 ? "SP" : "FA";
-      const count = await User.countDocuments({ role: "student", department: "CS" });
-      const sequence = (count + 1).toString().padStart(3, "0");
-      newUserPayload.registrationNumber = `${season}${year}-BCS-${sequence}`;
-    }
+    applyRegistrationProfile(newUserPayload, profileCheck.profile, userRole);
 
     const created = await User.create(newUserPayload);
 
@@ -455,9 +535,8 @@ exports.requestPublicSignup = async (req, res) => {
     });
   } catch (error) {
     if (error.code === 11000) {
-      return res.status(400).json({
-        message: "Unable to create registration request for this email.",
-      });
+      const dup = duplicateKeyMessage(error);
+      return res.status(409).json(dup);
     }
     console.error("SERVER ERROR DURING PUBLIC SIGNUP:", error.message);
     return res.status(500).json({ message: "Database or server error" });
@@ -555,6 +634,14 @@ exports.reapplyPublicSignup = async (req, res) => {
       return res.status(400).json({
         message: "Only Teacher or Student registration requests are accepted",
         code: "INVALID_ROLE",
+      });
+    }
+
+    const profileCheck = validateRegistrationProfile(requestedRole, req.body || {});
+    if (!profileCheck.ok) {
+      return res.status(400).json({
+        message: profileCheck.message,
+        code: profileCheck.code || "PROFILE_INVALID",
       });
     }
 
@@ -684,6 +771,18 @@ exports.reapplyPublicSignup = async (req, res) => {
       }
     }
 
+    const uniqueCheck = await assertUniqueRegistrationIdentifiers({
+      role: requestedRole,
+      profile: profileCheck.profile,
+      excludeUserId: user._id,
+    });
+    if (!uniqueCheck.ok) {
+      return res.status(uniqueCheck.status).json({
+        message: uniqueCheck.message,
+        code: uniqueCheck.code,
+      });
+    }
+
     // Ownership of the (possibly new) inbox is proven by verification email.
     // Never accept client-supplied approval, verification, or permanent-reject flags.
     const previousAttempt = Number(user.applicationAttempt) >= 1
@@ -723,26 +822,16 @@ exports.reapplyPublicSignup = async (req, res) => {
       user.pendingEmail = null;
     }
 
-    if (requestedRole === "student" && !user.registrationNumber) {
-      const date = new Date();
-      const month = date.getMonth();
-      const year = date.getFullYear().toString().slice(-2);
-      const season = month < 6 ? "SP" : "FA";
-      const count = await User.countDocuments({ role: "student", department: "CS" });
-      const sequence = (count + 1).toString().padStart(3, "0");
-      user.registrationNumber = `${season}${year}-BCS-${sequence}`;
-    }
+    // Persist corrected role-specific registration profile (no auto Roll Numbers).
+    applyRegistrationProfile(user, profileCheck.profile, requestedRole);
 
     // Preserve reapplicationDisabled (false here) and full applicationHistory.
     try {
       await user.save();
     } catch (err) {
       if (err && err.code === 11000) {
-        return res.status(409).json({
-          message:
-            "Email already registered.",
-          code: "EMAIL_IN_USE",
-        });
+        const dup = duplicateKeyMessage(err);
+        return res.status(409).json(dup);
       }
       throw err;
     }

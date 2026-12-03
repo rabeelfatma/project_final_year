@@ -1,5 +1,26 @@
 const mongoose = require("mongoose");
 
+/** Teacher registration teaching entries (system-managed academicYear). */
+const teachingInformationSchema = new mongoose.Schema(
+  {
+    department: { type: String, required: true, trim: true },
+    degreeProgram: { type: String, required: true, trim: true },
+    semester: { type: Number, required: true, min: 1, max: 8 },
+    subjectName: { type: String, required: true, trim: true },
+    courseCode: { type: String, required: true, trim: true },
+    creditHours: { type: Number, required: true, min: 0.5, max: 6 },
+    courseType: {
+      type: String,
+      required: true,
+      enum: ["Theory", "Lab"],
+    },
+    section: { type: String, required: true, trim: true },
+    // Provisional: UTC calendar year at submission until an academic calendar is defined.
+    academicYear: { type: String, required: true, trim: true },
+  },
+  { _id: false }
+);
+
 const userSchema = new mongoose.Schema(
   {
     name: { type: String, required: true },
@@ -36,18 +57,51 @@ const userSchema = new mongoose.Schema(
       default: "student"
     },
 
+    // Free-form department string validated against campus catalog on public signup.
+    // No default — public registration must not auto-assign CS.
     department: {
       type: String,
-      enum: ["CS", "SE"],
-      default: "CS"
+      trim: true,
+      default: null,
+    },
+
+    campus: {
+      type: String,
+      trim: true,
+      default: null,
     },
 
     program: { type: String },
+    degreeProgram: { type: String, trim: true, default: null },
 
+    // Manually entered university Registration/Roll Number (students). Never auto-generated.
     registrationNumber: {
       type: String,
       unique: true,
-      sparse: true // ✅ Yeh zaroori hai conflict se bachne ke liye
+      sparse: true,
+      trim: true,
+      uppercase: true,
+    },
+
+    academicSession: { type: String, trim: true, default: null },
+    // Derived server-side from Academic Session start year.
+    batch: { type: String, trim: true, default: null },
+    currentSemester: { type: Number, min: 1, max: 8, default: null },
+    section: { type: String, trim: true, default: null },
+
+    // Teacher identity / employment
+    facultyEmployeeId: {
+      type: String,
+      unique: true,
+      sparse: true,
+      trim: true,
+      uppercase: true,
+    },
+    designation: { type: String, trim: true, default: null },
+    contactNumber: { type: String, trim: true, default: null },
+    teachingInformation: {
+      type: [teachingInformationSchema],
+      default: [],
     },
 
     isAllowedLogin: { type: Boolean, default: true },

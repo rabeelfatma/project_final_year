@@ -8,8 +8,9 @@ router.use(protect, authorize('admin'));
 router.get('/insights', adminCtrl.getSystemInsights);
 
 // List Routes (Matched with controller names)
-router.get('/users/recent', adminCtrl.getRecentUsers); 
-router.get('/teachers', adminCtrl.getAllTeachers);    
+router.get('/users/recent', adminCtrl.getRecentUsers);
+router.get('/students', adminCtrl.getAllStudents);
+router.get('/teachers', adminCtrl.getAllTeachers);
 router.get('/assignments', adminCtrl.getAllAssignments);
 
 // CRUD Routes
@@ -20,6 +21,7 @@ router.delete('/assignments/:id', adminCtrl.deleteAssignment);
 
 // QC-17A public registration approval
 router.get('/registration-requests', adminCtrl.listRegistrationRequests);
+router.get('/registration-requests/:id', adminCtrl.getRegistrationRequest);
 router.post('/registration-requests/:id/approve', adminCtrl.approveRegistrationRequest);
 router.post('/registration-requests/:id/reject', adminCtrl.rejectRegistrationRequest);
 

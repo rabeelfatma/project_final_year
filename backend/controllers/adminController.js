@@ -13,7 +13,14 @@ const {
     submittedAtFor,
     buildHistoryEntry,
     toAdminRegistrationRequest,
+    ADMIN_REGISTRATION_REQUEST_SELECT,
 } = require('../utils/registrationApplication');
+const {
+    buildStudentDirectoryQuery,
+    buildTeacherDirectoryQuery,
+    toAdminStudentRow,
+    toAdminTeacherRow,
+} = require('../utils/adminDirectoryQuery');
 
 /* =========================================================
    1. DASHBOARD INSIGHTS
@@ -21,8 +28,9 @@ const {
 exports.getSystemInsights = async (req, res) => {
     try {
         const totalUsers = await User.countDocuments();
-        const totalTeachers = await User.countDocuments({ role: 'teacher' });
-        const totalStudents = await User.countDocuments({ role: 'student' });
+        // Dashboard counts match Students/Teachers pages (approved-only).
+        const totalTeachers = await User.countDocuments(approvedRoleFilter('teacher'));
+        const totalStudents = await User.countDocuments(approvedRoleFilter('student'));
         const totalAssignments = await Assignment.countDocuments();
 
         // Keep the existing department distribution data unchanged.
@@ -84,16 +92,36 @@ exports.getSystemInsights = async (req, res) => {
 };
 
 /* =========================================================
-   2. TEACHERS (Updated to ensure Subject is fetched)
+   2. TEACHERS — approved-only directory with search/filters/pagination
 ========================================================= */
 exports.getAllTeachers = async (req, res) => {
     try {
-        // Approved Teachers only — pending/rejected stay in Registration Requests.
-        const teachers = await User.find(approvedRoleFilter('teacher'))
-            .select('name email subject department role createdAt') // Explicitly select subject
+        const built = buildTeacherDirectoryQuery(req.query || {});
+        const { filter, pageSize, select } = built;
+        const total = await User.countDocuments(filter);
+        const totalPages = total === 0 ? 0 : Math.ceil(total / pageSize);
+        const page =
+            totalPages === 0 ? 1 : Math.min(Math.max(1, built.page), totalPages);
+        const skip = (page - 1) * pageSize;
+
+        const rows = await User.find(filter)
+            .select(select)
+            .sort({ name: 1, createdAt: -1 })
+            .skip(skip)
+            .limit(pageSize)
             .lean();
 
-        res.json(teachers);
+        const users = rows.map(toAdminTeacherRow).filter(Boolean);
+
+        res.json({
+            users,
+            // Backward-compatible array alias for older clients.
+            teachers: users,
+            total,
+            page,
+            pageSize,
+            totalPages,
+        });
     } catch (err) {
         console.error(err);
         res.status(500).json({ message: "Error fetching teachers" });
@@ -101,21 +129,44 @@ exports.getAllTeachers = async (req, res) => {
 };
 
 /* =========================================================
-   3. STUDENTS 
+   3. STUDENTS — approved-only directory with search/pagination
 ========================================================= */
-exports.getRecentUsers = async (req, res) => {
+exports.getAllStudents = async (req, res) => {
     try {
-        // Approved Students only — pending/rejected stay in Registration Requests.
-        const students = await User.find(approvedRoleFilter('student'))
-            .select('-password')
-            .sort({ createdAt: -1 })
+        const built = buildStudentDirectoryQuery(req.query || {});
+        const { filter, pageSize, select } = built;
+        const total = await User.countDocuments(filter);
+        const totalPages = total === 0 ? 0 : Math.ceil(total / pageSize);
+        const page =
+            totalPages === 0 ? 1 : Math.min(Math.max(1, built.page), totalPages);
+        const skip = (page - 1) * pageSize;
+
+        const rows = await User.find(filter)
+            .select(select)
+            .sort({ name: 1, createdAt: -1 })
+            .skip(skip)
+            .limit(pageSize)
             .lean();
 
-        res.json(students);
+        const users = rows.map(toAdminStudentRow).filter(Boolean);
+
+        res.json({
+            users,
+            students: users,
+            total,
+            page,
+            pageSize,
+            totalPages,
+        });
     } catch (err) {
         console.error(err);
         res.status(500).json({ message: "Error fetching students" });
     }
+};
+
+/** @deprecated Prefer getAllStudents — kept for older admin clients. */
+exports.getRecentUsers = async (req, res) => {
+    return exports.getAllStudents(req, res);
 };
 
 /* =========================================================
@@ -177,8 +228,12 @@ exports.addUser = async (req, res) => {
             password: await hashPassword(passwordCheck.password),
             role: userRole,
             subject: userRole === "teacher" ? subject : undefined,
-            department: department || "CS"
         });
+
+        // Department is optional; never force CS. CS/SE remain valid when supplied.
+        if (typeof department === "string" && department.trim()) {
+            newUser.department = department.trim();
+        }
 
         if (userRole === "student" && registrationNumber) {
             newUser.registrationNumber = registrationNumber;
@@ -284,9 +339,7 @@ exports.listRegistrationRequests = async (req, res) => {
         }
 
         const users = await User.find(filter)
-            .select(
-                "name email role approvalStatus createdAt approvedAt rejectedAt isAllowedLogin emailVerified emailVerifiedAt rejectionReason reapplicationDisabled applicationAttempt lastSubmittedAt applicationHistory previousName previousEmail previousRole pendingEmail"
-            )
+            .select(ADMIN_REGISTRATION_REQUEST_SELECT)
             .sort({ lastSubmittedAt: -1, createdAt: -1 })
             .lean();
 
@@ -317,6 +370,29 @@ exports.listRegistrationRequests = async (req, res) => {
     } catch (err) {
         console.error("LIST REGISTRATION REQUESTS ERROR:", err);
         res.status(500).json({ message: "Failed to load registration requests" });
+    }
+};
+
+/** Single Application Details payload — always includes full registration profile fields. */
+exports.getRegistrationRequest = async (req, res) => {
+    try {
+        const id = String(req.params.id || "").trim();
+        if (!id) {
+            return res.status(400).json({ message: "Registration request id is required." });
+        }
+
+        const user = await User.findById(id)
+            .select(ADMIN_REGISTRATION_REQUEST_SELECT)
+            .lean();
+
+        if (!user || !["teacher", "student"].includes(user.role)) {
+            return res.status(404).json({ message: "Registration request not found." });
+        }
+
+        return res.json(toAdminRegistrationRequest(user));
+    } catch (err) {
+        console.error("GET REGISTRATION REQUEST ERROR:", err);
+        return res.status(500).json({ message: "Failed to load registration request" });
     }
 };
 

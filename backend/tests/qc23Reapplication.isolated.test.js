@@ -6,6 +6,61 @@ const fs = require("node:fs");
 const path = require("node:path");
 const Module = require("module");
 const { describe, it, beforeEach } = require("node:test");
+const {
+  validStudentProfile,
+  validTeacherProfile,
+} = require("./fixtures/registrationProfiles");
+
+let __regSeq = 200;
+function enrichRegistrationBody(body) {
+  if (!body || typeof body !== "object") return body;
+  const role = body.role;
+  if (role === "admin") return body;
+  __regSeq += 1;
+  if (role === "teacher") {
+    if (body.facultyEmployeeId) {
+      return { confirmPassword: body.confirmPassword || body.password, ...body };
+    }
+    return {
+      confirmPassword: body.password,
+      ...validTeacherProfile({
+        facultyEmployeeId: `FAC-ISB-${__regSeq}`,
+      }),
+      ...body,
+      confirmPassword: body.confirmPassword || body.password,
+    };
+  }
+  if (role === "student") {
+    if (body.registrationNumber) {
+      return { confirmPassword: body.confirmPassword || body.password, ...body };
+    }
+    return {
+      confirmPassword: body.password,
+      ...validStudentProfile({
+        registrationNumber: `FA22-BSE-${String(__regSeq).padStart(3, "0")}`,
+      }),
+      ...body,
+      confirmPassword: body.confirmPassword || body.password,
+    };
+  }
+  return body;
+}
+
+function withEnrichedBodies(auth) {
+  const wrap =
+    (fn) =>
+    async (req, res) => {
+      if (req && req.body) {
+        req.body = enrichRegistrationBody(req.body);
+      }
+      return fn(req, res);
+    };
+  return {
+    ...auth,
+    requestPublicSignup: wrap(auth.requestPublicSignup.bind(auth)),
+    reapplyPublicSignup: wrap(auth.reapplyPublicSignup.bind(auth)),
+  };
+}
 
 const root = path.join(__dirname, "..", "..");
 const userModelPath = path.join(root, "backend", "models", "User.js");
@@ -120,6 +175,35 @@ function installEmailMocks({ sendOk = true } = {}) {
   };
 }
 
+function adaptUserMockForProfileUniqueness(userMock) {
+  if (!userMock || typeof userMock.findOne !== "function") return userMock;
+  const originalFindOne = userMock.findOne.bind(userMock);
+  userMock.findOne = async (query) => {
+    const hit = await originalFindOne(query);
+    if (!hit || !query || typeof query !== "object") return hit;
+    if (query.registrationNumber) {
+      if (
+        !hit.registrationNumber ||
+        String(hit.registrationNumber).toUpperCase() !==
+          String(query.registrationNumber).toUpperCase()
+      ) {
+        return null;
+      }
+    }
+    if (query.facultyEmployeeId) {
+      if (
+        !hit.facultyEmployeeId ||
+        String(hit.facultyEmployeeId).toUpperCase() !==
+          String(query.facultyEmployeeId).toUpperCase()
+      ) {
+        return null;
+      }
+    }
+    return hit;
+  };
+  return userMock;
+}
+
 function loadAuthController(userMock, { sendOk = true } = {}) {
   delete require.cache[controllerPath];
   delete require.cache[userPath];
@@ -129,11 +213,12 @@ function loadAuthController(userMock, { sendOk = true } = {}) {
   delete require.cache[rateLimitModelPath];
   delete require.cache[rateLimitServicePath];
   installEmailMocks({ sendOk });
+  const adaptedMock = adaptUserMockForProfileUniqueness(userMock);
 
   const originalLoad = Module._load;
   Module._load = function (request, parent, isMain) {
     if (request === "../models/User" || request.endsWith(`${path.sep}models${path.sep}User.js`)) {
-      return userMock;
+      return adaptedMock;
     }
     if (request === "../utils/tokenUtils" || request.endsWith(`${path.sep}utils${path.sep}tokenUtils.js`)) {
       return () => "test-jwt-token";
@@ -157,7 +242,7 @@ function loadAuthController(userMock, { sendOk = true } = {}) {
   };
 
   try {
-    return require(controllerPath);
+    return withEnrichedBodies(require(controllerPath));
   } finally {
     Module._load = originalLoad;
   }

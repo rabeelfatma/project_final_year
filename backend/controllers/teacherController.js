@@ -2136,16 +2136,18 @@ exports.getStudents = async (req, res) => {
   try {
 
     // Approved Students only — pending/rejected stay in Registration Requests.
+    // Match by Teaching Information (not primary department alone).
+    const { filterStudentsForTeacher } = require("../utils/teachingMatch");
+
+    const teacher = await User.findById(req.user._id)
+      .select("campus department teachingInformation role")
+      .lean();
 
     const students = await User.find(approvedRoleFilter("student")).select(
-
-      "name email registrationNumber"
-
+      "name email registrationNumber campus department degreeProgram program currentSemester section academicSession"
     );
 
-
-
-    res.json(students || []);
+    res.json(filterStudentsForTeacher(students || [], teacher));
 
   } catch (error) {
 

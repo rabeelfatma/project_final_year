@@ -20,21 +20,27 @@ const {
   hasValidTeacherMarks,
   redactSubmissionForStudent,
 } = require("../utils/publicationVisibility");
+const { studentMatchesAssignment } = require("../utils/teachingMatch");
 
 // Students only — marks/feedback shown after teacher publish.
 router.use(protect, authorize("student"));
 
 const PUBLISHED = ["PUBLISHED"];
+const TEACHER_MATCH_FIELDS = "campus department teachingInformation subject role";
 
 router.get("/dashboard-stats", async (req, res) => {
   try {
     const [assignments, submissions] = await Promise.all([
-      Assignment.find({ status: "active" }).select("title subject points createdAt startDate deadline"),
+      Assignment.find({ status: "active" })
+        .select("title subject points createdAt startDate deadline teacher status")
+        .populate("teacher", TEACHER_MATCH_FIELDS)
+        .lean(),
       Submission.find({ student: req.user._id }).populate("assignment", "title subject points"),
     ]);
     const now = Date.now();
     const visibleAssignments = assignments.filter((assignment) =>
-      evaluateAssignmentWindow(assignment.startDate, assignment.deadline, now).visibleToStudent
+      evaluateAssignmentWindow(assignment.startDate, assignment.deadline, now).visibleToStudent &&
+      studentMatchesAssignment(req.user, assignment, assignment.teacher)
     );
     const visibleIds = new Set(visibleAssignments.map((assignment) => String(assignment._id)));
     const submittedCount = submissions.length;
@@ -98,7 +104,11 @@ router.get("/assignments", async (req, res) => {
     await flushAssignmentAvailabilityNotifications({ limit: 20 });
     const now = Date.now();
     // Active assignments only. Deactive = teacher-hidden drafts/closed items.
-    const assignments = await Assignment.find({ status: "active" }).sort({ createdAt: -1 }).lean();
+    // Visibility also requires Teaching Information match (not primary department alone).
+    const assignments = await Assignment.find({ status: "active" })
+      .populate("teacher", TEACHER_MATCH_FIELDS)
+      .sort({ createdAt: -1 })
+      .lean();
     const finalAssignments = (
       await Promise.all(
       assignments.map(async (assignment) => {
@@ -108,6 +118,9 @@ router.get("/assignments", async (req, res) => {
           now
         );
         if (!windowState.visibleToStudent) return null;
+        if (!studentMatchesAssignment(req.user, assignment, assignment.teacher)) {
+          return null;
+        }
         const submission = await Submission.findOne({
           assignment: assignment._id,
           student: req.user._id,
@@ -244,10 +257,18 @@ router.post("/submissions/bulk-delete", async (req, res) => {
 router.post("/assignments/:id/submit", upload.single("file"), async (req, res) => {
   let createdTextStored = null;
   try {
-    const assignment = await Assignment.findById(req.params.id);
+    const assignment = await Assignment.findById(req.params.id).populate(
+      "teacher",
+      TEACHER_MATCH_FIELDS
+    );
     if (!assignment) return res.status(404).json({ message: "Assignment not found" });
     if (assignment.status !== "active") {
       return res.status(400).json({ message: "This assignment is not active." });
+    }
+    if (!studentMatchesAssignment(req.user, assignment, assignment.teacher)) {
+      return res.status(403).json({
+        message: "This assignment is not available for your campus, department, or section.",
+      });
     }
 
     const windowState = evaluateAssignmentWindow(

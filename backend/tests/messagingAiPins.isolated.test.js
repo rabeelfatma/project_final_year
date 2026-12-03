@@ -147,7 +147,14 @@ describe("messageController pin + read (mocked stores)", () => {
             lean: async () => rows.filter((user) => String(user._id) !== "u-me"),
           };
         },
-        findById: async (id) => users.find((user) => String(user._id) === String(id)) || null,
+        findById(id) {
+          const doc = users.find((user) => String(user._id) === String(id)) || null;
+          return {
+            select() {
+              return Promise.resolve(doc);
+            },
+          };
+        },
       },
     };
 
@@ -351,6 +358,9 @@ describe("frontend selection contracts", () => {
     assert.match(source, /\/messages\/pins\//);
     assert.match(source, /conversation-read/);
     assert.match(source, /unreadOnly/);
+    assert.match(source, /onDoubleClick/);
+    assert.match(source, /selectionMode/);
+    assert.doesNotMatch(source, />\s*Manage\s*</);
   });
 
   it("AIChatbot searches history and patches meta for rename/pin", () => {

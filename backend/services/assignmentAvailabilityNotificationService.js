@@ -11,6 +11,8 @@
  */
 
 const { evaluateAssignmentWindow } = require("../utils/assignmentAvailability");
+const { studentMatchesTeacher } = require("../utils/teachingMatch");
+const { approvedRoleFilter } = require("../utils/approvedUserQuery");
 
 function assignmentIdVariants(assignmentId) {
   const raw = assignmentId?._id || assignmentId;
@@ -87,8 +89,23 @@ async function claimAssignmentAvailabilityNotify(Assignment, assignmentId, nowMs
   );
 }
 
-async function listEligibleStudents(User) {
-  return User.find({ role: "student" }).select("_id");
+async function listEligibleStudents(User, assignment) {
+  const teacherId = assignment?.teacher?._id || assignment?.teacher;
+  let teacher = null;
+  if (teacherId) {
+    teacher = await User.findById(teacherId)
+      .select("campus department teachingInformation role")
+      .lean();
+  }
+
+  const students = await User.find(approvedRoleFilter("student")).select(
+    "_id campus department degreeProgram program currentSemester section academicSession"
+  );
+
+  if (!teacher) return students;
+  return students.filter((student) =>
+    studentMatchesTeacher(student, teacher, assignment?.subject)
+  );
 }
 
 /**
@@ -121,7 +138,7 @@ async function notifyAssignmentAvailable(assignment, deps = {}) {
     return { notified: 0, skipped: true, reason: "already-claimed" };
   }
 
-  const students = await listEligibleStudents(User);
+  const students = await listEligibleStudents(User, claimed);
   let notified = 0;
   let duplicates = 0;
 

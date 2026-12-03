@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Bell, CheckCheck, Moon, Palette, Settings, Sun, UserCircle, X, Monitor, MessageCircle, Bot, Trash2 } from "lucide-react";
+import { Bell, CheckCheck, Moon, Palette, Settings, Sun, X, Monitor, MessageCircle, Bot, Trash2 } from "lucide-react";
 import { useTheme } from "../../context/ThemeContext";
 import api from "../../utils/api";
 import ProfileModal from "../profile/ProfileModal";
@@ -45,7 +45,20 @@ export default function SidebarControls({ role }) {
     loadProfile();
     loadNotifications();
     const timer = setInterval(loadNotifications, 5000);
-    return () => clearInterval(timer);
+    const onProfileSaved = (event) => {
+      const data = event.detail;
+      if (!data) return;
+      setProfile({
+        name: data.name || "User",
+        email: data.email || "",
+        profilePicture: data.profilePicture || "",
+      });
+    };
+    window.addEventListener("quickcheck:profile-saved", onProfileSaved);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("quickcheck:profile-saved", onProfileSaved);
+    };
   }, [token]);
 
   useEffect(() => {
@@ -99,17 +112,26 @@ export default function SidebarControls({ role }) {
     localStorage.setItem("userEmail", data?.email || "");
     if (data?.registrationNumber) localStorage.setItem("userRegNo", data.registrationNumber);
     if (data?.profilePicture) localStorage.setItem("userProfilePicture", data.profilePicture);
+    window.dispatchEvent(
+      new CustomEvent("quickcheck:profile-saved", { detail: data })
+    );
   };
 
   const unread = notifications.filter((n) => !n.read).length;
   const picture = profile.profilePicture ? `${API_ORIGIN}/${String(profile.profilePicture).replace(/^\/+/, "")}?v=${encodeURIComponent(profile.profilePicture)}` : "";
+  const initials = String(profile.name || "U")
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part.charAt(0).toUpperCase())
+    .join("") || "U";
 
   return (
     <>
       <div className="mt-auto pt-5 border-t" style={{ borderColor: "var(--border)" }}>
         <button type="button" onClick={() => setProfileOpen(true)} className="w-full flex items-center gap-3 p-3 rounded-2xl theme-surface border hover:border-[var(--accent)] transition-all text-left">
           <div className="w-10 h-10 rounded-xl overflow-hidden border flex items-center justify-center accent-soft shrink-0" style={{ borderColor: "var(--border)" }}>
-            {picture ? <img src={picture} alt="Profile" className="w-full h-full object-cover" /> : <UserCircle size={23} className="accent-text" />}
+            {picture ? <img src={picture} alt="Profile" className="w-full h-full object-cover" /> : <span className="text-xs font-bold accent-text" aria-hidden="true">{initials}</span>}
           </div>
           <div className="min-w-0">
             <p className="text-xs font-black truncate">{profile.name}</p>

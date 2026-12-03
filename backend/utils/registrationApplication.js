@@ -6,6 +6,47 @@
 
 const MAX_REJECTION_REASON_LENGTH = 500;
 
+/**
+ * Fields required by Admin Application Details.
+ * Keep listRegistrationRequests / detail fetches in sync with this list.
+ */
+const ADMIN_REGISTRATION_REQUEST_SELECT = [
+  "name",
+  "email",
+  "role",
+  "approvalStatus",
+  "createdAt",
+  "approvedAt",
+  "rejectedAt",
+  "isAllowedLogin",
+  "emailVerified",
+  "emailVerifiedAt",
+  "rejectionReason",
+  "reapplicationDisabled",
+  "applicationAttempt",
+  "lastSubmittedAt",
+  "applicationHistory",
+  "previousName",
+  "previousEmail",
+  "previousRole",
+  "pendingEmail",
+  // Student / Teacher registration profile (Phase 2)
+  "registrationNumber",
+  "campus",
+  "department",
+  "program",
+  "degreeProgram",
+  "batch",
+  "academicSession",
+  "currentSemester",
+  "section",
+  "facultyEmployeeId",
+  "designation",
+  "contactNumber",
+  "teachingInformation",
+  "profilePicture",
+].join(" ");
+
 function sanitizeRejectionReason(reason) {
   if (reason == null) return null;
   if (typeof reason !== "string") return null;
@@ -52,6 +93,45 @@ function buildHistoryEntry({
   };
 }
 
+function mapTeachingEntry(entry) {
+  if (!entry) return null;
+  // Prefer courseCode; accept rare legacy aliases without inventing values.
+  const courseCode = entry.courseCode || entry.code || entry.course_code || "";
+  return {
+    department: entry.department || "",
+    degreeProgram: entry.degreeProgram || "",
+    semester: entry.semester ?? "",
+    subjectName: entry.subjectName || entry.subject || "",
+    courseCode: courseCode ? String(courseCode) : "",
+    creditHours: entry.creditHours ?? "",
+    courseType: entry.courseType || "",
+    section: entry.section || "",
+    academicYear: entry.academicYear || null,
+  };
+}
+
+function registrationProfileFields(user) {
+  const teaching = Array.isArray(user?.teachingInformation)
+    ? user.teachingInformation.map(mapTeachingEntry).filter(Boolean)
+    : [];
+  return {
+    registrationNumber: user?.registrationNumber || "",
+    campus: user?.campus || "",
+    department: user?.department || "",
+    degreeProgram: user?.degreeProgram || user?.program || "",
+    program: user?.program || user?.degreeProgram || "",
+    batch: user?.batch || "",
+    academicSession: user?.academicSession || "",
+    currentSemester: user?.currentSemester ?? "",
+    section: user?.section || "",
+    facultyEmployeeId: user?.facultyEmployeeId || "",
+    designation: user?.designation || "",
+    contactNumber: user?.contactNumber || "",
+    teachingInformation: teaching,
+    profilePicture: user?.profilePicture || "",
+  };
+}
+
 /** Safe payload for a rejected applicant considering reapplication. */
 function toPublicReapplicationInfo(user) {
   if (!user) return null;
@@ -63,6 +143,7 @@ function toPublicReapplicationInfo(user) {
     name: user.name || "",
     rejectionReason: user.rejectionReason || null,
     applicationAttempt: currentAttempt(user),
+    ...registrationProfileFields(user),
   };
 }
 
@@ -121,15 +202,18 @@ function toAdminRegistrationRequest(user) {
     previousEmail: user.previousEmail || null,
     previousRole: user.previousRole || null,
     applicationHistory: history,
+    ...registrationProfileFields(user),
   };
 }
 
 module.exports = {
   MAX_REJECTION_REASON_LENGTH,
+  ADMIN_REGISTRATION_REQUEST_SELECT,
   sanitizeRejectionReason,
   currentAttempt,
   submittedAtFor,
   buildHistoryEntry,
   toPublicReapplicationInfo,
   toAdminRegistrationRequest,
+  registrationProfileFields,
 };

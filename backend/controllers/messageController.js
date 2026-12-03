@@ -4,6 +4,11 @@ const User = require("../models/User");
 const ConversationPin = require("../models/ConversationPin");
 const { create: createNotification } = require("./notificationController");
 const storedFiles = require("../utils/storedFiles");
+const {
+  isMessagingEligibleUser,
+  messagingDirectoryFilter,
+  messagingForbiddenPayload,
+} = require("../utils/messagingEligibility");
 
 async function removeMessageFile(stored) {
   if (!stored) return;
@@ -29,12 +34,41 @@ function peerIdFromMessage(message, me) {
   return "";
 }
 
+function assertSenderCanMessage(req, res) {
+  if (isMessagingEligibleUser(req.user)) return true;
+  res.status(403).json(messagingForbiddenPayload("sender"));
+  return false;
+}
+
+async function loadEligibleRecipient(recipientId, selfId) {
+  if (!recipientId || !mongoose.Types.ObjectId.isValid(String(recipientId))) {
+    return { error: { status: 400, body: { message: "Choose a valid recipient." } } };
+  }
+  if (String(recipientId) === String(selfId)) {
+    return { error: { status: 400, body: { message: "Choose a valid recipient." } } };
+  }
+  const recipient = await User.findById(recipientId).select(
+    "_id name role approvalStatus email"
+  );
+  if (!recipient) {
+    return { error: { status: 400, body: { message: "Choose a valid recipient." } } };
+  }
+  if (!isMessagingEligibleUser(recipient)) {
+    return {
+      error: { status: 403, body: messagingForbiddenPayload("recipient") },
+    };
+  }
+  return { recipient };
+}
+
 exports.users = async (req, res) => {
   try {
+    if (!assertSenderCanMessage(req, res)) return;
+
     const me = req.user._id;
     const [users, pins, recent] = await Promise.all([
-      User.find({ _id: { $ne: me } })
-        .select("name email role registrationNumber profilePicture")
+      User.find(messagingDirectoryFilter(me))
+        .select("name email role registrationNumber profilePicture approvalStatus")
         .sort({ name: 1 })
         .lean(),
       ConversationPin.find({ owner: me, pinned: true }).select("peer pinnedAt").lean(),
@@ -68,6 +102,7 @@ exports.users = async (req, res) => {
       meta.set(peerId, existing);
     }
 
+    const eligibleIds = new Set(users.map((user) => String(user._id)));
     const rows = users.map((user) => {
       const id = String(user._id);
       const info = meta.get(id) || {
@@ -85,6 +120,7 @@ exports.users = async (req, res) => {
       };
     });
 
+    // Keep pin rows only for eligible peers (drop pins to pending/rejected accounts).
     rows.sort((a, b) => {
       if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
       const aTime = a.lastMessageAt ? new Date(a.lastMessageAt).getTime() : 0;
@@ -93,7 +129,7 @@ exports.users = async (req, res) => {
       return String(a.name || "").localeCompare(String(b.name || ""));
     });
 
-    res.json(rows);
+    res.json(rows.filter((row) => eligibleIds.has(String(row._id))));
   } catch (e) {
     res.status(500).json({ message: "Unable to load users" });
   }
@@ -101,18 +137,44 @@ exports.users = async (req, res) => {
 
 exports.list = async (req, res) => {
   try {
-    const rows = await Message.find({
-      $or: [{ sender: req.user._id }, { recipient: req.user._id }],
-    })
-      .populate("sender", "name email role profilePicture")
-      .populate("recipient", "name email role profilePicture")
-      .sort({ createdAt: 1 })
-      .limit(300);
-    // Do not mark every conversation read on load — mark per peer when opened.
+    if (!assertSenderCanMessage(req, res)) return;
+
+    const me = req.user._id;
+    const peerId = String(req.query.peerId || "").trim();
+    let query = { $or: [{ sender: me }, { recipient: me }] };
+    let limit = 400;
+
+    if (peerId) {
+      if (!mongoose.Types.ObjectId.isValid(peerId)) {
+        return res.status(400).json({ message: "A valid conversation peer is required." });
+      }
+      if (String(peerId) === String(me)) {
+        return res.status(400).json({ message: "Invalid conversation peer." });
+      }
+      query = {
+        $or: [
+          { sender: me, recipient: peerId },
+          { sender: peerId, recipient: me },
+        ],
+      };
+      limit = 500;
+    }
+
+    // Newest-first fetch so recent threads are not pushed out by old history,
+    // then reverse for chronological UI rendering.
+    const rows = await Message.find(query)
+      .populate("sender", "name email role profilePicture approvalStatus")
+      .populate("recipient", "name email role profilePicture approvalStatus")
+      .sort({ createdAt: -1 })
+      .limit(limit)
+      .lean();
+
+    rows.reverse();
+
     res.json(
       rows.map((row) => ({
-        ...row.toObject(),
-        isMine: String(row.sender?._id || row.sender) === String(req.user._id),
+        ...row,
+        isMine: String(row.sender?._id || row.sender) === String(me),
       }))
     );
   } catch (e) {
@@ -122,6 +184,8 @@ exports.list = async (req, res) => {
 
 exports.markConversationRead = async (req, res) => {
   try {
+    if (!assertSenderCanMessage(req, res)) return;
+
     const peerId = String(req.body?.peerId || req.params.peerId || "").trim();
     if (!peerId || !mongoose.Types.ObjectId.isValid(peerId)) {
       return res.status(400).json({ message: "A valid conversation peer is required." });
@@ -141,6 +205,8 @@ exports.markConversationRead = async (req, res) => {
 
 exports.listPins = async (req, res) => {
   try {
+    if (!assertSenderCanMessage(req, res)) return;
+
     const pins = await ConversationPin.find({ owner: req.user._id, pinned: true })
       .select("peer pinnedAt")
       .lean();
@@ -158,6 +224,8 @@ exports.listPins = async (req, res) => {
 
 exports.setPin = async (req, res) => {
   try {
+    if (!assertSenderCanMessage(req, res)) return;
+
     const peerId = String(req.params.peerId || "").trim();
     if (!peerId || !mongoose.Types.ObjectId.isValid(peerId)) {
       return res.status(400).json({ message: "A valid peer id is required." });
@@ -165,8 +233,11 @@ exports.setPin = async (req, res) => {
     if (String(peerId) === String(req.user._id)) {
       return res.status(400).json({ message: "You cannot pin yourself." });
     }
-    const peer = await User.findById(peerId).select("_id");
+    const peer = await User.findById(peerId).select("_id name role approvalStatus");
     if (!peer) return res.status(404).json({ message: "User not found." });
+    if (!isMessagingEligibleUser(peer)) {
+      return res.status(403).json(messagingForbiddenPayload("recipient"));
+    }
 
     const pinned = req.body?.pinned !== false && req.body?.pinned !== "false";
     if (!pinned) {
@@ -197,75 +268,106 @@ exports.setPin = async (req, res) => {
   }
 };
 
-exports.sendText = async (req,res) => {
+exports.sendText = async (req, res) => {
   try {
-    const recipient = await User.findById(req.body.recipient).select("_id name role");
-    if (!recipient || String(recipient._id) === String(req.user._id)) return res.status(400).json({message:"Choose a valid recipient."});
+    if (!assertSenderCanMessage(req, res)) return;
+
+    const loaded = await loadEligibleRecipient(req.body.recipient, req.user._id);
+    if (loaded.error) {
+      return res.status(loaded.error.status).json(loaded.error.body);
+    }
+    const { recipient } = loaded;
     const text = String(req.body.text || "").trim();
-    if (!text) return res.status(400).json({message:"Message cannot be empty."});
-    const message = await Message.create({sender:req.user._id,recipient:recipient._id,text});
+    if (!text) return res.status(400).json({ message: "Message cannot be empty." });
+    const message = await Message.create({
+      sender: req.user._id,
+      recipient: recipient._id,
+      text,
+    });
     await createNotification({
       recipient: recipient._id,
       title: `New message from ${req.user.name}`,
-      message: text.slice(0,120),
-      type:"message",
-      meta:{messageId:message._id},
-      url:"/dashboard/" + recipient.role
+      message: text.slice(0, 120),
+      type: "message",
+      meta: { messageId: message._id },
+      url: "/dashboard/" + recipient.role,
     });
     res.status(201).json(message);
-  } catch(e) { res.status(500).json({message:"Message could not be sent",error:e.message}); }
+  } catch (e) {
+    res.status(500).json({ message: "Message could not be sent", error: e.message });
+  }
 };
 
-exports.sendVoice = async (req,res) => {
+exports.sendVoice = async (req, res) => {
   try {
-    if (!req.file) return res.status(400).json({message:"Voice recording is missing."});
-    const recipient = await User.findById(req.body.recipient).select("_id name role");
-    if (!recipient || String(recipient._id) === String(req.user._id)) return res.status(400).json({message:"Choose a valid recipient."});
+    if (!assertSenderCanMessage(req, res)) return;
+
+    if (!req.file) return res.status(400).json({ message: "Voice recording is missing." });
+    const loaded = await loadEligibleRecipient(req.body.recipient, req.user._id);
+    if (loaded.error) {
+      return res.status(loaded.error.status).json(loaded.error.body);
+    }
+    const { recipient } = loaded;
     const voiceFile = `uploads/messages/${req.file.filename}`;
-    // Store a player-safe MIME (strip codecs=…); browsers need a plain audio/* type.
-    const rawMime = String(req.file.mimetype || "audio/webm").split(";")[0].trim() || "audio/webm";
+    const rawMime =
+      String(req.file.mimetype || "audio/webm").split(";")[0].trim() || "audio/webm";
     const mimeType = rawMime === "video/webm" ? "audio/webm" : rawMime;
     const message = await Message.create({
-      sender:req.user._id, recipient:recipient._id, voiceFile,
-      originalFileName:req.file.originalname || "voice-message.webm",
-      mimeType
+      sender: req.user._id,
+      recipient: recipient._id,
+      voiceFile,
+      originalFileName: req.file.originalname || "voice-message.webm",
+      mimeType,
     });
     await createNotification({
-      recipient:recipient._id,
-      title:`Voice message from ${req.user.name}`,
-      message:"You received a new voice message.",
-      type:"message",
-      meta:{messageId:message._id},
-      url:"/dashboard/" + recipient.role
+      recipient: recipient._id,
+      title: `Voice message from ${req.user.name}`,
+      message: "You received a new voice message.",
+      type: "message",
+      meta: { messageId: message._id },
+      url: "/dashboard/" + recipient.role,
     });
     res.status(201).json(message);
-  } catch(e) { res.status(500).json({message:"Voice message could not be sent",error:e.message}); }
+  } catch (e) {
+    res.status(500).json({ message: "Voice message could not be sent", error: e.message });
+  }
 };
 
-
-exports.updateText = async (req,res) => {
+exports.updateText = async (req, res) => {
   try {
+    if (!assertSenderCanMessage(req, res)) return;
+
     const text = String(req.body.text || "").trim();
-    if (!text) return res.status(400).json({message:"Message cannot be empty."});
-    const message = await Message.findOne({ _id:req.params.id, sender:req.user._id });
-    if (!message) return res.status(404).json({message:"Message not found or you are not the sender."});
-    if (message.voiceFile) return res.status(400).json({message:"Voice messages cannot be edited."});
+    if (!text) return res.status(400).json({ message: "Message cannot be empty." });
+    const message = await Message.findOne({ _id: req.params.id, sender: req.user._id });
+    if (!message) {
+      return res.status(404).json({ message: "Message not found or you are not the sender." });
+    }
+    if (message.voiceFile) {
+      return res.status(400).json({ message: "Voice messages cannot be edited." });
+    }
     message.text = text;
     message.editedAt = new Date();
     await message.save();
     res.json(message);
-  } catch(e) { res.status(500).json({message:"Message could not be edited",error:e.message}); }
+  } catch (e) {
+    res.status(500).json({ message: "Message could not be edited", error: e.message });
+  }
 };
-
 
 exports.removeMany = async (req, res) => {
   try {
-    const ids = Array.isArray(req.body?.ids) ? req.body.ids.filter(Boolean).slice(0, 200) : [];
+    if (!assertSenderCanMessage(req, res)) return;
+
+    const ids = Array.isArray(req.body?.ids)
+      ? req.body.ids.filter(Boolean).slice(0, 200)
+      : [];
     if (!ids.length) return res.status(400).json({ message: "No messages selected." });
 
+    // Preserve existing ownership: sender OR recipient of each message may delete it.
     const rows = await Message.find({
       _id: { $in: ids },
-      $or: [{ sender: req.user._id }, { recipient: req.user._id }]
+      $or: [{ sender: req.user._id }, { recipient: req.user._id }],
     });
 
     for (const message of rows) {
@@ -281,26 +383,36 @@ exports.removeMany = async (req, res) => {
 
 exports.clearAll = async (req, res) => {
   try {
-    const rows = await Message.find({ $or: [{ sender: req.user._id }, { recipient: req.user._id }] });
+    if (!assertSenderCanMessage(req, res)) return;
+
+    const rows = await Message.find({
+      $or: [{ sender: req.user._id }, { recipient: req.user._id }],
+    });
     for (const message of rows) {
       await removeMessageFile(message.voiceFile);
     }
-    await Message.deleteMany({ $or: [{ sender: req.user._id }, { recipient: req.user._id }] });
+    await Message.deleteMany({
+      $or: [{ sender: req.user._id }, { recipient: req.user._id }],
+    });
     res.json({ success: true, deleted: rows.length });
   } catch (e) {
     res.status(500).json({ message: "Messages could not be cleared", error: e.message });
   }
 };
 
-exports.remove = async (req,res) => {
+exports.remove = async (req, res) => {
   try {
+    if (!assertSenderCanMessage(req, res)) return;
+
     const message = await Message.findOne({
-      _id:req.params.id,
-      $or:[{sender:req.user._id},{recipient:req.user._id}]
+      _id: req.params.id,
+      $or: [{ sender: req.user._id }, { recipient: req.user._id }],
     });
-    if (!message) return res.status(404).json({message:"Message not found."});
+    if (!message) return res.status(404).json({ message: "Message not found." });
     await removeMessageFile(message.voiceFile);
     await message.deleteOne();
-    res.json({success:true,message:"Message deleted."});
-  } catch(e) { res.status(500).json({message:"Message could not be deleted",error:e.message}); }
+    res.json({ success: true, message: "Message deleted." });
+  } catch (e) {
+    res.status(500).json({ message: "Message could not be deleted", error: e.message });
+  }
 };

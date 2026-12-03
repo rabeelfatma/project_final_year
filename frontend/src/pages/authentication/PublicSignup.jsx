@@ -1,6 +1,6 @@
-import { useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { Eye, EyeOff } from "lucide-react";
+import { Children, useEffect, useMemo, useRef, useState } from "react";
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { Camera, ChevronDown, Eye, EyeOff, Plus, Trash2, UserCircle } from "lucide-react";
 import InputField from "../../components/ui/InputField";
 import Button from "../../components/ui/Button";
 import Alert from "../../components/ui/Alert";
@@ -11,6 +11,28 @@ import {
   PASSWORD_HINT,
 } from "../../utils/validators";
 import { getApiBaseUrl } from "../../utils/apiBase";
+import {
+  CAMPUSES,
+  COURSE_TYPES,
+  SEMESTER_OPTIONS,
+  buildStudentPayload,
+  buildTeacherPayload,
+  departmentsForCampus,
+  deriveBatchFromAcademicSession,
+  emptyTeachingEntry,
+  validateStudentProfileFields,
+  validateTeacherProfileFields,
+} from "../../utils/registrationProfile";
+import {
+  PROFILE_PICTURE_ACCEPT,
+  stashDeferredProfilePicture,
+  validateProfilePictureFile,
+} from "../../utils/deferredProfilePicture";
+
+function normalizeSignupRole(value) {
+  const role = String(value || "").trim().toLowerCase();
+  return role === "teacher" || role === "student" ? role : "";
+}
 
 /** Conflict codes that replace the registration form with a status panel. */
 const BLOCKING_STATUS_CODES = new Set([
@@ -19,6 +41,53 @@ const BLOCKING_STATUS_CODES = new Set([
   "ALREADY_REGISTERED",
   "REGISTRATION_PERMANENTLY_REJECTED",
 ]);
+
+const EMPTY_STUDENT_FIELDS = {
+  registrationNumber: "",
+  campus: "",
+  department: "",
+  degreeProgram: "",
+  academicSession: "",
+  currentSemester: "",
+  section: "",
+};
+
+const EMPTY_TEACHER_FIELDS = {
+  facultyEmployeeId: "",
+  campus: "",
+  department: "",
+  designation: "",
+  contactNumber: "",
+  teachingInformation: [emptyTeachingEntry()],
+};
+
+function buildInitialForm(role) {
+  const base = {
+    name: "",
+    email: "",
+    password: "",
+    confirmPassword: "",
+    role,
+  };
+  if (role === "teacher") {
+    return {
+      ...base,
+      ...EMPTY_STUDENT_FIELDS,
+      ...EMPTY_TEACHER_FIELDS,
+      campus: "",
+      department: "",
+      teachingInformation: [emptyTeachingEntry()],
+    };
+  }
+  return {
+    ...base,
+    ...EMPTY_TEACHER_FIELDS,
+    ...EMPTY_STUDENT_FIELDS,
+    campus: "",
+    department: "",
+    teachingInformation: [emptyTeachingEntry()],
+  };
+}
 
 function messageForSignupConflict(data) {
   const code = data?.code;
@@ -47,10 +116,7 @@ function messageForSignupConflict(data) {
     );
   }
   if (code === "ALREADY_REGISTERED") {
-    return (
-      data.message ||
-      "Email already registered."
-    );
+    return data.message || "Email already registered.";
   }
   if (code === "REGISTRATION_PERMANENTLY_REJECTED") {
     return (
@@ -59,10 +125,18 @@ function messageForSignupConflict(data) {
     );
   }
   if (code === "EMAIL_IN_USE") {
-    return (
-      data.message ||
-      "Email already registered."
-    );
+    return data.message || "Email already registered.";
+  }
+  if (
+    code === "REGISTRATION_NUMBER_IN_USE" ||
+    code === "FACULTY_ID_IN_USE" ||
+    code === "DEPARTMENT_CAMPUS_MISMATCH" ||
+    code === "TEACHING_REQUIRED" ||
+    code === "TEACHING_DUPLICATE" ||
+    code === "PROFILE_INVALID" ||
+    code === "ROLE_FIELD_MISMATCH"
+  ) {
+    return data.message || "Please correct the registration details and try again.";
   }
   if (code === "PASSWORD_MISMATCH" || code === "PASSWORD_CONFIRM_REQUIRED") {
     return data.message || "Passwords do not match.";
@@ -114,16 +188,248 @@ function StatusPanel({ title, children, tone = "info" }) {
   );
 }
 
+function FieldLabel({ htmlFor, children, required = false }) {
+  return (
+    <label
+      htmlFor={htmlFor}
+      className="block text-[11px] font-bold uppercase tracking-widest text-slate-500 mb-1"
+    >
+      {children}
+      {required ? " *" : ""}
+    </label>
+  );
+}
+
+function parseSelectOptions(children) {
+  return Children.toArray(children)
+    .filter((child) => child && typeof child === "object" && "props" in child)
+    .map((child) => ({
+      value: child.props.value == null ? "" : String(child.props.value),
+      label: child.props.children,
+      disabled: Boolean(child.props.disabled),
+    }));
+}
+
+/** Custom select: always opens downward with a visible chevron; not clipped by the card. */
+function SelectField({
+  id,
+  name,
+  value,
+  onChange,
+  children,
+  disabled = false,
+  hasError = false,
+  selectKey,
+}) {
+  const options = useMemo(() => parseSelectOptions(children), [children]);
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef(null);
+  const listId = `${id || name || "select"}-listbox`;
+  const selected =
+    options.find((opt) => opt.value === String(value ?? "")) || options[0] || null;
+
+  useEffect(() => {
+    setOpen(false);
+  }, [selectKey, disabled]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onPointerDown = (event) => {
+      if (!rootRef.current?.contains(event.target)) setOpen(false);
+    };
+    const onKeyDown = (event) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
+  const emitChange = (nextValue) => {
+    if (disabled) return;
+    onChange?.({
+      target: { name, value: nextValue },
+      currentTarget: { name, value: nextValue },
+    });
+    setOpen(false);
+  };
+
+  return (
+    <div
+      key={selectKey}
+      className={`qc-select ${open ? "is-open" : ""} ${disabled ? "is-disabled" : ""}`}
+      ref={rootRef}
+    >
+      <button
+        type="button"
+        id={id || name}
+        name={name}
+        disabled={disabled}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={listId}
+        className={`qc-field qc-field-select qc-select-trigger ${hasError ? "qc-field--invalid" : ""}`}
+        onClick={() => {
+          if (!disabled) setOpen((prev) => !prev);
+        }}
+      >
+        <span className={`qc-select-value ${selected?.value ? "" : "is-placeholder"}`}>
+          {selected?.label || "Select"}
+        </span>
+        <ChevronDown size={16} className="qc-select-chevron" aria-hidden="true" />
+      </button>
+      {open && !disabled ? (
+        <ul
+          id={listId}
+          className="qc-select-menu"
+          role="listbox"
+          aria-labelledby={id || name}
+        >
+          {options.map((opt) => (
+            <li key={`${name}-${opt.value || "empty"}`}>
+              <button
+                type="button"
+                role="option"
+                aria-selected={String(value ?? "") === opt.value}
+                disabled={opt.disabled}
+                className={`qc-select-option ${
+                  String(value ?? "") === opt.value ? "is-selected" : ""
+                }`}
+                onClick={() => emitChange(opt.value)}
+              >
+                {opt.label}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {/* Keep native select for progressive enhancement / form semantics without UI */}
+      <select
+        name={name}
+        value={value}
+        disabled={disabled}
+        tabIndex={-1}
+        aria-hidden="true"
+        className="qc-select-native-mirror"
+        onChange={onChange}
+      >
+        {children}
+      </select>
+    </div>
+  );
+}
+
+function FormField({ className = "", children }) {
+  return <div className={`qc-auth-field ${className}`.trim()}>{children}</div>;
+}
+
+function ProfilePicturePicker({
+  previewUrl,
+  fileName,
+  error,
+  onSelect,
+  onClear,
+}) {
+  return (
+    <div className={`qc-profile-picture-corner ${fieldErrorClass(Boolean(error))}`}>
+      <div className="qc-profile-picture-preview qc-profile-picture-preview--circle">
+        {previewUrl ? (
+          <img src={previewUrl} alt="Selected profile preview" />
+        ) : (
+          <UserCircle size={28} className="text-sky-400" aria-hidden="true" />
+        )}
+      </div>
+      <div className="qc-profile-picture-actions">
+        <p className="qc-profile-picture-title">Profile Picture</p>
+        <div className="qc-profile-picture-buttons">
+          <label className="qc-profile-picture-choose">
+            <Camera size={14} />
+            {fileName ? "Change Image" : "Choose Image"}
+            <input
+              id="profilePicture"
+              name="profilePicture"
+              type="file"
+              accept={PROFILE_PICTURE_ACCEPT}
+              hidden
+              onChange={(e) => onSelect(e.target.files?.[0] || null)}
+            />
+          </label>
+          {fileName ? (
+            <button type="button" className="qc-profile-picture-clear" onClick={onClear}>
+              Remove
+            </button>
+          ) : null}
+        </div>
+        {error ? (
+          <p className="qc-field-error-text" role="alert">
+            {error}
+          </p>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function profileFromReapplication(info, role) {
+  const teaching = Array.isArray(info?.teachingInformation)
+    ? info.teachingInformation.map((entry) => ({
+        department: entry?.department || "",
+        degreeProgram: entry?.degreeProgram || "",
+        semester: entry?.semester != null ? String(entry.semester) : "",
+        subjectName: entry?.subjectName || "",
+        courseCode: entry?.courseCode || "",
+        creditHours: entry?.creditHours != null ? String(entry.creditHours) : "",
+        courseType: entry?.courseType || "",
+        section: entry?.section || "",
+      }))
+    : [emptyTeachingEntry()];
+
+  if (role === "teacher") {
+    return {
+      ...EMPTY_STUDENT_FIELDS,
+      facultyEmployeeId: info?.facultyEmployeeId || "",
+      campus: info?.campus || "",
+      department: info?.department || "",
+      designation: info?.designation || "",
+      contactNumber: info?.contactNumber || "",
+      teachingInformation: teaching.length ? teaching : [emptyTeachingEntry()],
+    };
+  }
+
+  return {
+    ...EMPTY_TEACHER_FIELDS,
+    registrationNumber: info?.registrationNumber || "",
+    campus: info?.campus || "",
+    department: info?.department || "",
+    degreeProgram: info?.degreeProgram || info?.program || "",
+    academicSession: info?.academicSession || "",
+    currentSemester:
+      info?.currentSemester != null && info.currentSemester !== ""
+        ? String(info.currentSemester)
+        : "",
+    section: info?.section || "",
+    teachingInformation: [emptyTeachingEntry()],
+  };
+}
+
 export default function PublicSignup() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
   const submitLock = useRef(false);
-  const [form, setForm] = useState({
-    name: "",
-    email: "",
-    password: "",
-    confirmPassword: "",
-    role: "student",
-  });
+
+  const routeRole = useMemo(() => {
+    return (
+      normalizeSignupRole(searchParams.get("role")) ||
+      normalizeSignupRole(location.state?.role) ||
+      ""
+    );
+  }, [searchParams, location.state]);
+
+  const [form, setForm] = useState(() => buildInitialForm(routeRole));
   const [fieldErrors, setFieldErrors] = useState({});
   const [msg, setMsg] = useState("");
   const [success, setSuccess] = useState(false);
@@ -136,9 +442,64 @@ export default function PublicSignup() {
   const [reapplyMode, setReapplyMode] = useState(false);
   const [resubmitted, setResubmitted] = useState(false);
   const [showReapplyForm, setShowReapplyForm] = useState(false);
-  // Locked identity from the rejected account — never overwritten by editable form fields.
   const [lockedAccountEmail, setLockedAccountEmail] = useState("");
   const [lockedAccountId, setLockedAccountId] = useState("");
+  const [profilePictureFile, setProfilePictureFile] = useState(null);
+  const [profilePicturePreview, setProfilePicturePreview] = useState("");
+  const [profilePictureError, setProfilePictureError] = useState("");
+
+  useEffect(() => {
+    if (!profilePictureFile) {
+      setProfilePicturePreview("");
+      return undefined;
+    }
+    const url = URL.createObjectURL(profilePictureFile);
+    setProfilePicturePreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [profilePictureFile]);
+
+  const handleProfilePictureSelect = (file) => {
+    if (!file) {
+      setProfilePictureFile(null);
+      setProfilePictureError("");
+      return;
+    }
+    const check = validateProfilePictureFile(file);
+    if (!check.ok) {
+      setProfilePictureFile(null);
+      setProfilePictureError(check.message);
+      return;
+    }
+    setProfilePictureError("");
+    setProfilePictureFile(check.file);
+  };
+
+  // Keep form role locked to the route role for fresh signup (no on-form role toggle).
+  useEffect(() => {
+    if (reapplyMode || success || resubmitted) return;
+    if (!routeRole) return;
+    setForm((prev) => {
+      if (prev.role === routeRole) return prev;
+      setProfilePictureFile(null);
+      setProfilePictureError("");
+      return {
+        ...buildInitialForm(routeRole),
+        name: prev.name,
+        email: prev.email,
+        password: prev.password,
+        confirmPassword: prev.confirmPassword,
+      };
+    });
+  }, [routeRole, reapplyMode, success, resubmitted]);
+
+  const departmentOptions = useMemo(
+    () => departmentsForCampus(form.campus),
+    [form.campus]
+  );
+  const derivedBatch = deriveBatchFromAcademicSession(form.academicSession);
+  const activeRole = normalizeSignupRole(form.role);
+  const roleTitle =
+    activeRole === "teacher" ? "Teacher Registration" : "Student Registration";
 
   const clearBlockingStatus = () => {
     if (BLOCKING_STATUS_CODES.has(conflictCode)) {
@@ -147,16 +508,68 @@ export default function PublicSignup() {
     }
   };
 
+  const clearFieldError = (name) => {
+    if (fieldErrors[name]) {
+      setFieldErrors((prev) => ({ ...prev, [name]: "" }));
+    }
+  };
+
   const handleChange = (e) => {
     const { name, value } = e.target;
-    setForm({ ...form, [name]: value });
-    if (fieldErrors[name]) {
-      setFieldErrors({ ...fieldErrors, [name]: "" });
+
+    if (name === "campus") {
+      setForm((prev) => ({
+        ...prev,
+        campus: value,
+        department: "",
+        teachingInformation: (prev.teachingInformation || []).map((entry) => ({
+          ...entry,
+          department: "",
+        })),
+      }));
+      clearFieldError("campus");
+      clearFieldError("department");
+      clearBlockingStatus();
+      return;
     }
-    // Changing identity fields after a blocking status returns the user to a fresh attempt.
-    if (name === "email" || name === "name" || name === "role") {
+
+    setForm((prev) => ({ ...prev, [name]: value }));
+    clearFieldError(name);
+    if (name === "email" || name === "name") {
       clearBlockingStatus();
     }
+  };
+
+  const handleTeachingChange = (index, field, value) => {
+    setForm((prev) => {
+      const next = [...(prev.teachingInformation || [])];
+      next[index] = { ...next[index], [field]: value };
+      return { ...prev, teachingInformation: next };
+    });
+    clearFieldError(`teaching_${index}_${field}`);
+    clearFieldError(`teaching_${index}_duplicate`);
+    clearFieldError("teachingInformation");
+  };
+
+  const addTeachingEntry = () => {
+    setForm((prev) => ({
+      ...prev,
+      teachingInformation: [
+        ...(prev.teachingInformation || []),
+        emptyTeachingEntry(),
+      ],
+    }));
+  };
+
+  const removeTeachingEntry = (index) => {
+    setForm((prev) => {
+      const current = prev.teachingInformation || [];
+      if (current.length <= 1) return prev;
+      return {
+        ...prev,
+        teachingInformation: current.filter((_, i) => i !== index),
+      };
+    });
   };
 
   const validateFields = () => {
@@ -168,11 +581,21 @@ export default function PublicSignup() {
     if (emailMessage) next.email = emailMessage;
     const passwordMessage = passwordValidationMessage(form.password);
     if (passwordMessage) next.password = passwordMessage;
-    const confirmMessage = confirmPasswordMessage(form.password, form.confirmPassword);
+    const confirmMessage = confirmPasswordMessage(
+      form.password,
+      form.confirmPassword
+    );
     if (confirmMessage) next.confirmPassword = confirmMessage;
-    if (form.role !== "teacher" && form.role !== "student") {
-      next.role = "Select Teacher or Student.";
+    if (activeRole !== "teacher" && activeRole !== "student") {
+      next.role = "Select Teacher or Student from the login screen.";
     }
+
+    if (activeRole === "student") {
+      Object.assign(next, validateStudentProfileFields(form));
+    } else if (activeRole === "teacher") {
+      Object.assign(next, validateTeacherProfileFields(form));
+    }
+
     setFieldErrors(next);
     return Object.keys(next).length === 0;
   };
@@ -183,6 +606,8 @@ export default function PublicSignup() {
       info?.accountId != null && String(info.accountId).trim() !== ""
         ? String(info.accountId).trim()
         : "";
+    const role =
+      info?.role === "teacher" || info?.role === "student" ? info.role : "student";
     setReapplication(info);
     setLockedAccountEmail(originalEmail);
     setLockedAccountId(originalId);
@@ -192,9 +617,10 @@ export default function PublicSignup() {
       ...prev,
       name: info?.name || prev.name,
       email: originalEmail || prev.email,
-      role: info?.role === "teacher" || info?.role === "student" ? info.role : prev.role,
+      role,
       password: "",
       confirmPassword: "",
+      ...profileFromReapplication(info, role),
     }));
     setMsg("");
     setConflictCode("REAPPLICATION_AVAILABLE");
@@ -232,11 +658,12 @@ export default function PublicSignup() {
         email: form.email.trim(),
         password: form.password,
         confirmPassword: form.confirmPassword,
-        role: form.role,
+        role: activeRole,
+        ...(activeRole === "student"
+          ? buildStudentPayload(form)
+          : buildTeacherPayload(form)),
       };
       if (reapplyMode) {
-        // Always identify the rejected account by locked original identity —
-        // never by the editable form email (which may have changed).
         payload.accountEmail =
           lockedAccountEmail || reapplication?.email || "";
         if (lockedAccountId || reapplication?.accountId) {
@@ -267,9 +694,13 @@ export default function PublicSignup() {
       }
 
       created = true;
-      setSubmittedEmail(form.email.trim());
+      const submitted = form.email.trim();
+      setSubmittedEmail(submitted);
       setEmailSent(data.verificationEmailSent !== false);
       setMsg("");
+      if (profilePictureFile) {
+        await stashDeferredProfilePicture(submitted, profilePictureFile);
+      }
 
       if (reapplyMode) {
         setResubmitted(true);
@@ -294,13 +725,30 @@ export default function PublicSignup() {
     BLOCKING_STATUS_CODES.has(conflictCode);
   const statusEmail = form.email.trim() || submittedEmail;
 
+  // Role must come from login role selection (query/state) unless already in reapply/status UI.
+  const roleGateAllows =
+    Boolean(routeRole) ||
+    reapplyMode ||
+    success ||
+    resubmitted ||
+    showBlockingStatusPanel ||
+    conflictCode === "REAPPLICATION_AVAILABLE";
+
+  if (!roleGateAllows) {
+    return <Navigate to="/login" replace />;
+  }
+
   return (
-    <div className="qc-auth-shell">
-      <div className="qc-auth-card">
+    <div className="qc-auth-shell qc-auth-shell--signup">
+      <div className="qc-auth-card qc-auth-card--signup-wide">
         <div className="text-center mb-3">
           <p className="qc-auth-brand">QuickCheck Hub</p>
           <h1 className="qc-auth-title">
-            {reapplyMode ? "Resubmit Registration" : "Create Account"}
+            {reapplyMode
+              ? "Resubmit Registration"
+              : showBlockingStatusPanel
+                ? "Registration Status"
+                : roleTitle}
           </h1>
           <p className="qc-auth-subtitle">
             {reapplyMode
@@ -540,145 +988,641 @@ export default function PublicSignup() {
               </div>
             )}
 
-            <div className={fieldErrorClass(Boolean(fieldErrors.name))}>
-              <label className="sr-only" htmlFor="name">
-                Full name (required)
-              </label>
-              <InputField
-                name="name"
-                type="text"
-                placeholder="FULL NAME *"
-                value={form.name}
-                onChange={handleChange}
-                autoComplete="name"
-              />
-            </div>
-            {fieldErrors.name && (
-              <p className="qc-field-error-text" role="alert">
-                {fieldErrors.name}
-              </p>
-            )}
-
-            <div className={fieldErrorClass(Boolean(fieldErrors.email))}>
-              <label className="sr-only" htmlFor="email">
-                Email address (required)
-              </label>
-              <InputField
-                name="email"
-                type="email"
-                placeholder="EMAIL ADDRESS *"
-                value={form.email}
-                onChange={handleChange}
-                autoComplete="email"
-              />
-            </div>
-            {fieldErrors.email && (
-              <p className="qc-field-error-text" role="alert">
-                {fieldErrors.email}
-              </p>
-            )}
-            {reapplyMode && (
-              <p className="text-[11px] text-[var(--text-faint)] leading-snug">
-                Your original account (
-                <span className="text-sky-400 break-words">
-                  {lockedAccountEmail || reapplication?.email}
-                </span>
-                ) will be updated. A changed email stays pending until verified.
-              </p>
-            )}
-
-            <div className="relative">
-              <div className={fieldErrorClass(Boolean(fieldErrors.password))}>
-                <label className="sr-only" htmlFor="password">
-                  Password (required)
-                </label>
-                <InputField
-                  name="password"
-                  type={showPass ? "text" : "password"}
-                  placeholder="PASSWORD *"
-                  value={form.password}
-                  onChange={handleChange}
-                  autoComplete="new-password"
+            <section className="qc-auth-section qc-auth-section--first" aria-label="Account details">
+              <div className="qc-auth-account-header">
+                <div className="qc-auth-account-header__text">
+                  <p className="qc-auth-section-title">Account Details</p>
+                  <p className="text-[11px] text-[var(--text-faint)]">
+                    Registering as{" "}
+                    <span className="text-sky-400 font-semibold uppercase tracking-wide">
+                      {activeRole}
+                    </span>
+                    {" · "}
+                    <button
+                      type="button"
+                      className="text-sky-400 hover:underline font-bold uppercase tracking-wider"
+                      onClick={() => navigate("/login")}
+                    >
+                      Change role
+                    </button>
+                  </p>
+                </div>
+                <ProfilePicturePicker
+                  previewUrl={profilePicturePreview}
+                  fileName={profilePictureFile?.name || ""}
+                  error={profilePictureError}
+                  onSelect={handleProfilePictureSelect}
+                  onClear={() => handleProfilePictureSelect(null)}
                 />
               </div>
-              <button
-                type="button"
-                onClick={() => setShowPass((v) => !v)}
-                className="absolute right-3 top-2.5 text-sky-400 hover:text-sky-300 text-[10px] font-bold uppercase inline-flex items-center gap-1"
-                aria-label={showPass ? "Hide password" : "Show password"}
-              >
-                {showPass ? <EyeOff size={14} /> : <Eye size={14} />}
-                {showPass ? "Hide" : "Show"}
-              </button>
-            </div>
-            {fieldErrors.password && (
-              <p className="qc-field-error-text" role="alert">
-                {fieldErrors.password}
-              </p>
-            )}
-            <p
-              className="qc-auth-password-hint"
-              aria-label="Password requirements"
-            >
-              {PASSWORD_HINT}
-            </p>
-
-            <div className={fieldErrorClass(Boolean(fieldErrors.confirmPassword))}>
-              <label className="sr-only" htmlFor="confirmPassword">
-                Confirm password (required)
-              </label>
-              <InputField
-                name="confirmPassword"
-                type={showPass ? "text" : "password"}
-                placeholder="CONFIRM PASSWORD *"
-                value={form.confirmPassword}
-                onChange={handleChange}
-                autoComplete="new-password"
-              />
-            </div>
-            {fieldErrors.confirmPassword && (
-              <p className="qc-field-error-text" role="alert">
-                {fieldErrors.confirmPassword}
-              </p>
-            )}
-
-            <fieldset className="qc-auth-role-fieldset">
-              <legend className="text-[11px] font-bold uppercase tracking-widest text-slate-500 mb-1">
-                Requested Role *
-              </legend>
-              <div className="grid grid-cols-2 gap-2">
-                {["teacher", "student"].map((role) => (
-                  <label
-                    key={role}
-                    className={`cursor-pointer rounded-xl border px-3 py-2 text-center text-xs font-black uppercase tracking-widest transition-all ${
-                      form.role === role
-                        ? "border-sky-400 bg-sky-500/15 text-sky-300"
-                        : "border-slate-700 text-slate-400 hover:border-sky-500/50"
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="role"
-                      value={role}
-                      checked={form.role === role}
-                      onChange={handleChange}
-                      className="sr-only"
-                    />
-                    {role}
-                  </label>
-                ))}
-              </div>
-              {reapplyMode && (
-                <p className="mt-1.5 text-[11px] text-[var(--text-faint)] leading-snug">
-                  You may switch between Teacher and Student when resubmitting.
-                </p>
-              )}
               {fieldErrors.role && (
-                <p className="qc-field-error-text mt-1.5" role="alert">
+                <p className="qc-field-error-text" role="alert">
                   {fieldErrors.role}
                 </p>
               )}
-            </fieldset>
+              <div className="qc-auth-grid">
+                <FormField className={fieldErrorClass(Boolean(fieldErrors.name))}>
+                  <FieldLabel htmlFor="name" required>
+                    Full Name
+                  </FieldLabel>
+                  <InputField
+                    name="name"
+                    type="text"
+                    placeholder="FULL NAME *"
+                    value={form.name}
+                    onChange={handleChange}
+                    autoComplete="name"
+                  />
+                  {fieldErrors.name && (
+                    <p className="qc-field-error-text" role="alert">
+                      {fieldErrors.name}
+                    </p>
+                  )}
+                </FormField>
+
+                <FormField className={fieldErrorClass(Boolean(fieldErrors.email))}>
+                  <FieldLabel htmlFor="email" required>
+                    Email Address
+                  </FieldLabel>
+                  <InputField
+                    name="email"
+                    type="email"
+                    placeholder="EMAIL ADDRESS *"
+                    value={form.email}
+                    onChange={handleChange}
+                    autoComplete="email"
+                  />
+                  {fieldErrors.email && (
+                    <p className="qc-field-error-text" role="alert">
+                      {fieldErrors.email}
+                    </p>
+                  )}
+                </FormField>
+
+                <FormField className={`relative ${fieldErrorClass(Boolean(fieldErrors.password))}`}>
+                  <FieldLabel htmlFor="password" required>
+                    Password
+                  </FieldLabel>
+                  <InputField
+                    name="password"
+                    type={showPass ? "text" : "password"}
+                    placeholder="PASSWORD *"
+                    value={form.password}
+                    onChange={handleChange}
+                    autoComplete="new-password"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPass((v) => !v)}
+                    className="absolute right-3 top-8 text-sky-400 hover:text-sky-300 text-[10px] font-bold uppercase inline-flex items-center gap-1"
+                    aria-label={showPass ? "Hide password" : "Show password"}
+                  >
+                    {showPass ? <EyeOff size={14} /> : <Eye size={14} />}
+                    {showPass ? "Hide" : "Show"}
+                  </button>
+                  {fieldErrors.password && (
+                    <p className="qc-field-error-text" role="alert">
+                      {fieldErrors.password}
+                    </p>
+                  )}
+                  <p className="qc-auth-password-hint" aria-label="Password requirements">
+                    {PASSWORD_HINT}
+                  </p>
+                </FormField>
+
+                <FormField className={fieldErrorClass(Boolean(fieldErrors.confirmPassword))}>
+                  <FieldLabel htmlFor="confirmPassword" required>
+                    Confirm Password
+                  </FieldLabel>
+                  <InputField
+                    name="confirmPassword"
+                    type={showPass ? "text" : "password"}
+                    placeholder="CONFIRM PASSWORD *"
+                    value={form.confirmPassword}
+                    onChange={handleChange}
+                    autoComplete="new-password"
+                  />
+                  {fieldErrors.confirmPassword && (
+                    <p className="qc-field-error-text" role="alert">
+                      {fieldErrors.confirmPassword}
+                    </p>
+                  )}
+                </FormField>
+              </div>
+              {reapplyMode && (
+                <p className="text-[11px] text-[var(--text-faint)] leading-snug">
+                  Your original account (
+                  <span className="text-sky-400 break-words">
+                    {lockedAccountEmail || reapplication?.email}
+                  </span>
+                  ) will be updated. A changed email stays pending until verified.
+                </p>
+              )}
+            </section>
+
+            {activeRole === "student" && (
+              <section className="qc-auth-section" aria-label="Student registration details">
+                <p className="qc-auth-section-title">Student Details</p>
+                <div className="qc-auth-grid">
+                  <FormField className={fieldErrorClass(Boolean(fieldErrors.registrationNumber))}>
+                    <FieldLabel htmlFor="registrationNumber" required>
+                      Registration Number
+                    </FieldLabel>
+                    <InputField
+                      name="registrationNumber"
+                      type="text"
+                      placeholder="e.g. FA22-BSE-001 *"
+                      value={form.registrationNumber}
+                      onChange={handleChange}
+                      autoComplete="off"
+                    />
+                    {fieldErrors.registrationNumber && (
+                      <p className="qc-field-error-text" role="alert">
+                        {fieldErrors.registrationNumber}
+                      </p>
+                    )}
+                  </FormField>
+
+                  <FormField className={fieldErrorClass(Boolean(fieldErrors.campus))}>
+                    <FieldLabel htmlFor="campus" required>
+                      Campus
+                    </FieldLabel>
+                    <SelectField
+                      name="campus"
+                      value={form.campus}
+                      onChange={handleChange}
+                      hasError={Boolean(fieldErrors.campus)}
+                    >
+                      <option value="">Select Campus</option>
+                      {CAMPUSES.map((campus) => (
+                        <option key={campus} value={campus}>
+                          {campus}
+                        </option>
+                      ))}
+                    </SelectField>
+                    {fieldErrors.campus && (
+                      <p className="qc-field-error-text" role="alert">
+                        {fieldErrors.campus}
+                      </p>
+                    )}
+                  </FormField>
+
+                  <FormField className={fieldErrorClass(Boolean(fieldErrors.department))}>
+                    <FieldLabel htmlFor="department" required>
+                      Department
+                    </FieldLabel>
+                    <SelectField
+                      name="department"
+                      value={form.department}
+                      onChange={handleChange}
+                      disabled={!form.campus}
+                      hasError={Boolean(fieldErrors.department)}
+                      selectKey={`student-dept-${form.campus || "none"}`}
+                    >
+                      <option value="">
+                        {form.campus ? "Select Department" : "Select Campus first"}
+                      </option>
+                      {departmentOptions.map((dept) => (
+                        <option key={dept} value={dept}>
+                          {dept}
+                        </option>
+                      ))}
+                    </SelectField>
+                    {fieldErrors.department && (
+                      <p className="qc-field-error-text" role="alert">
+                        {fieldErrors.department}
+                      </p>
+                    )}
+                  </FormField>
+
+                  <FormField className={fieldErrorClass(Boolean(fieldErrors.degreeProgram))}>
+                    <FieldLabel htmlFor="degreeProgram" required>
+                      Degree Program
+                    </FieldLabel>
+                    <InputField
+                      name="degreeProgram"
+                      type="text"
+                      placeholder="e.g. BS Computer Science *"
+                      value={form.degreeProgram}
+                      onChange={handleChange}
+                    />
+                    {fieldErrors.degreeProgram && (
+                      <p className="qc-field-error-text" role="alert">
+                        {fieldErrors.degreeProgram}
+                      </p>
+                    )}
+                  </FormField>
+
+                  <FormField className={fieldErrorClass(Boolean(fieldErrors.academicSession))}>
+                    <FieldLabel htmlFor="academicSession" required>
+                      Academic Session
+                    </FieldLabel>
+                    <InputField
+                      name="academicSession"
+                      type="text"
+                      placeholder="e.g. 2022-2026 *"
+                      value={form.academicSession}
+                      onChange={handleChange}
+                    />
+                    {fieldErrors.academicSession && (
+                      <p className="qc-field-error-text" role="alert">
+                        {fieldErrors.academicSession}
+                      </p>
+                    )}
+                  </FormField>
+
+                  <FormField>
+                    <FieldLabel htmlFor="batchDerived">Batch</FieldLabel>
+                    <input
+                      id="batchDerived"
+                      type="text"
+                      className="qc-field"
+                      value={derivedBatch}
+                      readOnly
+                      placeholder="Derived from Academic Session"
+                      aria-readonly="true"
+                    />
+                    <p className="text-[11px] text-[var(--text-faint)] mt-1">
+                      Batch is set automatically from the session start year.
+                    </p>
+                  </FormField>
+
+                  <FormField className={fieldErrorClass(Boolean(fieldErrors.currentSemester))}>
+                    <FieldLabel htmlFor="currentSemester" required>
+                      Current Semester
+                    </FieldLabel>
+                    <SelectField
+                      name="currentSemester"
+                      value={form.currentSemester}
+                      onChange={handleChange}
+                      hasError={Boolean(fieldErrors.currentSemester)}
+                    >
+                      <option value="">Select Semester</option>
+                      {SEMESTER_OPTIONS.map((n) => (
+                        <option key={n} value={n}>
+                          Semester {n}
+                        </option>
+                      ))}
+                    </SelectField>
+                    {fieldErrors.currentSemester && (
+                      <p className="qc-field-error-text" role="alert">
+                        {fieldErrors.currentSemester}
+                      </p>
+                    )}
+                  </FormField>
+
+                  <FormField className={fieldErrorClass(Boolean(fieldErrors.section))}>
+                    <FieldLabel htmlFor="section" required>
+                      Section
+                    </FieldLabel>
+                    <InputField
+                      name="section"
+                      type="text"
+                      placeholder="e.g. A *"
+                      value={form.section}
+                      onChange={handleChange}
+                    />
+                    {fieldErrors.section && (
+                      <p className="qc-field-error-text" role="alert">
+                        {fieldErrors.section}
+                      </p>
+                    )}
+                  </FormField>
+                </div>
+              </section>
+            )}
+
+            {activeRole === "teacher" && (
+              <>
+                <section className="qc-auth-section" aria-label="Teacher registration details">
+                  <p className="qc-auth-section-title">Teacher Details</p>
+                  <div className="qc-auth-grid">
+                    <FormField className={fieldErrorClass(Boolean(fieldErrors.facultyEmployeeId))}>
+                      <FieldLabel htmlFor="facultyEmployeeId" required>
+                        Faculty / Employee ID
+                      </FieldLabel>
+                      <InputField
+                        name="facultyEmployeeId"
+                        type="text"
+                        placeholder="FACULTY / EMPLOYEE ID *"
+                        value={form.facultyEmployeeId}
+                        onChange={handleChange}
+                        autoComplete="off"
+                      />
+                      {fieldErrors.facultyEmployeeId && (
+                        <p className="qc-field-error-text" role="alert">
+                          {fieldErrors.facultyEmployeeId}
+                        </p>
+                      )}
+                    </FormField>
+
+                    <FormField className={fieldErrorClass(Boolean(fieldErrors.campus))}>
+                      <FieldLabel htmlFor="campus" required>
+                        Campus
+                      </FieldLabel>
+                      <SelectField
+                        name="campus"
+                        value={form.campus}
+                        onChange={handleChange}
+                        hasError={Boolean(fieldErrors.campus)}
+                      >
+                        <option value="">Select Campus</option>
+                        {CAMPUSES.map((campus) => (
+                          <option key={campus} value={campus}>
+                            {campus}
+                          </option>
+                        ))}
+                      </SelectField>
+                      {fieldErrors.campus && (
+                        <p className="qc-field-error-text" role="alert">
+                          {fieldErrors.campus}
+                        </p>
+                      )}
+                    </FormField>
+
+                    <FormField className={fieldErrorClass(Boolean(fieldErrors.department))}>
+                      <FieldLabel htmlFor="department" required>
+                        Primary Department
+                      </FieldLabel>
+                      <SelectField
+                        name="department"
+                        value={form.department}
+                        onChange={handleChange}
+                        disabled={!form.campus}
+                        hasError={Boolean(fieldErrors.department)}
+                        selectKey={`teacher-dept-${form.campus || "none"}`}
+                      >
+                        <option value="">
+                          {form.campus ? "Select Department" : "Select Campus first"}
+                        </option>
+                        {departmentOptions.map((dept) => (
+                          <option key={dept} value={dept}>
+                            {dept}
+                          </option>
+                        ))}
+                      </SelectField>
+                      {fieldErrors.department && (
+                        <p className="qc-field-error-text" role="alert">
+                          {fieldErrors.department}
+                        </p>
+                      )}
+                    </FormField>
+
+                    <FormField className={fieldErrorClass(Boolean(fieldErrors.designation))}>
+                      <FieldLabel htmlFor="designation" required>
+                        Designation
+                      </FieldLabel>
+                      <InputField
+                        name="designation"
+                        type="text"
+                        placeholder="e.g. Lecturer *"
+                        value={form.designation}
+                        onChange={handleChange}
+                      />
+                      {fieldErrors.designation && (
+                        <p className="qc-field-error-text" role="alert">
+                          {fieldErrors.designation}
+                        </p>
+                      )}
+                    </FormField>
+
+                    <FormField className={`qc-auth-field--full ${fieldErrorClass(Boolean(fieldErrors.contactNumber))}`}>
+                      <FieldLabel htmlFor="contactNumber" required>
+                        Contact Number
+                      </FieldLabel>
+                      <InputField
+                        name="contactNumber"
+                        type="tel"
+                        placeholder="e.g. 03XX-XXXXXXX *"
+                        value={form.contactNumber}
+                        onChange={handleChange}
+                        autoComplete="tel"
+                      />
+                        {fieldErrors.contactNumber && (
+                        <p className="qc-field-error-text" role="alert">
+                          {fieldErrors.contactNumber}
+                        </p>
+                      )}
+                    </FormField>
+                  </div>
+                </section>
+
+                <section className="qc-auth-section" aria-label="Teaching information">
+                  <p className="qc-auth-section-title">Teaching Information</p>
+                  <p className="text-[11px] text-[var(--text-faint)] mb-2">
+                    Add every course you teach, including courses for other
+                    departments on the same campus. Your Primary Department stays
+                    separate. Academic Year is set automatically by the system.
+                  </p>
+                  {fieldErrors.teachingInformation && (
+                    <p className="qc-field-error-text" role="alert">
+                      {fieldErrors.teachingInformation}
+                    </p>
+                  )}
+
+                  {(form.teachingInformation || []).map((entry, index) => (
+                    <div key={`teaching-${index}`} className="qc-teaching-entry">
+                      <div className="flex items-center justify-between gap-2 mb-2">
+                        <p className="text-[11px] font-bold uppercase tracking-widest text-sky-400">
+                          Entry {index + 1}
+                        </p>
+                        {form.teachingInformation.length > 1 ? (
+                          <button
+                            type="button"
+                            className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-rose-300 hover:text-rose-200"
+                            onClick={() => removeTeachingEntry(index)}
+                            aria-label={`Remove teaching entry ${index + 1}`}
+                          >
+                            <Trash2 size={12} /> Remove
+                          </button>
+                        ) : null}
+                      </div>
+
+                      <div className="qc-auth-grid">
+                        <FormField>
+                          <FieldLabel required>Department</FieldLabel>
+                          <SelectField
+                            name={`teaching_${index}_department`}
+                            value={entry.department}
+                            onChange={(e) =>
+                              handleTeachingChange(index, "department", e.target.value)
+                            }
+                            disabled={!form.campus}
+                            hasError={Boolean(fieldErrors[`teaching_${index}_department`])}
+                            selectKey={`teach-dept-${index}-${form.campus || "none"}`}
+                          >
+                            <option value="">
+                              {form.campus ? "Select Department" : "Select Campus first"}
+                            </option>
+                            {departmentOptions.map((dept) => (
+                              <option key={dept} value={dept}>
+                                {dept}
+                              </option>
+                            ))}
+                          </SelectField>
+                          {fieldErrors[`teaching_${index}_department`] && (
+                            <p className="qc-field-error-text" role="alert">
+                              {fieldErrors[`teaching_${index}_department`]}
+                            </p>
+                          )}
+                        </FormField>
+
+                        <FormField>
+                          <FieldLabel required>Degree Program</FieldLabel>
+                          <InputField
+                            name={`teaching_${index}_degreeProgram`}
+                            type="text"
+                            placeholder="Degree Program *"
+                            value={entry.degreeProgram}
+                            onChange={(e) =>
+                              handleTeachingChange(index, "degreeProgram", e.target.value)
+                            }
+                          />
+                          {fieldErrors[`teaching_${index}_degreeProgram`] && (
+                            <p className="qc-field-error-text" role="alert">
+                              {fieldErrors[`teaching_${index}_degreeProgram`]}
+                            </p>
+                          )}
+                        </FormField>
+
+                        <FormField>
+                          <FieldLabel required>Semester</FieldLabel>
+                          <SelectField
+                            name={`teaching_${index}_semester`}
+                            value={entry.semester}
+                            onChange={(e) =>
+                              handleTeachingChange(index, "semester", e.target.value)
+                            }
+                            hasError={Boolean(fieldErrors[`teaching_${index}_semester`])}
+                          >
+                            <option value="">Select Semester</option>
+                            {SEMESTER_OPTIONS.map((n) => (
+                              <option key={n} value={n}>
+                                Semester {n}
+                              </option>
+                            ))}
+                          </SelectField>
+                          {fieldErrors[`teaching_${index}_semester`] && (
+                            <p className="qc-field-error-text" role="alert">
+                              {fieldErrors[`teaching_${index}_semester`]}
+                            </p>
+                          )}
+                        </FormField>
+
+                        <FormField>
+                          <FieldLabel required>Subject Name</FieldLabel>
+                          <InputField
+                            name={`teaching_${index}_subjectName`}
+                            type="text"
+                            placeholder="Subject Name *"
+                            value={entry.subjectName}
+                            onChange={(e) =>
+                              handleTeachingChange(index, "subjectName", e.target.value)
+                            }
+                          />
+                          {fieldErrors[`teaching_${index}_subjectName`] && (
+                            <p className="qc-field-error-text" role="alert">
+                              {fieldErrors[`teaching_${index}_subjectName`]}
+                            </p>
+                          )}
+                        </FormField>
+
+                        <FormField>
+                          <FieldLabel required>Course Code</FieldLabel>
+                          <InputField
+                            name={`teaching_${index}_courseCode`}
+                            type="text"
+                            placeholder="Course Code *"
+                            value={entry.courseCode}
+                            onChange={(e) =>
+                              handleTeachingChange(index, "courseCode", e.target.value)
+                            }
+                          />
+                          {fieldErrors[`teaching_${index}_courseCode`] && (
+                            <p className="qc-field-error-text" role="alert">
+                              {fieldErrors[`teaching_${index}_courseCode`]}
+                            </p>
+                          )}
+                        </FormField>
+
+                        <FormField>
+                          <FieldLabel required>Credit Hours</FieldLabel>
+                          <InputField
+                            name={`teaching_${index}_creditHours`}
+                            type="number"
+                            placeholder="Credit Hours *"
+                            value={entry.creditHours}
+                            onChange={(e) =>
+                              handleTeachingChange(index, "creditHours", e.target.value)
+                            }
+                          />
+                          {fieldErrors[`teaching_${index}_creditHours`] && (
+                            <p className="qc-field-error-text" role="alert">
+                              {fieldErrors[`teaching_${index}_creditHours`]}
+                            </p>
+                          )}
+                        </FormField>
+
+                        <FormField>
+                          <FieldLabel required>Course Type</FieldLabel>
+                          <SelectField
+                            name={`teaching_${index}_courseType`}
+                            value={entry.courseType}
+                            onChange={(e) =>
+                              handleTeachingChange(index, "courseType", e.target.value)
+                            }
+                            hasError={Boolean(fieldErrors[`teaching_${index}_courseType`])}
+                          >
+                            <option value="">Select Course Type</option>
+                            {COURSE_TYPES.map((type) => (
+                              <option key={type} value={type}>
+                                {type}
+                              </option>
+                            ))}
+                          </SelectField>
+                          {fieldErrors[`teaching_${index}_courseType`] && (
+                            <p className="qc-field-error-text" role="alert">
+                              {fieldErrors[`teaching_${index}_courseType`]}
+                            </p>
+                          )}
+                        </FormField>
+
+                        <FormField>
+                          <FieldLabel required>Section</FieldLabel>
+                          <InputField
+                            name={`teaching_${index}_section`}
+                            type="text"
+                            placeholder="Section *"
+                            value={entry.section}
+                            onChange={(e) =>
+                              handleTeachingChange(index, "section", e.target.value)
+                            }
+                          />
+                          {fieldErrors[`teaching_${index}_section`] && (
+                            <p className="qc-field-error-text" role="alert">
+                              {fieldErrors[`teaching_${index}_section`]}
+                            </p>
+                          )}
+                        </FormField>
+                      </div>
+                      {fieldErrors[`teaching_${index}_duplicate`] && (
+                        <p className="qc-field-error-text" role="alert">
+                          {fieldErrors[`teaching_${index}_duplicate`]}
+                        </p>
+                      )}
+                    </div>
+                  ))}
+
+                  <button
+                    type="button"
+                    onClick={addTeachingEntry}
+                    className="qc-auth-add-entry"
+                  >
+                    <Plus size={14} /> Add Another Teaching Entry
+                  </button>
+                </section>
+              </>
+            )}
 
             <div className="qc-auth-submit">
               <Button
@@ -711,7 +1655,11 @@ export default function PublicSignup() {
 
             <p className="qc-auth-footer-link text-center text-[var(--text-faint)] text-[11px] font-bold uppercase tracking-[0.2em]">
               Already have an account?{" "}
-              <Link to="/login" className="text-sky-400 hover:underline">
+              <Link
+                to={activeRole ? `/login?role=${encodeURIComponent(activeRole)}` : "/login"}
+                state={activeRole ? { role: activeRole } : undefined}
+                className="text-sky-400 hover:underline"
+              >
                 Log In
               </Link>
             </p>

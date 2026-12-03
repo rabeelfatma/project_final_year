@@ -27,6 +27,7 @@ const {
   verifyEmailWithToken,
 } = require("../services/emailVerificationService");
 
+const { validStudentProfile, validTeacherProfile } = require("./fixtures/registrationProfiles");
 const controllerPath = path.resolve(__dirname, "../controllers/authController.js");
 const userPath = path.resolve(__dirname, "../models/User.js");
 const tokenPath = path.resolve(__dirname, "../utils/tokenUtils.js");
@@ -275,12 +276,7 @@ describe("public signup controller contracts (mocked)", () => {
     await auth.requestPublicSignup(
       {
         ip: "127.0.0.1",
-        body: {
-          name: "Ada",
-          email: "!!!!!!!@gmail.com",
-          password: "Secure1!pass",
-          role: "student",
-        },
+        body: { name: "Ada", email: "!!!!!!!@gmail.com", password: "Secure1!pass", confirmPassword: "Secure1!pass", role: "student", ...validStudentProfile() },
       },
       res
     );
@@ -303,12 +299,7 @@ describe("public signup controller contracts (mocked)", () => {
     await auth.requestPublicSignup(
       {
         ip: "127.0.0.1",
-        body: {
-          name: "Ada",
-          email: "ada@example.com",
-          password: "weak",
-          role: "student",
-        },
+        body: { name: "Ada", email: "ada@example.com", password: "weak", confirmPassword: "weak", role: "student", ...validStudentProfile() },
       },
       res
     );
@@ -358,12 +349,7 @@ describe("public signup controller contracts (mocked)", () => {
     await auth.requestPublicSignup(
       {
         ip: "127.0.0.1",
-        body: {
-          name: "Ada",
-          email: "ada@example.com",
-          password: "Secure1!pass",
-          role: "student",
-        },
+        body: { name: "Ada", email: "ada@example.com", password: "Secure1!pass", confirmPassword: "Secure1!pass", role: "student", ...validStudentProfile() },
       },
       res
     );
@@ -389,12 +375,7 @@ describe("public signup controller contracts (mocked)", () => {
     await auth.requestPublicSignup(
       {
         ip: "127.0.0.1",
-        body: {
-          name: "Ada",
-          email: "ada@example.com",
-          password: "Secure1!pass",
-          role: "student",
-        },
+        body: { name: "Ada", email: "ada@example.com", password: "Secure1!pass", confirmPassword: "Secure1!pass", role: "student", ...validStudentProfile() },
       },
       res
     );
@@ -421,12 +402,7 @@ describe("public signup controller contracts (mocked)", () => {
     await auth.requestPublicSignup(
       {
         ip: "127.0.0.1",
-        body: {
-          name: "Ada",
-          email: "ada@example.com",
-          password: "Secure1!pass",
-          role: "student",
-        },
+        body: { name: "Ada", email: "ada@example.com", password: "Secure1!pass", confirmPassword: "Secure1!pass", role: "student", ...validStudentProfile() },
       },
       res
     );

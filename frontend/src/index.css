@@ -1390,11 +1390,15 @@ input[type="time"]::-webkit-calendar-picker-indicator {
 
 .qc-utility-panel {
 
+  position: relative;
+
   width: min(420px, 100%);
 
   max-height: min(80vh, 640px);
 
   overflow: auto;
+
+  overscroll-behavior: contain;
 
   background: var(--surface);
 
@@ -1402,11 +1406,16 @@ input[type="time"]::-webkit-calendar-picker-indicator {
 
   border: 1px solid var(--border);
 
+  border-top: 2px solid var(--accent);
+
   border-radius: 18px;
 
   padding: 14px 16px 16px;
 
   box-shadow: 0 25px 70px rgba(0, 0, 0, 0.45);
+
+  /* Keep panel box stable while list content/filters change height. */
+  contain: layout paint;
 
 }
 
@@ -1732,6 +1741,8 @@ input[type="time"]::-webkit-calendar-picker-indicator {
 
   bottom: 68px;
 
+  top: auto;
+
 
 
   z-index: 100;
@@ -1778,13 +1789,23 @@ input[type="time"]::-webkit-calendar-picker-indicator {
 
   overflow: hidden;
 
+  transform: none;
+
 }
 
 
 
+/* Messages panel: single fixed bottom + locked height so content changes never shift it. */
+
 .message-panel {
 
   bottom: 118px;
+
+  height: min(620px, calc(100dvh - 150px));
+
+  min-height: 300px;
+
+  max-height: min(620px, calc(100dvh - 150px));
 
 }
 
@@ -2063,15 +2084,56 @@ input[type="time"]::-webkit-calendar-picker-indicator {
   text-align: center;
 }
 
-.qc-chat-checkbox {
-  width: 1rem;
-  height: 1rem;
-  min-width: 1rem;
-  min-height: 1rem;
+.qc-chat-checkbox,
+.qc-msg-check {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 1.05rem;
+  height: 1.05rem;
+  min-width: 1.05rem;
+  min-height: 1.05rem;
   margin: 0;
-  accent-color: var(--accent);
-  cursor: pointer;
   flex-shrink: 0;
+  cursor: pointer;
+  border: 2px solid color-mix(in srgb, var(--accent) 85%, #67e8f9);
+  border-radius: 0.3rem;
+  background: color-mix(in srgb, var(--surface) 80%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 20%, transparent);
+  transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  vertical-align: middle;
+}
+
+.qc-chat-checkbox:hover,
+.qc-msg-check:hover {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent);
+}
+
+.qc-chat-checkbox:focus-visible,
+.qc-msg-check:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+.qc-chat-checkbox:checked,
+.qc-msg-check:checked {
+  border-color: var(--accent);
+  background-color: var(--accent);
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M3.5 8.2L6.4 11.1L12.5 4.5' stroke='%23ffffff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"),
+    linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 55%, #67e8f9));
+  background-size: 0.72rem 0.72rem, 100% 100%;
+  background-position: center, center;
+  background-repeat: no-repeat, no-repeat;
+}
+
+.qc-chat-bubble.is-selecting {
+  cursor: pointer;
+}
+
+.qc-chat-bubble.is-selecting:hover {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
 }
 
 .qc-chat-select {
@@ -2372,14 +2434,10 @@ button.settings-row:focus-visible {
 
   border-top: 2px solid var(--accent) !important;
 
-  height: min(620px, calc(100dvh - 150px));
-
-  min-height: 300px;
-
-  max-height: calc(100dvh - 110px);
-
   overscroll-behavior: contain;
 
+  /* Keep box model locked; only inner panes scroll. */
+  contain: layout paint;
 }
 
 .message-panel-header {
@@ -2390,6 +2448,13 @@ button.settings-row:focus-visible {
 
   min-height: 66px;
 
+}
+
+.message-panel-body,
+.message-thread,
+.message-conversation-list {
+  min-height: 0;
+  overscroll-behavior: contain;
 }
 
 .message-panel > .overflow-y-auto {
@@ -2428,9 +2493,9 @@ button.settings-row:focus-visible {
 
     max-width: calc(100vw - 20px);
 
-    height: calc(100dvh - 100px);
+    height: min(560px, calc(100dvh - 100px));
 
-    max-height: calc(100dvh - 90px);
+    max-height: min(560px, calc(100dvh - 100px));
 
     border-radius: 16px;
 
@@ -3461,6 +3526,359 @@ button,
   overflow: visible;
 }
 
+/* Professional rectangular signup card (university/LMS registration). */
+.qc-auth-shell--signup {
+  align-items: flex-start;
+  padding-top: max(1.5rem, env(safe-area-inset-top, 0px));
+  padding-bottom: max(1.5rem, env(safe-area-inset-bottom, 0px));
+}
+
+.qc-auth-card.qc-auth-card--signup-wide {
+  max-width: min(52rem, calc(100vw - 2rem)); /* ~832px */
+  width: 100%;
+}
+
+.qc-auth-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  margin: 0;
+  padding: 0.75rem 0 0.1rem;
+  border-top: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
+}
+
+.qc-auth-section--first {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.qc-auth-section-title {
+  margin: 0;
+  font-size: 0.6875rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.qc-auth-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.75rem 1rem;
+}
+
+@media (min-width: 720px) {
+  .qc-auth-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .qc-auth-field--full {
+    grid-column: 1 / -1;
+  }
+}
+
+.qc-auth-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.qc-auth-account-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.85rem 1.25rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.35rem;
+}
+
+.qc-auth-account-header__text {
+  min-width: 0;
+  flex: 1 1 12rem;
+}
+
+.qc-auth-account-header__text .qc-auth-section-title {
+  margin-bottom: 0.2rem;
+}
+
+.qc-select {
+  position: relative;
+  width: 100%;
+  z-index: 1;
+}
+
+.qc-select.is-open {
+  z-index: 40;
+}
+
+.qc-select.is-disabled {
+  opacity: 0.65;
+}
+
+.qc-field-select,
+.qc-select-trigger {
+  appearance: none;
+  -webkit-appearance: none;
+  background-color: var(--input-bg);
+  background-image: none;
+  padding-right: 2.35rem;
+  cursor: pointer;
+  color: var(--text);
+  width: 100%;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.qc-select-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qc-select-value.is-placeholder {
+  color: var(--text-faint);
+}
+
+.qc-select-chevron {
+  flex-shrink: 0;
+  color: var(--accent);
+  opacity: 0.95;
+  transition: transform 0.15s ease;
+}
+
+.qc-select.is-open .qc-select-chevron {
+  transform: rotate(180deg);
+}
+
+.qc-select-menu {
+  position: absolute;
+  top: calc(100% + 0.28rem);
+  left: 0;
+  right: 0;
+  z-index: 50;
+  margin: 0;
+  padding: 0.35rem;
+  list-style: none;
+  max-height: min(14rem, 42vh);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+}
+
+.qc-select-option {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  border-radius: var(--radius-md);
+  padding: 0.55rem 0.7rem;
+  font-size: 0.875rem;
+  line-height: 1.3;
+  cursor: pointer;
+}
+
+.qc-select-option:hover,
+.qc-select-option:focus-visible {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+  outline: none;
+}
+
+.qc-select-option.is-selected {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.qc-select-option:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.qc-select-native-mirror {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+  pointer-events: none;
+}
+
+.qc-field-select option {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.qc-field-select:disabled,
+.qc-select-trigger:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.qc-auth-card--signup-wide,
+.qc-auth-card--signup-wide .qc-auth-section,
+.qc-auth-card--signup-wide .qc-auth-grid,
+.qc-auth-card--signup-wide .qc-auth-field {
+  overflow: visible;
+}
+
+.qc-profile-picture-corner {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex: 0 1 auto;
+  margin-left: auto;
+  max-width: 100%;
+}
+
+.qc-profile-picture-preview {
+  width: 4.25rem;
+  height: 4.25rem;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  background: var(--input-bg);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.qc-profile-picture-preview--circle {
+  width: 3.35rem;
+  height: 3.35rem;
+  border-radius: 999px;
+}
+
+.qc-profile-picture-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.qc-profile-picture-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.qc-profile-picture-title {
+  margin: 0;
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+.qc-profile-picture-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem 0.65rem;
+}
+
+.qc-profile-picture-choose {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  width: fit-content;
+  padding: 0.4rem 0.7rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.qc-profile-picture-clear {
+  width: fit-content;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: var(--text-faint);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.qc-profile-picture-clear:hover {
+  color: #fda4af;
+}
+
+@media (max-width: 640px) {
+  .qc-auth-account-header {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .qc-profile-picture-corner {
+    margin-left: 0;
+    justify-content: flex-start;
+  }
+}
+
+.qc-teaching-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--input-bg) 88%, transparent);
+}
+
+.qc-teaching-entry .qc-auth-grid {
+  gap: 0.65rem 0.85rem;
+}
+
+.qc-auth-add-entry {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  width: 100%;
+  min-height: 2.4rem;
+  margin-top: 0.15rem;
+  padding: 0.55rem 0.85rem;
+  border-radius: var(--radius);
+  border: 1px dashed color-mix(in srgb, var(--accent) 55%, var(--border));
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 0.6875rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.qc-auth-add-entry:hover {
+  border-style: solid;
+}
+
 .qc-auth-card form {
   display: block;
   width: 100%;
@@ -3599,6 +4017,17 @@ button,
   font-size: 0.875rem;
   outline: none;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+/* Keep signup custom selects as flex rows after the shared .qc-field block rules. */
+button.qc-field.qc-select-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-right: 0.75rem;
+  text-align: left;
+  cursor: pointer;
 }
 
 .qc-field-error .qc-field,

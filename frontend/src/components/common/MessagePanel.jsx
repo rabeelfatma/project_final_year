@@ -44,6 +44,10 @@ function roleLabel(role) {
   return "User";
 }
 
+function partyId(party) {
+  return String(party?._id || party || "");
+}
+
 function VoiceMessage({ id }) {
   const [url, setUrl] = useState("");
   const [playing, setPlaying] = useState(false);
@@ -122,7 +126,7 @@ export default function MessagePanel({ role, showTrigger = true }) {
   const [editingId, setEditingId] = useState(null);
   const [editText, setEditText] = useState("");
   const [selectedMessages, setSelectedMessages] = useState([]);
-  const [manageMode, setManageMode] = useState(false);
+  const [selectionMode, setSelectionMode] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [roleFilter, setRoleFilter] = useState("all");
@@ -132,6 +136,11 @@ export default function MessagePanel({ role, showTrigger = true }) {
   const threadRef = useRef(null);
   const recorderRef = useRef(null);
   const chunksRef = useRef([]);
+  const recipientRef = useRef("");
+
+  useEffect(() => {
+    recipientRef.current = recipient;
+  }, [recipient]);
 
   const loadUsers = async () => {
     setUsersStatus("loading");
@@ -139,21 +148,37 @@ export default function MessagePanel({ role, showTrigger = true }) {
       const { data } = await api.get("/messages/users");
       setUsers(Array.isArray(data) ? data : []);
       setUsersStatus("ready");
-    } catch {
+    } catch (error) {
       setUsers([]);
       setUsersStatus("error");
+      if (error?.response?.status === 403) {
+        setRecipient("");
+        setMessages([]);
+      }
     }
   };
 
-  const loadMessages = async () => {
+  const loadMessages = async (peerId = recipientRef.current) => {
+    if (!peerId) {
+      setMessages([]);
+      setMessagesStatus("ready");
+      return;
+    }
     setMessagesStatus("loading");
     try {
-      const { data } = await api.get("/messages");
+      const { data } = await api.get("/messages", { params: { peerId } });
+      // Only apply if this response still matches the open conversation.
+      if (String(recipientRef.current) !== String(peerId)) return;
       setMessages(Array.isArray(data) ? data : []);
       setMessagesStatus("ready");
-    } catch {
-      setMessages([]);
-      setMessagesStatus("error");
+    } catch (error) {
+      if (String(recipientRef.current) !== String(peerId)) return;
+      // Do not wipe an open thread on transient poll failures.
+      setMessagesStatus((prev) => (prev === "ready" ? "ready" : "error"));
+      if (error?.response?.status === 403) {
+        setMessages([]);
+        setMessagesStatus("error");
+      }
     }
   };
 
@@ -169,8 +194,7 @@ export default function MessagePanel({ role, showTrigger = true }) {
       setMessages((rows) =>
         rows.map((message) => {
           const fromPeer =
-            String(message.sender?._id || message.sender) === String(peerId) &&
-            !message.isMine;
+            partyId(message.sender) === String(peerId) && !message.isMine;
           return fromPeer ? { ...message, read: true } : message;
         })
       );
@@ -186,14 +210,21 @@ export default function MessagePanel({ role, showTrigger = true }) {
     };
     const closeMessages = () => setOpen(false);
     const handleEscape = (event) => {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key === "Escape") {
+        if (selectionMode) {
+          exitSelectionMode();
+          return;
+        }
+        setOpen(false);
+      }
     };
     const handleOutside = (event) => {
       if (
         open &&
         panelRef.current &&
         !panelRef.current.contains(event.target) &&
-        !event.target.closest(".message-float")
+        !event.target.closest(".message-float") &&
+        !event.target.closest(".qc-overflow-panel")
       ) {
         setOpen(false);
       }
@@ -208,15 +239,15 @@ export default function MessagePanel({ role, showTrigger = true }) {
       document.removeEventListener("keydown", handleEscape);
       document.removeEventListener("mousedown", handleOutside);
     };
-  }, [open]);
+  }, [open, selectionMode]);
 
   useEffect(() => {
     if (!open) return undefined;
     loadUsers();
-    loadMessages();
+    if (recipientRef.current) loadMessages(recipientRef.current);
     const timer = setInterval(() => {
       loadUsers();
-      loadMessages();
+      if (recipientRef.current) loadMessages(recipientRef.current);
     }, 5000);
     return () => clearInterval(timer);
   }, [open]);
@@ -229,11 +260,12 @@ export default function MessagePanel({ role, showTrigger = true }) {
   const visible = useMemo(
     () =>
       recipient
-        ? messages.filter(
-            (message) =>
-              String(message.sender?._id) === String(recipient) ||
-              String(message.recipient?._id) === String(recipient)
-          )
+        ? messages.filter((message) => {
+            const sender = partyId(message.sender);
+            const target = partyId(message.recipient);
+            const peer = String(recipient);
+            return sender === peer || target === peer;
+          })
         : [],
     [messages, recipient]
   );
@@ -276,15 +308,21 @@ export default function MessagePanel({ role, showTrigger = true }) {
   const eligibleKey = eligibleIds.join("|");
   useEffect(() => {
     setSelectedMessages((items) => items.filter((id) => eligibleIds.includes(id)));
-    // eligibleKey tracks membership changes without depending on array identity.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional membership key
   }, [eligibleKey]);
 
-  const selectConversation = (peerId) => {
-    setRecipient(String(peerId));
-    setEditingId(null);
+  const exitSelectionMode = () => {
+    setSelectionMode(false);
     setSelectedMessages([]);
-    setManageMode(false);
+  };
+
+  const selectConversation = (peerId) => {
+    const next = String(peerId);
+    setRecipient(next);
+    recipientRef.current = next;
+    setEditingId(null);
+    exitSelectionMode();
+    loadMessages(next);
   };
 
   const sendText = async () => {
@@ -293,7 +331,7 @@ export default function MessagePanel({ role, showTrigger = true }) {
     try {
       await api.post("/messages", { recipient, text: text.trim() });
       setText("");
-      await Promise.all([loadMessages(), loadUsers()]);
+      await Promise.all([loadMessages(recipient), loadUsers()]);
     } catch (error) {
       alert(error.response?.data?.message || "Message failed.");
     } finally {
@@ -302,6 +340,7 @@ export default function MessagePanel({ role, showTrigger = true }) {
   };
 
   const startEdit = (message) => {
+    if (selectionMode) return;
     setEditingId(message._id);
     setEditText(message.text || "");
   };
@@ -312,7 +351,7 @@ export default function MessagePanel({ role, showTrigger = true }) {
       await api.put(`/messages/${id}`, { text: editText.trim() });
       setEditingId(null);
       setEditText("");
-      await loadMessages();
+      await loadMessages(recipient);
     } catch (error) {
       alert(error.response?.data?.message || "Message could not be edited.");
     }
@@ -323,7 +362,7 @@ export default function MessagePanel({ role, showTrigger = true }) {
     try {
       await api.delete(`/messages/${id}`);
       setSelectedMessages((items) => items.filter((item) => item !== id));
-      await Promise.all([loadMessages(), loadUsers()]);
+      await Promise.all([loadMessages(recipient), loadUsers()]);
     } catch (error) {
       alert(error.response?.data?.message || "Message could not be deleted.");
     }
@@ -333,6 +372,16 @@ export default function MessagePanel({ role, showTrigger = true }) {
     setSelectedMessages((items) =>
       items.includes(id) ? items.filter((item) => item !== id) : [...items, id]
     );
+  };
+
+  const enterSelectionMode = (messageId) => {
+    setSelectionMode(true);
+    setEditingId(null);
+    if (messageId) {
+      setSelectedMessages((items) =>
+        items.includes(messageId) ? items : [...items, messageId]
+      );
+    }
   };
 
   const toggleSelectAll = () => {
@@ -356,14 +405,15 @@ export default function MessagePanel({ role, showTrigger = true }) {
     try {
       await api.post("/messages/bulk-delete", { ids: selectedVisibleIds });
       setSelectedMessages([]);
-      await Promise.all([loadMessages(), loadUsers()]);
+      setSelectionMode(false);
+      await Promise.all([loadMessages(recipient), loadUsers()]);
     } catch (error) {
       alert(error.response?.data?.message || "Selected messages could not be deleted.");
     }
   };
 
   const clearAllMessages = async () => {
-    if (!messages.length) return;
+    if (!messages.length && !recipient) return;
     if (
       !window.confirm(
         "Clear all messages? This removes the conversation history from the system."
@@ -374,8 +424,7 @@ export default function MessagePanel({ role, showTrigger = true }) {
     try {
       await api.delete("/messages");
       setMessages([]);
-      setSelectedMessages([]);
-      setManageMode(false);
+      exitSelectionMode();
       await loadUsers();
     } catch (error) {
       alert(error.response?.data?.message || "Messages could not be cleared.");
@@ -383,19 +432,20 @@ export default function MessagePanel({ role, showTrigger = true }) {
   };
 
   const togglePin = async (peerId, currentlyPinned) => {
+    const peer = String(peerId);
+    const keepRecipient = String(recipientRef.current);
     try {
-      await api.put(`/messages/pins/${encodeURIComponent(peerId)}`, {
+      await api.put(`/messages/pins/${encodeURIComponent(peer)}`, {
         pinned: !currentlyPinned,
       });
+      // Pin only reorders the directory — never clear the open thread.
       await loadUsers();
+      if (keepRecipient) {
+        await loadMessages(keepRecipient);
+      }
     } catch (error) {
       alert(error.response?.data?.message || "Could not update pin.");
     }
-  };
-
-  const exitManageMode = () => {
-    setManageMode(false);
-    setSelectedMessages([]);
   };
 
   const startRecording = async () => {
@@ -432,7 +482,7 @@ export default function MessagePanel({ role, showTrigger = true }) {
         setSending(true);
         try {
           await api.post("/messages/voice", form);
-          await Promise.all([loadMessages(), loadUsers()]);
+          await Promise.all([loadMessages(recipient), loadUsers()]);
         } catch (error) {
           alert(error.response?.data?.message || "Voice message failed.");
         } finally {
@@ -486,15 +536,6 @@ export default function MessagePanel({ role, showTrigger = true }) {
               </p>
             </div>
             <div className="qc-list-toolbar">
-              <button
-                type="button"
-                className={`qc-manage-toggle ${manageMode ? "is-active" : ""}`}
-                onClick={() => (manageMode ? exitManageMode() : setManageMode(true))}
-                aria-pressed={manageMode}
-                disabled={!recipient || !eligibleIds.length}
-              >
-                {manageMode ? "Done" : "Manage"}
-              </button>
               <OverflowMenu
                 label="Message panel actions"
                 items={[
@@ -503,7 +544,7 @@ export default function MessagePanel({ role, showTrigger = true }) {
                     label: "Clear all conversations",
                     danger: true,
                     icon: <Trash2 size={14} />,
-                    disabled: !messages.length,
+                    disabled: !messages.length && !users.some((u) => u.lastMessageAt),
                     onSelect: clearAllMessages,
                   },
                 ]}
@@ -651,12 +692,13 @@ export default function MessagePanel({ role, showTrigger = true }) {
                 )}
               </div>
 
-              {manageMode && eligibleIds.length > 0 && (
-                <div className="qc-chat-selection-bar mx-3 mt-2">
+              {selectionMode && (
+                <div className="qc-chat-selection-bar mx-3 mt-2 shrink-0">
                   <button
                     type="button"
                     onClick={toggleSelectAll}
                     className="qc-chat-toolbar-btn accent"
+                    disabled={!eligibleIds.length}
                   >
                     <CheckSquare size={13} aria-hidden="true" />
                     {allVisibleSelected ? "Deselect all" : "Select all"}
@@ -672,6 +714,13 @@ export default function MessagePanel({ role, showTrigger = true }) {
                   >
                     <Trash2 size={13} aria-hidden="true" /> Delete selected
                   </button>
+                  <button
+                    type="button"
+                    onClick={exitSelectionMode}
+                    className="qc-chat-toolbar-btn"
+                  >
+                    Cancel Selection
+                  </button>
                 </div>
               )}
 
@@ -683,7 +732,7 @@ export default function MessagePanel({ role, showTrigger = true }) {
                   <p className="qc-empty-panel">
                     Choose a conversation to view messages or start chatting.
                   </p>
-                ) : messagesStatus === "error" ? (
+                ) : messagesStatus === "error" && !visible.length ? (
                   <p className="qc-empty-panel">Messages could not be loaded.</p>
                 ) : visible.length ? (
                   visible.map((message) => {
@@ -693,14 +742,24 @@ export default function MessagePanel({ role, showTrigger = true }) {
                     return (
                       <div
                         key={message._id}
-                        className={`qc-chat-bubble ${mine ? "is-mine" : "is-theirs"} ${selected ? "is-selected" : ""}`}
+                        className={`qc-chat-bubble ${mine ? "is-mine" : "is-theirs"} ${selected ? "is-selected" : ""} ${selectionMode ? "is-selecting" : ""}`}
+                        onDoubleClick={(event) => {
+                          event.preventDefault();
+                          enterSelectionMode(message._id);
+                        }}
+                        onClick={() => {
+                          if (selectionMode) toggleMessageSelection(message._id);
+                        }}
                       >
                         <div className="qc-chat-bubble__meta">
-                          <label className="qc-chat-select">
-                            {manageMode && (
+                          <label
+                            className="qc-chat-select"
+                            onClick={(event) => event.stopPropagation()}
+                          >
+                            {selectionMode && (
                               <input
                                 type="checkbox"
-                                className="qc-chat-checkbox"
+                                className="qc-msg-check"
                                 checked={selected}
                                 onChange={() => toggleMessageSelection(message._id)}
                                 aria-label={`Select message from ${mine ? "you" : message.sender?.name || "user"}`}
@@ -713,31 +772,33 @@ export default function MessagePanel({ role, showTrigger = true }) {
                               {message.editedAt ? " · edited" : ""}
                             </span>
                           </label>
-                          <div className="qc-chat-bubble__actions">
-                            {mine && isText && (
-                              <button
-                                type="button"
-                                className="message-action"
-                                title="Edit message"
-                                aria-label="Edit message"
-                                onClick={() => startEdit(message)}
-                              >
-                                <Pencil size={13} />
-                              </button>
-                            )}
-                            <OverflowMenu
-                              label="Message actions"
-                              items={[
-                                {
-                                  id: `delete-${message._id}`,
-                                  label: "Delete message",
-                                  danger: true,
-                                  icon: <Trash2 size={14} />,
-                                  onSelect: () => deleteMessage(message._id),
-                                },
-                              ]}
-                            />
-                          </div>
+                          {!selectionMode ? (
+                            <div className="qc-chat-bubble__actions">
+                              {mine && isText && (
+                                <button
+                                  type="button"
+                                  className="message-action"
+                                  title="Edit message"
+                                  aria-label="Edit message"
+                                  onClick={() => startEdit(message)}
+                                >
+                                  <Pencil size={13} />
+                                </button>
+                              )}
+                              <OverflowMenu
+                                label="Message actions"
+                                items={[
+                                  {
+                                    id: `delete-${message._id}`,
+                                    label: "Delete message",
+                                    danger: true,
+                                    icon: <Trash2 size={14} />,
+                                    onSelect: () => deleteMessage(message._id),
+                                  },
+                                ]}
+                              />
+                            </div>
+                          ) : null}
                         </div>
                         {editingId === message._id ? (
                           <div className="space-y-2">
@@ -791,7 +852,7 @@ export default function MessagePanel({ role, showTrigger = true }) {
                   placeholder={
                     recipient ? "Write a message…" : "Select a conversation first"
                   }
-                  disabled={!recipient || sending}
+                  disabled={!recipient || sending || selectionMode}
                   aria-label="Message text"
                   onKeyDown={(event) => {
                     if (event.key === "Enter") sendText();
@@ -801,7 +862,7 @@ export default function MessagePanel({ role, showTrigger = true }) {
                   type="button"
                   className={`icon-btn ${recording ? "accent-soft" : ""}`}
                   onClick={recording ? stopRecording : startRecording}
-                  disabled={!recipient || sending}
+                  disabled={!recipient || sending || selectionMode}
                   title={recording ? "Stop recording" : "Voice message"}
                   aria-label={recording ? "Stop recording" : "Record voice message"}
                 >
@@ -809,7 +870,7 @@ export default function MessagePanel({ role, showTrigger = true }) {
                 </button>
                 <button
                   type="button"
-                  disabled={sending || !recipient}
+                  disabled={sending || !recipient || selectionMode}
                   className="btn-primary px-4"
                   onClick={sendText}
                   aria-label="Send message"

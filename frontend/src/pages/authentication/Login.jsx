@@ -7,6 +7,8 @@ import Alert from "../../components/ui/Alert";
 import { emailValidationMessage } from "../../utils/validators";
 import { getApiBaseUrl } from "../../utils/apiBase";
 import { setAuthToken } from "../../utils/authToken";
+import api from "../../utils/api";
+import { flushDeferredProfilePicture } from "../../utils/deferredProfilePicture";
 
 const ROLES = [
   {
@@ -143,6 +145,16 @@ export default function Login() {
       localStorage.setItem("role", authenticatedRole);
       localStorage.setItem("userName", data.name || "");
       localStorage.setItem("userRegNo", data.regNo || "");
+      if (data.profilePicture) {
+        localStorage.setItem("userProfilePicture", data.profilePicture);
+      }
+
+      // Upload any image selected during signup (deferred until approved login).
+      await flushDeferredProfilePicture({
+        email: form.email,
+        name: data.name || form.email,
+        api,
+      });
 
       setMsg("Login successful.");
       navigate(`/dashboard/${authenticatedRole}`);
@@ -198,10 +210,8 @@ export default function Login() {
               ))}
             </div>
             <p className="text-center text-[var(--text-faint)] mt-6 text-[11px] font-bold uppercase tracking-[0.2em]">
-              Don&apos;t have an account?{" "}
-              <Link to="/signup" className="accent-text hover:underline">
-                Sign Up
-              </Link>
+              Don&apos;t have an account? Select Teacher or Student above, then use Sign
+              Up on the next screen.
             </p>
           </>
         )}
@@ -246,8 +256,12 @@ export default function Login() {
             <div className="flex flex-wrap items-center justify-between gap-2 mb-4 text-[11px] font-bold">
               <p className="text-[var(--text-faint)] uppercase tracking-widest">
                 Don&apos;t have an account?{" "}
-                <Link to="/signup" className="accent-text hover:underline">
-                  Sign Up
+                <Link
+                  to={`/signup?role=${encodeURIComponent(selectedRole)}`}
+                  state={{ role: selectedRole }}
+                  className="accent-text hover:underline"
+                >
+                  Sign Up as {roleLabel(selectedRole)}
                 </Link>
               </p>
               <Link

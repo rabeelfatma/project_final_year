@@ -103,7 +103,25 @@ exports.subscribe = async (req, res) => {
 exports.create = async ({ recipient, title, message, type = "system", meta = {}, url = "/" }) => {
   if (!recipient) return null;
 
-  const notification = await Notification.create({ recipient, title, message, type, meta });
+  const safeMeta = meta && typeof meta === "object" ? meta : {};
+
+  // Deduplicate message notifications when the same messageId is processed twice.
+  if (type === "message" && safeMeta.messageId) {
+    const existing = await Notification.findOne({
+      recipient,
+      type: "message",
+      "meta.messageId": safeMeta.messageId,
+    });
+    if (existing) return existing;
+  }
+
+  const notification = await Notification.create({
+    recipient,
+    title,
+    message,
+    type,
+    meta: safeMeta,
+  });
   const subscriptions = await PushSubscription.find({ user: recipient });
   const payload = JSON.stringify({
     title,
