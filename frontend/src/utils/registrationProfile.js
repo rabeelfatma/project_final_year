@@ -4,13 +4,27 @@
  */
 
 import {
-  CAMPUSES,
-  departmentsForCampus,
-  isValidCampusDepartment,
-  normalizeCampus,
-} from "./campusDepartments";
+  COMSATS_VEHARI_UNIVERSITY,
+  OTHER_DEPARTMENT,
+  OTHER_DEGREE_PROGRAM,
+  OTHER_UNIVERSITY,
+  UNIVERSITY_OPTIONS,
+  departmentsForUniversityOption,
+  degreeProgramsForDepartment,
+  hydrateRegistrationOptions,
+  resolveRegistrationPlacement,
+} from "./registrationCatalog";
 
-export { CAMPUSES, departmentsForCampus };
+export {
+  COMSATS_VEHARI_UNIVERSITY,
+  OTHER_DEPARTMENT,
+  OTHER_DEGREE_PROGRAM,
+  OTHER_UNIVERSITY,
+  UNIVERSITY_OPTIONS,
+  departmentsForUniversityOption,
+  degreeProgramsForDepartment,
+  hydrateRegistrationOptions,
+};
 
 export const SEMESTER_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 8];
 export const COURSE_TYPES = ["Theory", "Lab"];
@@ -23,14 +37,27 @@ const CONTACT_RE = /^\+?[0-9][0-9\s\-()]{6,28}[0-9]$/;
 
 export function emptyTeachingEntry() {
   return {
-    department: "",
-    degreeProgram: "",
+    departmentOption: "",
+    departmentName: "",
+    degreeProgramOption: "",
+    degreeProgramName: "",
     semester: "",
     subjectName: "",
     courseCode: "",
     creditHours: "",
     courseType: "",
     section: "",
+  };
+}
+
+export function emptyUniversityFields() {
+  return {
+    universityOption: "",
+    universityName: "",
+    departmentOption: "",
+    departmentName: "",
+    degreeProgramOption: "",
+    degreeProgramName: "",
   };
 }
 
@@ -97,19 +124,68 @@ function requiredMessage(raw, label) {
   return "";
 }
 
+function placementErrorMap(result, {
+  universityKey = "universityOption",
+  universityNameKey = "universityName",
+  departmentKey = "departmentOption",
+  departmentNameKey = "departmentName",
+  degreeKey = "degreeProgramOption",
+  degreeNameKey = "degreeProgramName",
+} = {}) {
+  if (result.ok) return {};
+  const code = result.code || "";
+  if (code === "UNIVERSITY_REQUIRED") {
+    return { [universityKey]: result.message };
+  }
+  if (
+    code === "UNIVERSITY_NAME_REQUIRED" ||
+    code === "UNIVERSITY_NAME_INVALID"
+  ) {
+    return { [universityNameKey]: result.message };
+  }
+  if (
+    code === "DEPARTMENT_REQUIRED" ||
+    code === "DEPARTMENT_INVALID" ||
+    code === "DEPARTMENT_CAMPUS_MISMATCH"
+  ) {
+    return { [departmentKey]: result.message };
+  }
+  if (
+    code === "DEPARTMENT_NAME_REQUIRED" ||
+    code === "DEPARTMENT_NAME_INVALID"
+  ) {
+    return { [departmentNameKey]: result.message };
+  }
+  if (
+    code === "DEGREE_PROGRAM_REQUIRED" ||
+    code === "DEGREE_PROGRAM_DEPARTMENT_MISMATCH"
+  ) {
+    return { [degreeKey]: result.message };
+  }
+  if (
+    code === "DEGREE_PROGRAM_NAME_REQUIRED" ||
+    code === "DEGREE_PROGRAM_NAME_INVALID"
+  ) {
+    return { [degreeNameKey]: result.message };
+  }
+  return { [universityKey]: result.message };
+}
+
 export function validateStudentProfileFields(form) {
   const errors = {};
   const regMsg = registrationNumberMessage(form.registrationNumber);
   if (regMsg) errors.registrationNumber = regMsg;
 
-  if (!normalizeCampus(form.campus)) errors.campus = "Select a Campus.";
-  if (!form.department?.trim()) errors.department = "Department is required.";
-  else if (!isValidCampusDepartment(form.campus, form.department)) {
-    errors.department = "Department is not offered at the selected Campus.";
-  }
-
-  const programMsg = requiredMessage(form.degreeProgram, "Degree Program");
-  if (programMsg) errors.degreeProgram = programMsg;
+  const placement = resolveRegistrationPlacement({
+    universityOption: form.universityOption,
+    universityName: form.universityName,
+    departmentOption: form.departmentOption,
+    departmentName: form.departmentName,
+    degreeProgramOption: form.degreeProgramOption,
+    degreeProgramName: form.degreeProgramName,
+    requireDegreeProgram: true,
+  });
+  Object.assign(errors, placementErrorMap(placement));
 
   const sessionMsg = academicSessionMessage(form.academicSession);
   if (sessionMsg) errors.academicSession = sessionMsg;
@@ -125,18 +201,59 @@ export function validateStudentProfileFields(form) {
   return errors;
 }
 
-export function validateTeachingEntry(entry, campus, index) {
+export function validateTeachingEntry(entry, universityOption, index) {
   const errors = {};
   const prefix = `teaching_${index}_`;
-  if (!entry.department?.trim()) {
-    errors[`${prefix}department`] = "Department is required.";
-  } else if (!isValidCampusDepartment(campus, entry.department)) {
-    errors[`${prefix}department`] =
-      "Department is not offered at the selected Campus.";
+
+  if (!universityOption) {
+    errors[`${prefix}departmentOption`] = "Select a University first.";
+  } else if (!entry.departmentOption?.trim()) {
+    errors[`${prefix}departmentOption`] = "Department is required.";
+  } else if (
+    entry.departmentOption === OTHER_DEPARTMENT &&
+    !entry.departmentName?.trim()
+  ) {
+    errors[`${prefix}departmentName`] = "Enter Department Name.";
+  } else if (
+    universityOption === COMSATS_VEHARI_UNIVERSITY &&
+    !departmentsForUniversityOption(universityOption).includes(
+      entry.departmentOption
+    )
+  ) {
+    errors[`${prefix}departmentOption`] = "Select a valid Department.";
+  } else if (
+    universityOption === OTHER_UNIVERSITY &&
+    entry.departmentOption !== OTHER_DEPARTMENT
+  ) {
+    errors[`${prefix}departmentOption`] = "Select Other Department.";
   }
-  if (!entry.degreeProgram?.trim()) {
-    errors[`${prefix}degreeProgram`] = "Degree Program is required.";
+
+  if (!entry.degreeProgramOption?.trim()) {
+    errors[`${prefix}degreeProgramOption`] = "Degree Program is required.";
+  } else if (
+    entry.degreeProgramOption === OTHER_DEGREE_PROGRAM &&
+    !entry.degreeProgramName?.trim()
+  ) {
+    errors[`${prefix}degreeProgramName`] = "Enter Degree Program Name.";
+  } else if (
+    universityOption === OTHER_UNIVERSITY &&
+    entry.degreeProgramOption !== OTHER_DEGREE_PROGRAM
+  ) {
+    errors[`${prefix}degreeProgramOption`] = "Select Other Degree Program.";
+  } else if (
+    universityOption === COMSATS_VEHARI_UNIVERSITY &&
+    entry.degreeProgramOption !== OTHER_DEGREE_PROGRAM
+  ) {
+    const allowed = degreeProgramsForDepartment(
+      universityOption,
+      entry.departmentOption
+    );
+    if (!allowed.includes(entry.degreeProgramOption)) {
+      errors[`${prefix}degreeProgramOption`] =
+        "Degree Program is not offered for the selected Department.";
+    }
   }
+
   const semester = Number(entry.semester);
   if (!Number.isInteger(semester) || semester < 1 || semester > 8) {
     errors[`${prefix}semester`] = "Select a semester from 1 to 8.";
@@ -171,11 +288,20 @@ export function validateTeacherProfileFields(form) {
   const facultyMsg = facultyIdMessage(form.facultyEmployeeId);
   if (facultyMsg) errors.facultyEmployeeId = facultyMsg;
 
-  if (!normalizeCampus(form.campus)) errors.campus = "Select a Campus.";
-  if (!form.department?.trim()) errors.department = "Department is required.";
-  else if (!isValidCampusDepartment(form.campus, form.department)) {
-    errors.department = "Department is not offered at the selected Campus.";
-  }
+  const placement = resolveRegistrationPlacement({
+    universityOption: form.universityOption,
+    universityName: form.universityName,
+    departmentOption: form.departmentOption,
+    departmentName: form.departmentName,
+    requireDegreeProgram: false,
+  });
+  Object.assign(
+    errors,
+    placementErrorMap(placement, {
+      degreeKey: "departmentOption",
+      degreeNameKey: "departmentName",
+    })
+  );
 
   const designationMsg = requiredMessage(form.designation, "Designation");
   if (designationMsg) errors.designation = designationMsg;
@@ -191,10 +317,21 @@ export function validateTeacherProfileFields(form) {
   } else {
     const seen = new Set();
     entries.forEach((entry, index) => {
-      Object.assign(errors, validateTeachingEntry(entry, form.campus, index));
+      Object.assign(
+        errors,
+        validateTeachingEntry(entry, form.universityOption, index)
+      );
+      const dept =
+        entry.departmentOption === OTHER_DEPARTMENT
+          ? entry.departmentName
+          : entry.departmentOption;
+      const prog =
+        entry.degreeProgramOption === OTHER_DEGREE_PROGRAM
+          ? entry.degreeProgramName
+          : entry.degreeProgramOption;
       const key = [
-        entry.department,
-        entry.degreeProgram,
+        dept,
+        prog,
         entry.semester,
         entry.subjectName,
         entry.courseCode,
@@ -215,11 +352,23 @@ export function validateTeacherProfileFields(form) {
 }
 
 export function buildStudentPayload(form) {
+  const placement = resolveRegistrationPlacement({
+    universityOption: form.universityOption,
+    universityName: form.universityName,
+    departmentOption: form.departmentOption,
+    departmentName: form.departmentName,
+    degreeProgramOption: form.degreeProgramOption,
+    degreeProgramName: form.degreeProgramName,
+    requireDegreeProgram: true,
+  });
+  if (!placement.ok) {
+    throw new Error(placement.message);
+  }
   return {
     registrationNumber: form.registrationNumber.trim(),
-    campus: normalizeCampus(form.campus),
-    department: form.department.trim(),
-    degreeProgram: form.degreeProgram.trim(),
+    campus: placement.campus,
+    department: placement.department,
+    degreeProgram: placement.degreeProgram,
     academicSession: form.academicSession.trim(),
     currentSemester: Number(form.currentSemester),
     section: form.section.trim(),
@@ -227,21 +376,45 @@ export function buildStudentPayload(form) {
 }
 
 export function buildTeacherPayload(form) {
+  const placement = resolveRegistrationPlacement({
+    universityOption: form.universityOption,
+    universityName: form.universityName,
+    departmentOption: form.departmentOption,
+    departmentName: form.departmentName,
+    requireDegreeProgram: false,
+  });
+  if (!placement.ok) {
+    throw new Error(placement.message);
+  }
   return {
     facultyEmployeeId: form.facultyEmployeeId.trim(),
-    campus: normalizeCampus(form.campus),
-    department: form.department.trim(),
+    campus: placement.campus,
+    department: placement.department,
     designation: form.designation.trim(),
     contactNumber: form.contactNumber.trim(),
-    teachingInformation: (form.teachingInformation || []).map((entry) => ({
-      department: entry.department.trim(),
-      degreeProgram: entry.degreeProgram.trim(),
-      semester: Number(entry.semester),
-      subjectName: entry.subjectName.trim(),
-      courseCode: entry.courseCode.trim(),
-      creditHours: Number(entry.creditHours),
-      courseType: entry.courseType,
-      section: entry.section.trim(),
-    })),
+    teachingInformation: (form.teachingInformation || []).map((entry) => {
+      const entryPlacement = resolveRegistrationPlacement({
+        universityOption: form.universityOption,
+        universityName: form.universityName,
+        departmentOption: entry.departmentOption,
+        departmentName: entry.departmentName,
+        degreeProgramOption: entry.degreeProgramOption,
+        degreeProgramName: entry.degreeProgramName,
+        requireDegreeProgram: true,
+      });
+      if (!entryPlacement.ok) {
+        throw new Error(entryPlacement.message);
+      }
+      return {
+        department: entryPlacement.department,
+        degreeProgram: entryPlacement.degreeProgram,
+        semester: Number(entry.semester),
+        subjectName: entry.subjectName.trim(),
+        courseCode: entry.courseCode.trim(),
+        creditHours: Number(entry.creditHours),
+        courseType: entry.courseType,
+        section: entry.section.trim(),
+      };
+    }),
   };
 }

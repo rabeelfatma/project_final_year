@@ -95,10 +95,16 @@ export const CAMPUS_DEPARTMENTS = Object.freeze({
 
 export const CAMPUSES = Object.freeze(Object.keys(CAMPUS_DEPARTMENTS));
 
+const COMSATS_VEHARI_UNIVERSITY_LABEL =
+  "COMSATS University Islamabad, Vehari Campus";
+
 export function normalizeCampus(campus) {
   if (typeof campus !== "string") return "";
   const trimmed = campus.trim();
   if (!trimmed) return "";
+  if (trimmed.toLowerCase() === COMSATS_VEHARI_UNIVERSITY_LABEL.toLowerCase()) {
+    return "Vehari";
+  }
   const match = CAMPUSES.find((c) => c.toLowerCase() === trimmed.toLowerCase());
   return match || "";
 }

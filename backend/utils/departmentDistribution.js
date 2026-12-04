@@ -6,6 +6,9 @@ const {
   CAMPUSES,
   normalizeCampus,
 } = require("./campusDepartments");
+const {
+  COMSATS_VEHARI_UNIVERSITY,
+} = require("./registrationCatalog");
 const { approvedRoleFilter } = require("./approvedUserQuery");
 
 function escapeRegex(value) {
@@ -41,11 +44,17 @@ function buildDepartmentDistributionMatch(campusQuery) {
     };
   }
 
+  // COMSATS Vehari registrations store the full university label in `campus`.
+  const campusPattern =
+    campus === "Vehari"
+      ? `^(${escapeRegex(campus)}|${escapeRegex(COMSATS_VEHARI_UNIVERSITY)})$`
+      : `^${escapeRegex(campus)}$`;
+
   return {
     match: {
       ...base,
       campus: {
-        $regex: `^${escapeRegex(campus)}$`,
+        $regex: campusPattern,
         $options: "i",
       },
     },

@@ -12,14 +12,21 @@ import {
 } from "../../utils/validators";
 import { getApiBaseUrl } from "../../utils/apiBase";
 import {
-  CAMPUSES,
+  COMSATS_VEHARI_UNIVERSITY,
   COURSE_TYPES,
+  OTHER_DEPARTMENT,
+  OTHER_DEGREE_PROGRAM,
+  OTHER_UNIVERSITY,
   SEMESTER_OPTIONS,
+  UNIVERSITY_OPTIONS,
   buildStudentPayload,
   buildTeacherPayload,
-  departmentsForCampus,
+  departmentsForUniversityOption,
+  degreeProgramsForDepartment,
   deriveBatchFromAcademicSession,
   emptyTeachingEntry,
+  emptyUniversityFields,
+  hydrateRegistrationOptions,
   validateStudentProfileFields,
   validateTeacherProfileFields,
 } from "../../utils/registrationProfile";
@@ -44,9 +51,7 @@ const BLOCKING_STATUS_CODES = new Set([
 
 const EMPTY_STUDENT_FIELDS = {
   registrationNumber: "",
-  campus: "",
-  department: "",
-  degreeProgram: "",
+  ...emptyUniversityFields(),
   academicSession: "",
   currentSemester: "",
   section: "",
@@ -54,8 +59,7 @@ const EMPTY_STUDENT_FIELDS = {
 
 const EMPTY_TEACHER_FIELDS = {
   facultyEmployeeId: "",
-  campus: "",
-  department: "",
+  ...emptyUniversityFields(),
   designation: "",
   contactNumber: "",
   teachingInformation: [emptyTeachingEntry()],
@@ -74,8 +78,7 @@ function buildInitialForm(role) {
       ...base,
       ...EMPTY_STUDENT_FIELDS,
       ...EMPTY_TEACHER_FIELDS,
-      campus: "",
-      department: "",
+      ...emptyUniversityFields(),
       teachingInformation: [emptyTeachingEntry()],
     };
   }
@@ -83,9 +86,32 @@ function buildInitialForm(role) {
     ...base,
     ...EMPTY_TEACHER_FIELDS,
     ...EMPTY_STUDENT_FIELDS,
-    campus: "",
-    department: "",
+    ...emptyUniversityFields(),
     teachingInformation: [emptyTeachingEntry()],
+  };
+}
+
+function resetDependentUniversityFields() {
+  return {
+    universityName: "",
+    departmentOption: "",
+    departmentName: "",
+    degreeProgramOption: "",
+    degreeProgramName: "",
+  };
+}
+
+function resetDependentDepartmentFields() {
+  return {
+    departmentName: "",
+    degreeProgramOption: "",
+    degreeProgramName: "",
+  };
+}
+
+function resetDependentDegreeFields() {
+  return {
+    degreeProgramName: "",
   };
 }
 
@@ -373,26 +399,71 @@ function ProfilePicturePicker({
   );
 }
 
+function teachingEntryFromStored(entry, universityOption) {
+  const hydrated = hydrateRegistrationOptions({
+    campus:
+      universityOption === OTHER_UNIVERSITY
+        ? "Other"
+        : universityOption || entry?.campus || "",
+    department: entry?.department || "",
+    degreeProgram: entry?.degreeProgram || "",
+  });
+  // For COMSATS, hydrate from department/program only.
+  const fromDept = hydrateRegistrationOptions({
+    campus: universityOption || COMSATS_VEHARI_UNIVERSITY,
+    department: entry?.department || "",
+    degreeProgram: entry?.degreeProgram || "",
+  });
+  const options =
+    universityOption === OTHER_UNIVERSITY
+      ? {
+          departmentOption: OTHER_DEPARTMENT,
+          departmentName: entry?.department || "",
+          degreeProgramOption: OTHER_DEGREE_PROGRAM,
+          degreeProgramName: entry?.degreeProgram || "",
+        }
+      : {
+          departmentOption: fromDept.departmentOption,
+          departmentName: fromDept.departmentName,
+          degreeProgramOption: fromDept.degreeProgramOption,
+          degreeProgramName: fromDept.degreeProgramName,
+        };
+  void hydrated;
+  return {
+    ...emptyTeachingEntry(),
+    ...options,
+    semester: entry?.semester != null ? String(entry.semester) : "",
+    subjectName: entry?.subjectName || "",
+    courseCode: entry?.courseCode || "",
+    creditHours: entry?.creditHours != null ? String(entry.creditHours) : "",
+    courseType: entry?.courseType || "",
+    section: entry?.section || "",
+  };
+}
+
 function profileFromReapplication(info, role) {
+  const uni = hydrateRegistrationOptions({
+    campus: info?.campus || "",
+    department: info?.department || "",
+    degreeProgram: info?.degreeProgram || info?.program || "",
+  });
+
   const teaching = Array.isArray(info?.teachingInformation)
-    ? info.teachingInformation.map((entry) => ({
-        department: entry?.department || "",
-        degreeProgram: entry?.degreeProgram || "",
-        semester: entry?.semester != null ? String(entry.semester) : "",
-        subjectName: entry?.subjectName || "",
-        courseCode: entry?.courseCode || "",
-        creditHours: entry?.creditHours != null ? String(entry.creditHours) : "",
-        courseType: entry?.courseType || "",
-        section: entry?.section || "",
-      }))
+    ? info.teachingInformation.map((entry) =>
+        teachingEntryFromStored(entry, uni.universityOption)
+      )
     : [emptyTeachingEntry()];
 
   if (role === "teacher") {
     return {
       ...EMPTY_STUDENT_FIELDS,
       facultyEmployeeId: info?.facultyEmployeeId || "",
-      campus: info?.campus || "",
-      department: info?.department || "",
+      universityOption: uni.universityOption,
+      universityName: uni.universityName,
+      departmentOption: uni.departmentOption,
+      departmentName: uni.departmentName,
+      degreeProgramOption: "",
+      degreeProgramName: "",
       designation: info?.designation || "",
       contactNumber: info?.contactNumber || "",
       teachingInformation: teaching.length ? teaching : [emptyTeachingEntry()],
@@ -402,9 +473,12 @@ function profileFromReapplication(info, role) {
   return {
     ...EMPTY_TEACHER_FIELDS,
     registrationNumber: info?.registrationNumber || "",
-    campus: info?.campus || "",
-    department: info?.department || "",
-    degreeProgram: info?.degreeProgram || info?.program || "",
+    universityOption: uni.universityOption,
+    universityName: uni.universityName,
+    departmentOption: uni.departmentOption,
+    departmentName: uni.departmentName,
+    degreeProgramOption: uni.degreeProgramOption,
+    degreeProgramName: uni.degreeProgramName,
     academicSession: info?.academicSession || "",
     currentSemester:
       info?.currentSemester != null && info.currentSemester !== ""
@@ -493,8 +567,16 @@ export default function PublicSignup() {
   }, [routeRole, reapplyMode, success, resubmitted]);
 
   const departmentOptions = useMemo(
-    () => departmentsForCampus(form.campus),
-    [form.campus]
+    () => departmentsForUniversityOption(form.universityOption),
+    [form.universityOption]
+  );
+  const degreeProgramOptions = useMemo(
+    () =>
+      degreeProgramsForDepartment(
+        form.universityOption,
+        form.departmentOption
+      ),
+    [form.universityOption, form.departmentOption]
   );
   const derivedBatch = deriveBatchFromAcademicSession(form.academicSession);
   const activeRole = normalizeSignupRole(form.role);
@@ -517,19 +599,50 @@ export default function PublicSignup() {
   const handleChange = (e) => {
     const { name, value } = e.target;
 
-    if (name === "campus") {
+    if (name === "universityOption") {
       setForm((prev) => ({
         ...prev,
-        campus: value,
-        department: "",
-        teachingInformation: (prev.teachingInformation || []).map((entry) => ({
-          ...entry,
-          department: "",
-        })),
+        universityOption: value,
+        ...resetDependentUniversityFields(),
+        teachingInformation: (prev.teachingInformation || []).map(() =>
+          emptyTeachingEntry()
+        ),
       }));
-      clearFieldError("campus");
-      clearFieldError("department");
+      clearFieldError("universityOption");
+      clearFieldError("universityName");
+      clearFieldError("departmentOption");
+      clearFieldError("departmentName");
+      clearFieldError("degreeProgramOption");
+      clearFieldError("degreeProgramName");
       clearBlockingStatus();
+      return;
+    }
+
+    if (name === "departmentOption") {
+      setForm((prev) => ({
+        ...prev,
+        departmentOption: value,
+        ...resetDependentDepartmentFields(),
+        departmentName:
+          value === OTHER_DEPARTMENT ? prev.departmentName : "",
+      }));
+      clearFieldError("departmentOption");
+      clearFieldError("departmentName");
+      clearFieldError("degreeProgramOption");
+      clearFieldError("degreeProgramName");
+      return;
+    }
+
+    if (name === "degreeProgramOption") {
+      setForm((prev) => ({
+        ...prev,
+        degreeProgramOption: value,
+        ...resetDependentDegreeFields(),
+        degreeProgramName:
+          value === OTHER_DEGREE_PROGRAM ? prev.degreeProgramName : "",
+      }));
+      clearFieldError("degreeProgramOption");
+      clearFieldError("degreeProgramName");
       return;
     }
 
@@ -543,10 +656,31 @@ export default function PublicSignup() {
   const handleTeachingChange = (index, field, value) => {
     setForm((prev) => {
       const next = [...(prev.teachingInformation || [])];
-      next[index] = { ...next[index], [field]: value };
+      const current = { ...next[index] };
+      if (field === "departmentOption") {
+        next[index] = {
+          ...current,
+          departmentOption: value,
+          departmentName:
+            value === OTHER_DEPARTMENT ? current.departmentName : "",
+          degreeProgramOption: "",
+          degreeProgramName: "",
+        };
+      } else if (field === "degreeProgramOption") {
+        next[index] = {
+          ...current,
+          degreeProgramOption: value,
+          degreeProgramName:
+            value === OTHER_DEGREE_PROGRAM ? current.degreeProgramName : "",
+        };
+      } else {
+        next[index] = { ...current, [field]: value };
+      }
       return { ...prev, teachingInformation: next };
     });
     clearFieldError(`teaching_${index}_${field}`);
+    clearFieldError(`teaching_${index}_departmentName`);
+    clearFieldError(`teaching_${index}_degreeProgramName`);
     clearFieldError(`teaching_${index}_duplicate`);
     clearFieldError("teachingInformation");
   };
@@ -1143,44 +1277,66 @@ export default function PublicSignup() {
                     )}
                   </FormField>
 
-                  <FormField className={fieldErrorClass(Boolean(fieldErrors.campus))}>
-                    <FieldLabel htmlFor="campus" required>
-                      Campus
+                  <FormField className={fieldErrorClass(Boolean(fieldErrors.universityOption))}>
+                    <FieldLabel htmlFor="universityOption" required>
+                      University
                     </FieldLabel>
                     <SelectField
-                      name="campus"
-                      value={form.campus}
+                      name="universityOption"
+                      value={form.universityOption}
                       onChange={handleChange}
-                      hasError={Boolean(fieldErrors.campus)}
+                      hasError={Boolean(fieldErrors.universityOption)}
                     >
-                      <option value="">Select Campus</option>
-                      {CAMPUSES.map((campus) => (
-                        <option key={campus} value={campus}>
-                          {campus}
+                      <option value="">Select University</option>
+                      {UNIVERSITY_OPTIONS.map((university) => (
+                        <option key={university} value={university}>
+                          {university}
                         </option>
                       ))}
                     </SelectField>
-                    {fieldErrors.campus && (
+                    {fieldErrors.universityOption && (
                       <p className="qc-field-error-text" role="alert">
-                        {fieldErrors.campus}
+                        {fieldErrors.universityOption}
                       </p>
                     )}
                   </FormField>
 
-                  <FormField className={fieldErrorClass(Boolean(fieldErrors.department))}>
-                    <FieldLabel htmlFor="department" required>
+                  {form.universityOption === OTHER_UNIVERSITY ? (
+                    <FormField className={fieldErrorClass(Boolean(fieldErrors.universityName))}>
+                      <FieldLabel htmlFor="universityName" required>
+                        Enter University Name
+                      </FieldLabel>
+                      <InputField
+                        name="universityName"
+                        type="text"
+                        placeholder="e.g. University of Lahore *"
+                        value={form.universityName}
+                        onChange={handleChange}
+                      />
+                      {fieldErrors.universityName && (
+                        <p className="qc-field-error-text" role="alert">
+                          {fieldErrors.universityName}
+                        </p>
+                      )}
+                    </FormField>
+                  ) : null}
+
+                  <FormField className={fieldErrorClass(Boolean(fieldErrors.departmentOption))}>
+                    <FieldLabel htmlFor="departmentOption" required>
                       Department
                     </FieldLabel>
                     <SelectField
-                      name="department"
-                      value={form.department}
+                      name="departmentOption"
+                      value={form.departmentOption}
                       onChange={handleChange}
-                      disabled={!form.campus}
-                      hasError={Boolean(fieldErrors.department)}
-                      selectKey={`student-dept-${form.campus || "none"}`}
+                      disabled={!form.universityOption}
+                      hasError={Boolean(fieldErrors.departmentOption)}
+                      selectKey={`student-dept-${form.universityOption || "none"}`}
                     >
                       <option value="">
-                        {form.campus ? "Select Department" : "Select Campus first"}
+                        {form.universityOption
+                          ? "Select Department"
+                          : "Select University first"}
                       </option>
                       {departmentOptions.map((dept) => (
                         <option key={dept} value={dept}>
@@ -1188,30 +1344,82 @@ export default function PublicSignup() {
                         </option>
                       ))}
                     </SelectField>
-                    {fieldErrors.department && (
+                    {fieldErrors.departmentOption && (
                       <p className="qc-field-error-text" role="alert">
-                        {fieldErrors.department}
+                        {fieldErrors.departmentOption}
                       </p>
                     )}
                   </FormField>
 
-                  <FormField className={fieldErrorClass(Boolean(fieldErrors.degreeProgram))}>
-                    <FieldLabel htmlFor="degreeProgram" required>
+                  {form.departmentOption === OTHER_DEPARTMENT ? (
+                    <FormField className={fieldErrorClass(Boolean(fieldErrors.departmentName))}>
+                      <FieldLabel htmlFor="departmentName" required>
+                        Enter Department Name
+                      </FieldLabel>
+                      <InputField
+                        name="departmentName"
+                        type="text"
+                        placeholder="e.g. Department of Computer Science *"
+                        value={form.departmentName}
+                        onChange={handleChange}
+                      />
+                      {fieldErrors.departmentName && (
+                        <p className="qc-field-error-text" role="alert">
+                          {fieldErrors.departmentName}
+                        </p>
+                      )}
+                    </FormField>
+                  ) : null}
+
+                  <FormField className={fieldErrorClass(Boolean(fieldErrors.degreeProgramOption))}>
+                    <FieldLabel htmlFor="degreeProgramOption" required>
                       Degree Program
                     </FieldLabel>
-                    <InputField
-                      name="degreeProgram"
-                      type="text"
-                      placeholder="e.g. BS Computer Science *"
-                      value={form.degreeProgram}
+                    <SelectField
+                      name="degreeProgramOption"
+                      value={form.degreeProgramOption}
                       onChange={handleChange}
-                    />
-                    {fieldErrors.degreeProgram && (
+                      disabled={!form.departmentOption}
+                      hasError={Boolean(fieldErrors.degreeProgramOption)}
+                      selectKey={`student-prog-${form.universityOption || "none"}-${form.departmentOption || "none"}`}
+                    >
+                      <option value="">
+                        {form.departmentOption
+                          ? "Select Degree Program"
+                          : "Select Department first"}
+                      </option>
+                      {degreeProgramOptions.map((program) => (
+                        <option key={program} value={program}>
+                          {program}
+                        </option>
+                      ))}
+                    </SelectField>
+                    {fieldErrors.degreeProgramOption && (
                       <p className="qc-field-error-text" role="alert">
-                        {fieldErrors.degreeProgram}
+                        {fieldErrors.degreeProgramOption}
                       </p>
                     )}
                   </FormField>
+
+                  {form.degreeProgramOption === OTHER_DEGREE_PROGRAM ? (
+                    <FormField className={fieldErrorClass(Boolean(fieldErrors.degreeProgramName))}>
+                      <FieldLabel htmlFor="degreeProgramName" required>
+                        Enter Degree Program Name
+                      </FieldLabel>
+                      <InputField
+                        name="degreeProgramName"
+                        type="text"
+                        placeholder="e.g. BS Artificial Intelligence *"
+                        value={form.degreeProgramName}
+                        onChange={handleChange}
+                      />
+                      {fieldErrors.degreeProgramName && (
+                        <p className="qc-field-error-text" role="alert">
+                          {fieldErrors.degreeProgramName}
+                        </p>
+                      )}
+                    </FormField>
+                  ) : null}
 
                   <FormField className={fieldErrorClass(Boolean(fieldErrors.academicSession))}>
                     <FieldLabel htmlFor="academicSession" required>
@@ -1316,44 +1524,66 @@ export default function PublicSignup() {
                       )}
                     </FormField>
 
-                    <FormField className={fieldErrorClass(Boolean(fieldErrors.campus))}>
-                      <FieldLabel htmlFor="campus" required>
-                        Campus
+                    <FormField className={fieldErrorClass(Boolean(fieldErrors.universityOption))}>
+                      <FieldLabel htmlFor="universityOption" required>
+                        University
                       </FieldLabel>
                       <SelectField
-                        name="campus"
-                        value={form.campus}
+                        name="universityOption"
+                        value={form.universityOption}
                         onChange={handleChange}
-                        hasError={Boolean(fieldErrors.campus)}
+                        hasError={Boolean(fieldErrors.universityOption)}
                       >
-                        <option value="">Select Campus</option>
-                        {CAMPUSES.map((campus) => (
-                          <option key={campus} value={campus}>
-                            {campus}
+                        <option value="">Select University</option>
+                        {UNIVERSITY_OPTIONS.map((university) => (
+                          <option key={university} value={university}>
+                            {university}
                           </option>
                         ))}
                       </SelectField>
-                      {fieldErrors.campus && (
+                      {fieldErrors.universityOption && (
                         <p className="qc-field-error-text" role="alert">
-                          {fieldErrors.campus}
+                          {fieldErrors.universityOption}
                         </p>
                       )}
                     </FormField>
 
-                    <FormField className={fieldErrorClass(Boolean(fieldErrors.department))}>
-                      <FieldLabel htmlFor="department" required>
+                    {form.universityOption === OTHER_UNIVERSITY ? (
+                      <FormField className={fieldErrorClass(Boolean(fieldErrors.universityName))}>
+                        <FieldLabel htmlFor="universityName" required>
+                          Enter University Name
+                        </FieldLabel>
+                        <InputField
+                          name="universityName"
+                          type="text"
+                          placeholder="e.g. University of Lahore *"
+                          value={form.universityName}
+                          onChange={handleChange}
+                        />
+                        {fieldErrors.universityName && (
+                          <p className="qc-field-error-text" role="alert">
+                            {fieldErrors.universityName}
+                          </p>
+                        )}
+                      </FormField>
+                    ) : null}
+
+                    <FormField className={fieldErrorClass(Boolean(fieldErrors.departmentOption))}>
+                      <FieldLabel htmlFor="departmentOption" required>
                         Primary Department
                       </FieldLabel>
                       <SelectField
-                        name="department"
-                        value={form.department}
+                        name="departmentOption"
+                        value={form.departmentOption}
                         onChange={handleChange}
-                        disabled={!form.campus}
-                        hasError={Boolean(fieldErrors.department)}
-                        selectKey={`teacher-dept-${form.campus || "none"}`}
+                        disabled={!form.universityOption}
+                        hasError={Boolean(fieldErrors.departmentOption)}
+                        selectKey={`teacher-dept-${form.universityOption || "none"}`}
                       >
                         <option value="">
-                          {form.campus ? "Select Department" : "Select Campus first"}
+                          {form.universityOption
+                            ? "Select Department"
+                            : "Select University first"}
                         </option>
                         {departmentOptions.map((dept) => (
                           <option key={dept} value={dept}>
@@ -1361,12 +1591,32 @@ export default function PublicSignup() {
                           </option>
                         ))}
                       </SelectField>
-                      {fieldErrors.department && (
+                      {fieldErrors.departmentOption && (
                         <p className="qc-field-error-text" role="alert">
-                          {fieldErrors.department}
+                          {fieldErrors.departmentOption}
                         </p>
                       )}
                     </FormField>
+
+                    {form.departmentOption === OTHER_DEPARTMENT ? (
+                      <FormField className={fieldErrorClass(Boolean(fieldErrors.departmentName))}>
+                        <FieldLabel htmlFor="departmentName" required>
+                          Enter Department Name
+                        </FieldLabel>
+                        <InputField
+                          name="departmentName"
+                          type="text"
+                          placeholder="e.g. Department of Computer Science *"
+                          value={form.departmentName}
+                          onChange={handleChange}
+                        />
+                        {fieldErrors.departmentName && (
+                          <p className="qc-field-error-text" role="alert">
+                            {fieldErrors.departmentName}
+                          </p>
+                        )}
+                      </FormField>
+                    ) : null}
 
                     <FormField className={fieldErrorClass(Boolean(fieldErrors.designation))}>
                       <FieldLabel htmlFor="designation" required>
@@ -1411,7 +1661,7 @@ export default function PublicSignup() {
                   <p className="qc-auth-section-title">Teaching Information</p>
                   <p className="text-[11px] text-[var(--text-faint)] mb-2">
                     Add every course you teach, including courses for other
-                    departments on the same campus. Your Primary Department stays
+                    departments at the same university. Your Primary Department stays
                     separate. Academic Year is set automatically by the system.
                   </p>
                   {fieldErrors.teachingInformation && (
@@ -1442,17 +1692,25 @@ export default function PublicSignup() {
                         <FormField>
                           <FieldLabel required>Department</FieldLabel>
                           <SelectField
-                            name={`teaching_${index}_department`}
-                            value={entry.department}
+                            name={`teaching_${index}_departmentOption`}
+                            value={entry.departmentOption}
                             onChange={(e) =>
-                              handleTeachingChange(index, "department", e.target.value)
+                              handleTeachingChange(
+                                index,
+                                "departmentOption",
+                                e.target.value
+                              )
                             }
-                            disabled={!form.campus}
-                            hasError={Boolean(fieldErrors[`teaching_${index}_department`])}
-                            selectKey={`teach-dept-${index}-${form.campus || "none"}`}
+                            disabled={!form.universityOption}
+                            hasError={Boolean(
+                              fieldErrors[`teaching_${index}_departmentOption`]
+                            )}
+                            selectKey={`teach-dept-${index}-${form.universityOption || "none"}`}
                           >
                             <option value="">
-                              {form.campus ? "Select Department" : "Select Campus first"}
+                              {form.universityOption
+                                ? "Select Department"
+                                : "Select University first"}
                             </option>
                             {departmentOptions.map((dept) => (
                               <option key={dept} value={dept}>
@@ -1460,30 +1718,99 @@ export default function PublicSignup() {
                               </option>
                             ))}
                           </SelectField>
-                          {fieldErrors[`teaching_${index}_department`] && (
+                          {fieldErrors[`teaching_${index}_departmentOption`] && (
                             <p className="qc-field-error-text" role="alert">
-                              {fieldErrors[`teaching_${index}_department`]}
+                              {fieldErrors[`teaching_${index}_departmentOption`]}
                             </p>
                           )}
                         </FormField>
 
+                        {entry.departmentOption === OTHER_DEPARTMENT ? (
+                          <FormField>
+                            <FieldLabel required>Enter Department Name</FieldLabel>
+                            <InputField
+                              name={`teaching_${index}_departmentName`}
+                              type="text"
+                              placeholder="Department Name *"
+                              value={entry.departmentName}
+                              onChange={(e) =>
+                                handleTeachingChange(
+                                  index,
+                                  "departmentName",
+                                  e.target.value
+                                )
+                              }
+                            />
+                            {fieldErrors[`teaching_${index}_departmentName`] && (
+                              <p className="qc-field-error-text" role="alert">
+                                {fieldErrors[`teaching_${index}_departmentName`]}
+                              </p>
+                            )}
+                          </FormField>
+                        ) : null}
+
                         <FormField>
                           <FieldLabel required>Degree Program</FieldLabel>
-                          <InputField
-                            name={`teaching_${index}_degreeProgram`}
-                            type="text"
-                            placeholder="Degree Program *"
-                            value={entry.degreeProgram}
+                          <SelectField
+                            name={`teaching_${index}_degreeProgramOption`}
+                            value={entry.degreeProgramOption}
                             onChange={(e) =>
-                              handleTeachingChange(index, "degreeProgram", e.target.value)
+                              handleTeachingChange(
+                                index,
+                                "degreeProgramOption",
+                                e.target.value
+                              )
                             }
-                          />
-                          {fieldErrors[`teaching_${index}_degreeProgram`] && (
+                            disabled={!entry.departmentOption}
+                            hasError={Boolean(
+                              fieldErrors[`teaching_${index}_degreeProgramOption`]
+                            )}
+                            selectKey={`teach-prog-${index}-${form.universityOption || "none"}-${entry.departmentOption || "none"}`}
+                          >
+                            <option value="">
+                              {entry.departmentOption
+                                ? "Select Degree Program"
+                                : "Select Department first"}
+                            </option>
+                            {degreeProgramsForDepartment(
+                              form.universityOption,
+                              entry.departmentOption
+                            ).map((program) => (
+                              <option key={program} value={program}>
+                                {program}
+                              </option>
+                            ))}
+                          </SelectField>
+                          {fieldErrors[`teaching_${index}_degreeProgramOption`] && (
                             <p className="qc-field-error-text" role="alert">
-                              {fieldErrors[`teaching_${index}_degreeProgram`]}
+                              {fieldErrors[`teaching_${index}_degreeProgramOption`]}
                             </p>
                           )}
                         </FormField>
+
+                        {entry.degreeProgramOption === OTHER_DEGREE_PROGRAM ? (
+                          <FormField>
+                            <FieldLabel required>Enter Degree Program Name</FieldLabel>
+                            <InputField
+                              name={`teaching_${index}_degreeProgramName`}
+                              type="text"
+                              placeholder="Degree Program Name *"
+                              value={entry.degreeProgramName}
+                              onChange={(e) =>
+                                handleTeachingChange(
+                                  index,
+                                  "degreeProgramName",
+                                  e.target.value
+                                )
+                              }
+                            />
+                            {fieldErrors[`teaching_${index}_degreeProgramName`] && (
+                              <p className="qc-field-error-text" role="alert">
+                                {fieldErrors[`teaching_${index}_degreeProgramName`]}
+                              </p>
+                            )}
+                          </FormField>
+                        ) : null}
 
                         <FormField>
                           <FieldLabel required>Semester</FieldLabel>

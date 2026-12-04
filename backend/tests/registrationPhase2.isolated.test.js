@@ -179,7 +179,6 @@ describe("Phase 2 profile validation helpers", () => {
   it("rejects invalid campus-department combinations", () => {
     const result = validateRegistrationProfile("student", {
       ...validStudentProfile({
-        campus: "Vehari",
         department: "Pharmacy",
       }),
     });
@@ -210,7 +209,7 @@ describe("Phase 2 profile validation helpers", () => {
       validTeacherProfile({
         teachingInformation: [
           {
-            department: "Computer Science",
+            department: "Department of Computer Science",
             degreeProgram: "",
             semester: 3,
             subjectName: "Data Structures",
@@ -277,9 +276,18 @@ describe("Phase 2 public signup persistence (mocked User.create)", () => {
     assert.equal(res.statusCode, 201);
     assert.equal(res.body.token, undefined);
     assert.equal(createdPayload.registrationNumber, "SP23-BCS-015");
-    assert.equal(createdPayload.campus, "Islamabad");
-    assert.equal(createdPayload.department, "Computer Science");
-    assert.equal(createdPayload.degreeProgram, "BS Software Engineering");
+    assert.equal(
+      createdPayload.campus,
+      "COMSATS University Islamabad, Vehari Campus"
+    );
+    assert.equal(
+      createdPayload.department,
+      "Department of Computer Science"
+    );
+    assert.equal(
+      createdPayload.degreeProgram,
+      "Bachelor of Software Engineering"
+    );
     assert.equal(createdPayload.academicSession, "2023-2027");
     assert.equal(createdPayload.batch, "2023");
     assert.equal(createdPayload.currentSemester, 5);
@@ -309,11 +317,11 @@ describe("Phase 2 public signup persistence (mocked User.create)", () => {
           confirmPassword: "Secure1!pass",
           role: "teacher",
           ...validTeacherProfile({
-            facultyEmployeeId: "fac-lhr-77",
+            facultyEmployeeId: "fac-veh-77",
             teachingInformation: [
               validTeacherProfile().teachingInformation[0],
               {
-                department: "Mathematics",
+                department: "Department of Mathematics",
                 degreeProgram: "BS Mathematics",
                 semester: 2,
                 subjectName: "Calculus",
@@ -329,8 +337,11 @@ describe("Phase 2 public signup persistence (mocked User.create)", () => {
       res
     );
     assert.equal(res.statusCode, 201);
-    assert.equal(createdPayload.facultyEmployeeId, "FAC-LHR-77");
-    assert.equal(createdPayload.campus, "Lahore");
+    assert.equal(createdPayload.facultyEmployeeId, "FAC-VEH-77");
+    assert.equal(
+      createdPayload.campus,
+      "COMSATS University Islamabad, Vehari Campus"
+    );
     assert.equal(createdPayload.teachingInformation.length, 2);
     assert.equal(createdPayload.teachingInformation[0].academicYear, String(new Date().getUTCFullYear()));
     assert.equal(createdPayload.subject, "Data Structures");

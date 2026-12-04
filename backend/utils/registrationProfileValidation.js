@@ -4,9 +4,9 @@
  */
 
 const {
-  normalizeCampus,
-  isValidCampusDepartment,
-} = require("./campusDepartments");
+  validatePersistedPlacement,
+  MAX_DEGREE_PROGRAM,
+} = require("./registrationCatalog");
 
 const MAX_SHORT = 80;
 const MAX_MEDIUM = 120;
@@ -16,7 +16,6 @@ const MAX_FACULTY_ID = 40;
 const MAX_SECTION = 40;
 const MAX_COURSE_CODE = 40;
 const MAX_SUBJECT = 160;
-const MAX_DEGREE_PROGRAM = 160;
 const MAX_DESIGNATION = 120;
 const MAX_CONTACT = 30;
 const MAX_TEACHING_ENTRIES = 20;
@@ -189,33 +188,6 @@ function normalizeContactNumber(raw) {
   return { ok: true, value: text };
 }
 
-function campusDepartmentPair(campusRaw, departmentRaw) {
-  const campus = normalizeCampus(campusRaw);
-  if (!campus) {
-    return {
-      ok: false,
-      message: "Select a valid Campus.",
-      code: "CAMPUS_INVALID",
-    };
-  }
-  const department = trimString(departmentRaw, MAX_MEDIUM);
-  if (!department) {
-    return {
-      ok: false,
-      message: "Department is required.",
-      code: "DEPARTMENT_REQUIRED",
-    };
-  }
-  if (!isValidCampusDepartment(campus, department)) {
-    return {
-      ok: false,
-      message: "Department is not offered at the selected Campus.",
-      code: "DEPARTMENT_CAMPUS_MISMATCH",
-    };
-  }
-  return { ok: true, campus, department };
-}
-
 /**
  * Provisional Academic Year until an official academic calendar is defined.
  * Uses the UTC calendar year at submission time — reported as a blocker for owner confirmation.
@@ -261,16 +233,19 @@ function validateTeachingEntries(entries, campus, now = new Date()) {
   for (let i = 0; i < entries.length; i += 1) {
     const raw = entries[i] || {};
     const label = `Teaching entry ${i + 1}`;
-    const deptPair = campusDepartmentPair(campus, raw.department);
-    if (!deptPair.ok) {
+    const placement = validatePersistedPlacement({
+      campus,
+      department: raw.department,
+      degreeProgram: raw.degreeProgram,
+      requireDegreeProgram: true,
+    });
+    if (!placement.ok) {
       return {
         ok: false,
-        message: `${label}: ${deptPair.message}`,
-        code: deptPair.code,
+        message: `${label}: ${placement.message}`,
+        code: placement.code,
       };
     }
-    const degree = requiredText(raw.degreeProgram, `${label} Degree Program`, MAX_DEGREE_PROGRAM);
-    if (!degree.ok) return degree;
     const semester = parseSemester(raw.semester, `${label} Semester`);
     if (!semester.ok) return semester;
     const subject = requiredText(raw.subjectName, `${label} Subject Name`, MAX_SUBJECT);
@@ -293,8 +268,8 @@ function validateTeachingEntries(entries, campus, now = new Date()) {
     if (!section.ok) return section;
 
     const entry = {
-      department: deptPair.department,
-      degreeProgram: degree.value,
+      department: placement.department,
+      degreeProgram: placement.degreeProgram,
       semester: semester.value,
       subjectName: subject.value,
       courseCode: courseCode.value.toUpperCase(),
@@ -363,11 +338,13 @@ function validateStudentRegistrationProfile(body) {
   const reg = normalizeRegistrationNumber(body?.registrationNumber);
   if (!reg.ok) return reg;
 
-  const campusDept = campusDepartmentPair(body?.campus, body?.department);
-  if (!campusDept.ok) return campusDept;
-
-  const program = requiredText(body?.degreeProgram ?? body?.program, "Degree Program", MAX_DEGREE_PROGRAM);
-  if (!program.ok) return program;
+  const placement = validatePersistedPlacement({
+    campus: body?.campus,
+    department: body?.department,
+    degreeProgram: body?.degreeProgram ?? body?.program,
+    requireDegreeProgram: true,
+  });
+  if (!placement.ok) return placement;
 
   const session = parseAcademicSession(body?.academicSession);
   if (!session.ok) return session;
@@ -383,10 +360,10 @@ function validateStudentRegistrationProfile(body) {
     ok: true,
     profile: {
       registrationNumber: reg.value,
-      campus: campusDept.campus,
-      department: campusDept.department,
-      program: program.value,
-      degreeProgram: program.value,
+      campus: placement.campus,
+      department: placement.department,
+      program: placement.degreeProgram,
+      degreeProgram: placement.degreeProgram,
       academicSession: session.academicSession,
       batch: session.batch,
       currentSemester: semester.value,
@@ -403,8 +380,13 @@ function validateTeacherRegistrationProfile(body, now = new Date()) {
   const faculty = normalizeFacultyId(body?.facultyEmployeeId);
   if (!faculty.ok) return faculty;
 
-  const campusDept = campusDepartmentPair(body?.campus, body?.department);
-  if (!campusDept.ok) return campusDept;
+  const placement = validatePersistedPlacement({
+    campus: body?.campus,
+    department: body?.department,
+    degreeProgram: body?.degreeProgram,
+    requireDegreeProgram: false,
+  });
+  if (!placement.ok) return placement;
 
   const designation = requiredText(body?.designation, "Designation", MAX_DESIGNATION);
   if (!designation.ok) return designation;
@@ -414,7 +396,7 @@ function validateTeacherRegistrationProfile(body, now = new Date()) {
 
   const teaching = validateTeachingEntries(
     body?.teachingInformation,
-    campusDept.campus,
+    placement.campus,
     now
   );
   if (!teaching.ok) return teaching;
@@ -422,8 +404,8 @@ function validateTeacherRegistrationProfile(body, now = new Date()) {
   return {
     ok: true,
     profile: {
-      campus: campusDept.campus,
-      department: campusDept.department,
+      campus: placement.campus,
+      department: placement.department,
       facultyEmployeeId: faculty.value,
       designation: designation.value,
       contactNumber: contact.value,
