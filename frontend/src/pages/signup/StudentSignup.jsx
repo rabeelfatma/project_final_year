@@ -172,7 +172,7 @@ export default function StudentSignup() {
               name="department"
               value={form.department}
               onChange={handleChange}
-              className="w-full p-4 bg-[#0F172A] border border-slate-800 rounded-2xl text-slate-300"
+              className="w-full p-4 rounded-2xl text-slate-300 border" style={{ background: "var(--input-bg)", borderColor: "var(--border)", color: "var(--text-secondary)" }}
             >
               <option value="CS">Computer Science (CS)</option>
               <option value="SE">Software Engineering (SE)</option>
@@ -187,7 +187,7 @@ export default function StudentSignup() {
               name="program"
               value={form.program}
               onChange={handleChange}
-              className="w-full p-4 bg-[#0F172A] border border-slate-800 rounded-2xl text-slate-300"
+              className="w-full p-4 rounded-2xl text-slate-300 border" style={{ background: "var(--input-bg)", borderColor: "var(--border)", color: "var(--text-secondary)" }}
             >
               <option value="Computer Science">BS Computer Science</option>
               <option value="Software Engineering">BS Software Engineering</option>

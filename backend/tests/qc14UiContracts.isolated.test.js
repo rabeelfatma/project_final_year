@@ -58,9 +58,9 @@ describe("QC-14 UI contracts", () => {
     assert.match(css, /--qc-primary:\s*var\(--primary-color\)/);
     assert.match(css, /--qc-primary-deep:\s*var\(--primary-color\)/);
     assert.match(css, /--qc-primary-light:\s*var\(--primary-color\)/);
-    assert.match(css, /:root\[data-theme="dark"\]\s*\{[^}]*--bg:\s*#0B1118/);
-    assert.match(css, /:root\[data-theme="dark"\]\s*\{[^}]*--surface:\s*#111C27/);
-    assert.match(css, /:root\[data-theme="dark"\]\s*\{[^}]*--sidebar-bg:\s*#080E14/);
+    assert.match(css, /:root\[data-theme="dark"\]\s*\{[^}]*--bg:\s*#090D12/);
+    assert.match(css, /:root\[data-theme="dark"\]\s*\{[^}]*--surface:\s*#111923/);
+    assert.match(css, /:root\[data-theme="dark"\]\s*\{[^}]*--sidebar-bg:\s*#090D12/);
     assert.match(css, /:root\[data-theme="light"\]\s*\{[^}]*--bg:\s*#F4F8FC/);
     assert.match(css, /:root\[data-theme="light"\]\s*\{[^}]*--surface:\s*#FFFFFF/);
     assert.match(css, /:root\[data-theme="light"\]\s*\{[^}]*--sidebar-bg:\s*#101820/);

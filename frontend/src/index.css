@@ -15,17 +15,17 @@
 
 
 :root[data-theme="dark"] {
-  /* QuickCheck Hub — modern blue dark canvas */
-  --bg: #0B1118;
-  --bg-alt: #111C27;
-  --bg-secondary: #0B1118;
-  --surface: #111C27;
-  --surface-2: #172635;
-  --elevated: #172635;
-  --text: #F4F8FC;
-  --text-primary: #F4F8FC;
-  --text-secondary: #A8B8C9;
-  --muted: #A8B8C9;
+  /* QuickCheck Hub ? uniform charcoal surfaces (ChatGPT-inspired hierarchy) */
+  --bg: #090D12;
+  --bg-alt: #111923;
+  --bg-secondary: #090D12;
+  --surface: #111923;
+  --surface-2: #16212D;
+  --elevated: #16212D;
+  --text: #F8FAFC;
+  --text-primary: #F8FAFC;
+  --text-secondary: #A8B7C8;
+  --muted: #A8B7C8;
   --primary-color: #1683F8;
   --accent: var(--primary-color);
   --accent-soft: rgba(22, 131, 248, 0.18);
@@ -33,10 +33,10 @@
   --on-accent: #FFFFFF;
   --violet: var(--primary-color);
   --violet-soft: rgba(22, 131, 248, 0.16);
-  --violet-bg: #172635;
-  --border: #263849;
-  --input-bg: #111C27;
-  --text-faint: #A8B8C9;
+  --violet-bg: #16212D;
+  --border: #273849;
+  --input-bg: #111923;
+  --text-faint: #A8B7C8;
   --success: #16A34A;
   --success-bg: rgba(22, 163, 74, 0.16);
   --warning: #D97706;
@@ -45,10 +45,10 @@
   --danger-bg: rgba(220, 38, 38, 0.16);
   --error: #DC2626;
   --error-bg: rgba(220, 38, 38, 0.16);
-  --sidebar-bg: #080E14;
-  --sidebar-text: #F3F7FC;
-  --sidebar-muted: #A8B8C9;
-  --sidebar-border: #263849;
+  --sidebar-bg: #090D12;
+  --sidebar-text: #F8FAFC;
+  --sidebar-muted: #A8B7C8;
+  --sidebar-border: #273849;
   --sidebar-hover-bg: var(--accent-soft);
   --sidebar-active-bg: var(--accent);
   --sidebar-active-indicator: var(--accent);
@@ -56,13 +56,13 @@
   --chart-secondary: var(--qc-primary-light);
   --chart-tertiary: var(--qc-primary-deep);
   --chart-quaternary: color-mix(in srgb, var(--qc-primary) 28%, var(--surface));
-  --chart-grid: #263849;
-  --chart-axis: #A8B8C9;
-  --chart-tooltip-bg: #111C27;
-  --qc-page-bg: #0B1118;
-  --qc-card-bg: #111C27;
-  --qc-text: #F4F8FC;
-  --qc-border: #263849;
+  --chart-grid: #273849;
+  --chart-axis: #A8B7C8;
+  --chart-tooltip-bg: #111923;
+  --qc-page-bg: #090D12;
+  --qc-card-bg: #111923;
+  --qc-text: #F8FAFC;
+  --qc-border: #273849;
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
   --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.32);
   --shadow-lg: 0 12px 40px rgba(0, 0, 0, 0.42);
@@ -341,18 +341,14 @@ select {
 
 
 
+.bg-\[\#020617\],
 :root[data-theme="light"] .bg-\[\#020617\] {
-
-  background-color: var(--surface-2) !important;
-
+  background-color: var(--bg) !important;
 }
 
-
-
+.bg-\[\#0F172A\],
 :root[data-theme="light"] .bg-\[\#0F172A\] {
-
   background-color: var(--surface) !important;
-
 }
 
 
@@ -3511,9 +3507,7 @@ button,
     max(1rem, env(safe-area-inset-right, 0px))
     max(1.25rem, env(safe-area-inset-bottom, 0px))
     max(1rem, env(safe-area-inset-left, 0px));
-  background:
-    radial-gradient(ellipse 80% 50% at 50% -20%, var(--accent-soft), transparent),
-    var(--bg);
+  background: var(--bg);
 }
 
 .qc-auth-card {

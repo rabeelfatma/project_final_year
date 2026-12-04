@@ -40,6 +40,20 @@ describe("QuickCheck Hub theme consistency", () => {
     expect(css).toMatch(/--qc-primary:\s*var\(--primary-color\)\s*;/);
   });
 
+  it("uses one charcoal dark page background and shared surface hierarchy", () => {
+    const css = fs.readFileSync(cssPath, "utf8");
+    expect(css).toMatch(/:root\[data-theme="dark"\]\s*\{[^}]*--bg:\s*#090D12/s);
+    expect(css).toMatch(/:root\[data-theme="dark"\]\s*\{[^}]*--surface:\s*#111923/s);
+    expect(css).toMatch(/:root\[data-theme="dark"\]\s*\{[^}]*--surface-2:\s*#16212D/s);
+    expect(css).toMatch(/:root\[data-theme="dark"\]\s*\{[^}]*--border:\s*#273849/s);
+    expect(css).toMatch(/:root\[data-theme="dark"\]\s*\{[^}]*--text:\s*#F8FAFC/s);
+    expect(css).toMatch(/:root\[data-theme="dark"\]\s*\{[^}]*--muted:\s*#A8B7C8/s);
+    expect(css).toMatch(/:root\[data-theme="dark"\]\s*\{[^}]*--sidebar-bg:\s*#090D12/s);
+    expect(css).toMatch(/:root\[data-theme="dark"\]\s*\{[^}]*--qc-page-bg:\s*#090D12/s);
+    expect(css).not.toMatch(/:root\[data-theme="dark"\]\s*\{[^}]*--bg:\s*#0B1118/s);
+    expect(css).toMatch(/\.qc-auth-shell\s*\{[^}]*background:\s*var\(--bg\)/s);
+  });
+
   it("sidebar active and primary buttons both use --accent", () => {
     const css = fs.readFileSync(cssPath, "utf8");
     expect(css).toMatch(/\.qc-btn-primary\s*\{[^}]*background:\s*var\(--accent\)/s);

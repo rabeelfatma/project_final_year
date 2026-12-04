@@ -29,7 +29,7 @@ import ProtectedRoute from "./components/common/ProtectedRoute";
 /* 404 */
 function NotFound() {
   return (
-    <div className="bg-[#0F172A] text-white min-h-screen flex items-center justify-center">
+    <div className="min-h-screen flex items-center justify-center" style={{ background: "var(--bg)", color: "var(--text)" }}>
       <h1 className="text-2xl text-red-400">404 - Page Not Found ❌</h1>
     </div>
   );

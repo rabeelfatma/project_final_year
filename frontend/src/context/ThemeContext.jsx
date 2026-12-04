@@ -73,7 +73,7 @@ export function ThemeProvider({ children }) {
     const soft = isDark ? selected.softDark : selected.soft;
     const secondary = selected.secondary || accentValue;
     const tertiary = selected.tertiary || accentValue;
-    const mixBase = isDark ? "#0B1118" : "#FFFFFF";
+    const mixBase = isDark ? "#090D12" : "#FFFFFF";
 
     document.documentElement.setAttribute("data-theme", theme);
     const root = document.documentElement;
@@ -100,9 +100,9 @@ export function ThemeProvider({ children }) {
       "--chart-quaternary",
       `color-mix(in srgb, ${accentValue} 28%, ${mixBase})`
     );
-    root.style.setProperty("--chart-grid", isDark ? "#263849" : "#DCE6F0");
-    root.style.setProperty("--chart-axis", isDark ? "#A8B8C9" : "#52657A");
-    root.style.setProperty("--chart-tooltip-bg", isDark ? "#111C27" : "#FFFFFF");
+    root.style.setProperty("--chart-grid", isDark ? "#273849" : "#DCE6F0");
+    root.style.setProperty("--chart-axis", isDark ? "#A8B7C8" : "#52657A");
+    root.style.setProperty("--chart-tooltip-bg", isDark ? "#111923" : "#FFFFFF");
     // Selection chrome: accent border/ring first; keep fills subtle so surfaces stay dark.
     root.style.setProperty(
       "--selection-hover-bg",

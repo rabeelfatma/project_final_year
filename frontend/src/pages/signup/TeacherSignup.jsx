@@ -191,7 +191,7 @@ export default function TeacherSignup() {
             <select
               name="department"
               onChange={handleChange}
-              className="w-full p-3 bg-[#0F172A] text-white border border-sky-400 rounded-lg focus:ring-2 focus:ring-sky-500 outline-none cursor-pointer"
+              className="w-full p-3 rounded-lg focus:ring-2 outline-none cursor-pointer border" style={{ background: "var(--input-bg)", color: "var(--text)", borderColor: "var(--accent)", outlineColor: "var(--accent)" }}
               value={form.department}
             >
               <option value="CS">Computer Science (CS)</option>
@@ -205,7 +205,7 @@ export default function TeacherSignup() {
             <select
               name="subject"
               onChange={handleChange}
-              className="w-full p-3 bg-[#0F172A] text-white border border-sky-400 rounded-lg focus:ring-2 focus:ring-sky-500 outline-none cursor-pointer"
+              className="w-full p-3 rounded-lg focus:ring-2 outline-none cursor-pointer border" style={{ background: "var(--input-bg)", color: "var(--text)", borderColor: "var(--accent)", outlineColor: "var(--accent)" }}
               value={form.subject}
             >
               <option value="">-- Choose Subject --</option>
