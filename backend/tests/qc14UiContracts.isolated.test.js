@@ -54,17 +54,26 @@ function loadAssignmentSelection() {
 describe("QC-14 UI contracts", () => {
   it("uses shared blue dashboard tokens with dark near-black sidebars", () => {
     const css = read(cssPath);
-    assert.match(css, /--qc-primary:\s*#1683F8/);
-    assert.match(css, /--qc-primary-deep:\s*#0969DA/);
-    assert.match(css, /--qc-primary-light:\s*#60B5FF/);
+    assert.match(css, /--primary-color:\s*#1683F8/);
+    assert.match(css, /--qc-primary:\s*var\(--primary-color\)/);
+    assert.match(css, /--qc-primary-deep:\s*var\(--primary-color\)/);
+    assert.match(css, /--qc-primary-light:\s*var\(--primary-color\)/);
     assert.match(css, /:root\[data-theme="dark"\]\s*\{[^}]*--bg:\s*#0B1118/);
     assert.match(css, /:root\[data-theme="dark"\]\s*\{[^}]*--surface:\s*#111C27/);
     assert.match(css, /:root\[data-theme="dark"\]\s*\{[^}]*--sidebar-bg:\s*#080E14/);
     assert.match(css, /:root\[data-theme="light"\]\s*\{[^}]*--bg:\s*#F4F8FC/);
     assert.match(css, /:root\[data-theme="light"\]\s*\{[^}]*--surface:\s*#FFFFFF/);
     assert.match(css, /:root\[data-theme="light"\]\s*\{[^}]*--sidebar-bg:\s*#101820/);
-    assert.match(css, /:root\[data-theme="dark"\]\s*\{[^}]*--accent:\s*#1683F8/);
-    assert.match(css, /:root\[data-theme="light"\]\s*\{[^}]*--accent:\s*#1683F8/);
+    assert.match(
+      css,
+      /:root\[data-theme="dark"\]\s*\{[^}]*--accent:\s*var\(--primary-color\)/
+    );
+    assert.match(
+      css,
+      /:root\[data-theme="light"\]\s*\{[^}]*--accent:\s*var\(--primary-color\)/
+    );
+    assert.doesNotMatch(css, /--qc-primary-deep:\s*#0969DA/);
+    assert.doesNotMatch(css, /--qc-primary-light:\s*#60B5FF/);
     assert.doesNotMatch(
       css,
       /:root\[data-theme="dark"\]\s*\{[^}]*--bg:\s*#000(?:000)?\b/

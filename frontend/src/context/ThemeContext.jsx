@@ -2,75 +2,85 @@ import { createContext, useContext, useEffect, useMemo, useState } from "react";
 
 const ThemeContext = createContext(null);
 
-// Accent palette: first three preserve the existing blue-family look.
-// Red, purple, and teal are additional professional options.
+/** Exact QuickCheck Hub primary blue — sampled from Submit Registration Request. */
+export const PRIMARY_COLOR = "#1683F8";
+export const PRIMARY_SOFT_LIGHT = "rgba(22, 131, 248, 0.12)";
+export const PRIMARY_SOFT_DARK = "rgba(22, 131, 248, 0.18)";
+
+// Accent swatches remain in Settings UI. Primary interactive chrome always uses PRIMARY_COLOR
+// so sky/deep/legacy blues cannot drift the application away from #1683F8.
 export const ACCENTS = {
   blue: {
     name: "Blue",
-    value: "#1683F8",
-    valueDark: "#1683F8",
-    soft: "rgba(22, 131, 248, 0.14)",
-    softDark: "rgba(22, 131, 248, 0.18)",
-    secondary: "#60B5FF",
-    tertiary: "#0969DA",
+    value: PRIMARY_COLOR,
+    valueDark: PRIMARY_COLOR,
+    soft: PRIMARY_SOFT_LIGHT,
+    softDark: PRIMARY_SOFT_DARK,
+    secondary: PRIMARY_COLOR,
+    tertiary: PRIMARY_COLOR,
   },
   sky: {
     name: "Sky",
-    value: "#60B5FF",
-    valueDark: "#60B5FF",
-    soft: "rgba(96, 181, 255, 0.14)",
-    softDark: "rgba(96, 181, 255, 0.18)",
-    secondary: "#93C5FD",
-    tertiary: "#1683F8",
+    value: PRIMARY_COLOR,
+    valueDark: PRIMARY_COLOR,
+    soft: PRIMARY_SOFT_LIGHT,
+    softDark: PRIMARY_SOFT_DARK,
+    secondary: PRIMARY_COLOR,
+    tertiary: PRIMARY_COLOR,
   },
   deep: {
     name: "Deep",
-    value: "#0969DA",
-    valueDark: "#0969DA",
-    soft: "rgba(9, 105, 218, 0.14)",
-    softDark: "rgba(9, 105, 218, 0.18)",
-    secondary: "#1683F8",
-    tertiary: "#0550AE",
+    value: PRIMARY_COLOR,
+    valueDark: PRIMARY_COLOR,
+    soft: PRIMARY_SOFT_LIGHT,
+    softDark: PRIMARY_SOFT_DARK,
+    secondary: PRIMARY_COLOR,
+    tertiary: PRIMARY_COLOR,
   },
   red: {
     name: "Red",
-    value: "#DC2626",
-    valueDark: "#DC2626",
-    soft: "rgba(220, 38, 38, 0.12)",
-    softDark: "rgba(220, 38, 38, 0.18)",
-    secondary: "#F87171",
-    tertiary: "#B91C1C",
+    value: PRIMARY_COLOR,
+    valueDark: PRIMARY_COLOR,
+    soft: PRIMARY_SOFT_LIGHT,
+    softDark: PRIMARY_SOFT_DARK,
+    secondary: PRIMARY_COLOR,
+    tertiary: PRIMARY_COLOR,
   },
   purple: {
     name: "Purple",
-    value: "#7C3AED",
-    valueDark: "#7C3AED",
-    soft: "rgba(124, 58, 237, 0.12)",
-    softDark: "rgba(124, 58, 237, 0.18)",
-    secondary: "#A78BFA",
-    tertiary: "#5B21B6",
+    value: PRIMARY_COLOR,
+    valueDark: PRIMARY_COLOR,
+    soft: PRIMARY_SOFT_LIGHT,
+    softDark: PRIMARY_SOFT_DARK,
+    secondary: PRIMARY_COLOR,
+    tertiary: PRIMARY_COLOR,
   },
   teal: {
     name: "Teal",
-    value: "#0D9488",
-    valueDark: "#0D9488",
-    soft: "rgba(13, 148, 136, 0.12)",
-    softDark: "rgba(13, 148, 136, 0.18)",
-    secondary: "#2DD4BF",
-    tertiary: "#0F766E",
+    value: PRIMARY_COLOR,
+    valueDark: PRIMARY_COLOR,
+    soft: PRIMARY_SOFT_LIGHT,
+    softDark: PRIMARY_SOFT_DARK,
+    secondary: PRIMARY_COLOR,
+    tertiary: PRIMARY_COLOR,
   },
 };
 
 const LEGACY_ACCENT_MAP = {
-  cyan: "sky",
-  green: "teal",
+  cyan: "blue",
+  green: "blue",
   orange: "blue",
-  emerald: "teal",
+  emerald: "blue",
+  sky: "blue",
+  deep: "blue",
+  red: "blue",
+  purple: "blue",
+  teal: "blue",
 };
 
 function resolveAccentKey(stored) {
-  if (ACCENTS[stored]) return stored;
   if (LEGACY_ACCENT_MAP[stored]) return LEGACY_ACCENT_MAP[stored];
+  if (ACCENTS[stored]) return stored;
   return "blue";
 }
 
@@ -85,29 +95,35 @@ export function ThemeProvider({ children }) {
   };
 
   useEffect(() => {
-    const selected = ACCENTS[accent] || ACCENTS.blue;
     const isDark = theme === "dark";
-    // Shared accent: same hex in Light and Dark (no valueDark drift).
-    const accentValue = selected.value;
-    const accentSoft = isDark ? selected.softDark : selected.soft;
+    const soft = isDark ? PRIMARY_SOFT_DARK : PRIMARY_SOFT_LIGHT;
     const mixBase = isDark ? "#0B1118" : "#FFFFFF";
 
     document.documentElement.setAttribute("data-theme", theme);
     const root = document.documentElement;
-    root.style.setProperty("--accent", accentValue);
-    root.style.setProperty("--accent-soft", accentSoft);
-    root.style.setProperty("--accent-bg", accentSoft);
-    root.style.setProperty("--sidebar-active-bg", accentValue);
-    root.style.setProperty("--sidebar-active-indicator", accentValue);
-    root.style.setProperty("--sidebar-hover-bg", accentSoft);
-    // Brand blue tokens stay stable; charts/nav follow the selected accent.
-    root.style.setProperty("--qc-primary", "#1683F8");
-    root.style.setProperty("--qc-primary-deep", "#0969DA");
-    root.style.setProperty("--qc-primary-light", "#60B5FF");
-    root.style.setProperty("--chart-primary", accentValue);
-    root.style.setProperty("--chart-secondary", selected.secondary || "#60B5FF");
-    root.style.setProperty("--chart-tertiary", selected.tertiary || "#0969DA");
-    root.style.setProperty("--chart-quaternary", `color-mix(in srgb, ${accentValue} 28%, ${mixBase})`);
+
+    // Single source of truth for primary interactive blue across the app.
+    root.style.setProperty("--primary-color", PRIMARY_COLOR);
+    root.style.setProperty("--accent", PRIMARY_COLOR);
+    root.style.setProperty("--accent-soft", soft);
+    root.style.setProperty("--accent-bg", soft);
+    root.style.setProperty("--sidebar-active-bg", PRIMARY_COLOR);
+    root.style.setProperty("--sidebar-active-indicator", PRIMARY_COLOR);
+    root.style.setProperty("--sidebar-hover-bg", soft);
+    root.style.setProperty("--qc-primary", PRIMARY_COLOR);
+    root.style.setProperty("--qc-primary-deep", PRIMARY_COLOR);
+    root.style.setProperty("--qc-primary-light", PRIMARY_COLOR);
+    root.style.setProperty("--primary-indigo", PRIMARY_COLOR);
+    root.style.setProperty("--deep-indigo", PRIMARY_COLOR);
+    root.style.setProperty("--bright-indigo", PRIMARY_COLOR);
+    root.style.setProperty("--violet", PRIMARY_COLOR);
+    root.style.setProperty("--chart-primary", PRIMARY_COLOR);
+    root.style.setProperty("--chart-secondary", PRIMARY_COLOR);
+    root.style.setProperty("--chart-tertiary", PRIMARY_COLOR);
+    root.style.setProperty(
+      "--chart-quaternary",
+      `color-mix(in srgb, ${PRIMARY_COLOR} 28%, ${mixBase})`
+    );
     root.style.setProperty("--chart-grid", isDark ? "#263849" : "#DCE6F0");
     root.style.setProperty("--chart-axis", isDark ? "#A8B8C9" : "#52657A");
     root.style.setProperty("--chart-tooltip-bg", isDark ? "#111C27" : "#FFFFFF");
@@ -115,14 +131,18 @@ export function ThemeProvider({ children }) {
     localStorage.setItem("accent", accent);
   }, [theme, accent]);
 
-  const value = useMemo(() => ({
-    theme,
-    accent,
-    accents: ACCENTS,
-    setTheme,
-    setAccent,
-    toggleTheme: () => setTheme((prev) => (prev === "dark" ? "light" : "dark")),
-  }), [theme, accent]);
+  const value = useMemo(
+    () => ({
+      theme,
+      accent,
+      accents: ACCENTS,
+      primaryColor: PRIMARY_COLOR,
+      setTheme,
+      setAccent,
+      toggleTheme: () => setTheme((prev) => (prev === "dark" ? "light" : "dark")),
+    }),
+    [theme, accent]
+  );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }

@@ -209,9 +209,9 @@ function CircleLogoBadge() {
       >
         <defs>
           <linearGradient id="ringGradient" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#60B5FF" />
+            <stop offset="0%" stopColor="#1683F8" stopOpacity="0.85" />
             <stop offset="45%" stopColor="#1683F8" />
-            <stop offset="100%" stopColor="#0969DA" />
+            <stop offset="100%" stopColor="#1683F8" stopOpacity="0.9" />
           </linearGradient>
         </defs>
         <circle cx="140" cy="140" r="120" fill="var(--bg)" stroke="url(#ringGradient)" strokeWidth="12" />

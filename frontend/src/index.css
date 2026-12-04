@@ -26,12 +26,13 @@
   --text-primary: #F4F8FC;
   --text-secondary: #A8B8C9;
   --muted: #A8B8C9;
-  --accent: #1683F8;
+  --primary-color: #1683F8;
+  --accent: var(--primary-color);
   --accent-soft: rgba(22, 131, 248, 0.18);
   --accent-bg: rgba(22, 131, 248, 0.16);
   --on-accent: #FFFFFF;
-  --violet: #60B5FF;
-  --violet-soft: rgba(96, 181, 255, 0.16);
+  --violet: var(--primary-color);
+  --violet-soft: rgba(22, 131, 248, 0.16);
   --violet-bg: #172635;
   --border: #263849;
   --input-bg: #111C27;
@@ -48,9 +49,9 @@
   --sidebar-text: #F3F7FC;
   --sidebar-muted: #A8B8C9;
   --sidebar-border: #263849;
-  --sidebar-hover-bg: rgba(22, 131, 248, 0.12);
-  --sidebar-active-bg: #1683F8;
-  --sidebar-active-indicator: #1683F8;
+  --sidebar-hover-bg: var(--accent-soft);
+  --sidebar-active-bg: var(--accent);
+  --sidebar-active-indicator: var(--accent);
   --chart-primary: var(--qc-primary);
   --chart-secondary: var(--qc-primary-light);
   --chart-tertiary: var(--qc-primary-deep);
@@ -79,12 +80,13 @@
   --text-primary: #101828;
   --text-secondary: #52657A;
   --muted: #52657A;
-  --accent: #1683F8;
+  --primary-color: #1683F8;
+  --accent: var(--primary-color);
   --accent-soft: rgba(22, 131, 248, 0.12);
   --accent-bg: rgba(22, 131, 248, 0.08);
   --on-accent: #FFFFFF;
-  --violet: #60B5FF;
-  --violet-soft: rgba(96, 181, 255, 0.12);
+  --violet: var(--primary-color);
+  --violet-soft: rgba(22, 131, 248, 0.12);
   --violet-bg: #EAF3FC;
   --border: #DCE6F0;
   --input-bg: #FFFFFF;
@@ -101,9 +103,9 @@
   --sidebar-text: #F3F7FC;
   --sidebar-muted: #A8B8C9;
   --sidebar-border: rgba(243, 247, 252, 0.10);
-  --sidebar-hover-bg: rgba(22, 131, 248, 0.16);
-  --sidebar-active-bg: #1683F8;
-  --sidebar-active-indicator: #1683F8;
+  --sidebar-hover-bg: var(--accent-soft);
+  --sidebar-active-bg: var(--accent);
+  --sidebar-active-indicator: var(--accent);
   --chart-primary: var(--qc-primary);
   --chart-secondary: var(--qc-primary-light);
   --chart-tertiary: var(--qc-primary-deep);
@@ -128,13 +130,14 @@
   --header-height: 3.5rem;
   --content-max: 72rem;
   --space-page: 1.5rem;
-  /* Shared blue accent — identical in Light and Dark */
-  --qc-primary: #1683F8;
-  --qc-primary-deep: #0969DA;
-  --qc-primary-light: #60B5FF;
-  --deep-indigo: #0969DA;
-  --primary-indigo: #1683F8;
-  --bright-indigo: #60B5FF;
+  /* Shared primary blue ? identical in Light and Dark (Submit Registration reference) */
+  --primary-color: #1683F8;
+  --qc-primary: var(--primary-color);
+  --qc-primary-deep: var(--primary-color);
+  --qc-primary-light: var(--primary-color);
+  --deep-indigo: var(--primary-color);
+  --primary-indigo: var(--primary-color);
+  --bright-indigo: var(--primary-color);
   background-color: var(--bg);
   color: var(--text);
   font-family: "Plus Jakarta Sans", Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -1683,7 +1686,7 @@ input[type="time"]::-webkit-calendar-picker-indicator {
 
 
 
-  color: var(--qc-primary);
+  color: var(--accent);
 
 
 
@@ -1693,7 +1696,7 @@ input[type="time"]::-webkit-calendar-picker-indicator {
 
       in srgb,
 
-      var(--qc-primary) 45%,
+      var(--accent) 45%,
 
       var(--border)
 
@@ -1715,7 +1718,7 @@ input[type="time"]::-webkit-calendar-picker-indicator {
 
   transform: translateY(-2px);
 
-  border-color: var(--qc-primary);
+  border-color: var(--accent);
 
 }
 
@@ -1841,9 +1844,9 @@ input[type="time"]::-webkit-calendar-picker-indicator {
 
 .ai-suggestion:hover {
 
-  color: var(--qc-primary);
+  color: var(--accent);
 
-  border-color: var(--qc-primary);
+  border-color: var(--accent);
 
 }
 
@@ -2095,7 +2098,7 @@ input[type="time"]::-webkit-calendar-picker-indicator {
   margin: 0;
   flex-shrink: 0;
   cursor: pointer;
-  border: 2px solid color-mix(in srgb, var(--accent) 85%, #67e8f9);
+  border: 2px solid color-mix(in srgb, var(--primary-color) 85%, #ffffff);
   border-radius: 0.3rem;
   background: color-mix(in srgb, var(--surface) 80%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 20%, transparent);
@@ -2122,7 +2125,7 @@ input[type="time"]::-webkit-calendar-picker-indicator {
   background-color: var(--accent);
   background-image:
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M3.5 8.2L6.4 11.1L12.5 4.5' stroke='%23ffffff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"),
-    linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 55%, #67e8f9));
+    linear-gradient(135deg, var(--primary-color), color-mix(in srgb, var(--primary-color) 70%, #ffffff));
   background-size: 0.72rem 0.72rem, 100% 100%;
   background-position: center, center;
   background-repeat: no-repeat, no-repeat;
@@ -3303,8 +3306,8 @@ button,
 }
 
 .qc-btn-secondary:hover:not(:disabled) {
-  border-color: var(--qc-primary);
-  color: var(--qc-primary);
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 .qc-btn-danger {
@@ -4078,7 +4081,7 @@ button.qc-field.qc-select-trigger {
   width: 2.25rem;
   height: 2.25rem;
   border-radius: var(--radius);
-  background: var(--qc-primary);
+  background: var(--accent);
   color: var(--on-accent);
   flex-shrink: 0;
 }
@@ -4590,6 +4593,7 @@ button.qc-field.qc-select-trigger {
   color: var(--muted);
   box-sizing: border-box;
   box-shadow: none;
+  overflow: hidden;
 }
 
 .qc-search-field:focus-within {
@@ -4600,22 +4604,34 @@ button.qc-field.qc-select-trigger {
 
 .qc-search-field__icon {
   flex-shrink: 0;
+  color: var(--muted);
 }
 
-/* Defeat global input { border !important } so search is one outlined control. */
-.qc-search-field input,
-.qc-search-field input.qc-input,
+/*
+ * Global input rules use input:not([type=checkbox]):not([type=radio])
+ * at (0,2,1) specificity. Match or exceed that so the outer .qc-search-field
+ * remains the only visible border/focus ring.
+ */
+.qc-search-field input:not([type="checkbox"]):not([type="radio"]),
+.qc-search-field input[type="search"],
+.qc-search-field input[type="text"],
+.qc-search-field input.qc-input:not([type="checkbox"]):not([type="radio"]),
 .qc-search-field .qc-input,
 .qc-search-field__input {
   flex: 1 1 auto;
   width: 100%;
   min-width: 0;
   min-height: 0 !important;
+  height: auto !important;
   margin: 0 !important;
   padding: 0 !important;
   border: 0 !important;
+  border-width: 0 !important;
+  border-style: none !important;
+  border-color: transparent !important;
   border-radius: 0 !important;
   background: transparent !important;
+  background-color: transparent !important;
   box-shadow: none !important;
   color: var(--text) !important;
   font-size: 0.75rem;
@@ -4625,13 +4641,20 @@ button.qc-field.qc-select-trigger {
   appearance: none !important;
 }
 
-.qc-search-field input:focus,
-.qc-search-field input.qc-input:focus,
+.qc-search-field input:not([type="checkbox"]):not([type="radio"]):focus,
+.qc-search-field input[type="search"]:focus,
+.qc-search-field input[type="text"]:focus,
+.qc-search-field input.qc-input:not([type="checkbox"]):not([type="radio"]):focus,
 .qc-search-field .qc-input:focus,
-.qc-search-field__input:focus {
+.qc-search-field__input:focus,
+.qc-search-field input:not([type="checkbox"]):not([type="radio"]):focus-visible,
+.qc-search-field__input:focus-visible {
   border: 0 !important;
+  border-width: 0 !important;
+  border-color: transparent !important;
   box-shadow: none !important;
   outline: none !important;
+  background: transparent !important;
 }
 
 .qc-search-field input::-webkit-search-decoration,
@@ -4640,6 +4663,31 @@ button.qc-field.qc-select-trigger {
 .qc-search-field input::-webkit-search-results-decoration {
   -webkit-appearance: none;
   display: none;
+}
+
+.qc-search-clear {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.35rem;
+  height: 1.35rem;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.qc-search-clear:hover {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.qc-search-clear:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 /* Student Assignments toolbar: one search control, no nested field chrome. */
@@ -5300,7 +5348,7 @@ button.qc-field.qc-select-trigger {
 }
 
 .qc-dashboard-sidebar .qc-sidebar-brand__mark {
-  background: var(--qc-primary);
+  background: var(--accent);
   color: var(--on-accent);
 }
 
@@ -5317,14 +5365,14 @@ button.qc-field.qc-select-trigger {
 }
 
 .qc-dashboard-sidebar .qc-nav-item.is-active {
-  background: var(--sidebar-active-bg);
+  background: var(--accent);
   color: var(--on-accent);
   box-shadow: none;
   font-weight: 700;
 }
 
 .qc-dashboard-sidebar .qc-nav-item:not(.is-active) .qc-nav-item__badge {
-  background: var(--qc-primary);
+  background: var(--accent);
   color: var(--on-accent);
 }
 
@@ -6015,9 +6063,9 @@ button.qc-field.qc-select-trigger {
 
 /* Submission / evaluation badges (no dots) */
 .qc-status-badge.is-awaiting {
-  border-color: color-mix(in srgb, #3b82f6 42%, var(--border));
-  background: color-mix(in srgb, #3b82f6 14%, var(--surface));
-  color: #60a5fa;
+  border-color: color-mix(in srgb, var(--primary-color) 42%, var(--border));
+  background: color-mix(in srgb, var(--primary-color) 14%, var(--surface));
+  color: var(--primary-color);
 }
 
 .qc-status-badge.is-submitted {
@@ -7242,7 +7290,7 @@ input.qc-check[type="checkbox"]:disabled,
 }
 
 .qc-pptx-viewer__thumb.is-active {
-  border-color: #38bdf8;
+  border-color: var(--primary-color);
   color: #e2e8f0;
 }
 
@@ -8055,11 +8103,14 @@ input.qc-check[type="checkbox"]:disabled,
 }
 
 /* Plagiarism / Submissions search: one chrome only ? defeat nested global input styles. */
+.qc-plagiarism-page .qc-search-field input:not([type="checkbox"]):not([type="radio"]),
 .qc-plagiarism-page .qc-search-field input.qc-search-field__input,
+.qc-submissions-filters .qc-search-field input:not([type="checkbox"]):not([type="radio"]),
 .qc-submissions-filters .qc-search-field input.qc-search-field__input {
   background: transparent !important;
   background-color: transparent !important;
   border: 0 !important;
+  border-width: 0 !important;
   border-radius: 0 !important;
   box-shadow: none !important;
   min-height: 0 !important;
