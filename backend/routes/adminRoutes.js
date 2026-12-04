@@ -6,6 +6,7 @@ router.use(protect, authorize('admin'));
 
 // Dashboard Routes
 router.get('/insights', adminCtrl.getSystemInsights);
+router.get('/insights/department-distribution', adminCtrl.getDepartmentDistribution);
 
 // List Routes (Matched with controller names)
 router.get('/users/recent', adminCtrl.getRecentUsers);

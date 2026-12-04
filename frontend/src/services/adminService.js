@@ -83,6 +83,13 @@ const adminService = {
         return handleResponse(adminClient.get('/insights'), defaultStats);
     },
 
+    getDepartmentDistribution: async (campus = 'all') => {
+        const response = await adminClient.get('/insights/department-distribution', {
+            params: { campus: campus || 'all' },
+        });
+        return response.data;
+    },
+
     addUser: async (data) => {
         const response = await adminClient.post('/users', data);
         return response.data;

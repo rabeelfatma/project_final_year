@@ -21,6 +21,11 @@ const {
     toAdminStudentRow,
     toAdminTeacherRow,
 } = require('../utils/adminDirectoryQuery');
+const {
+    buildDepartmentDistributionMatch,
+    buildDepartmentDistributionPipeline,
+    formatDepartmentDistributionRows,
+} = require('../utils/departmentDistribution');
 
 /* =========================================================
    1. DASHBOARD INSIGHTS
@@ -33,14 +38,9 @@ exports.getSystemInsights = async (req, res) => {
         const totalStudents = await User.countDocuments(approvedRoleFilter('student'));
         const totalAssignments = await Assignment.countDocuments();
 
-        // Keep the existing department distribution data unchanged.
-        const csCount = await User.countDocuments({ department: 'CS' });
-        const seCount = await User.countDocuments({ department: 'SE' });
-        const pieData = [
-            { name: 'CS Dept', value: csCount },
-            { name: 'SE Dept', value: seCount },
-            { name: 'Teachers', value: totalTeachers }
-        ];
+        // Department distribution is loaded from /insights/department-distribution
+        // (campus-filterable, approved students only). Keep pieData empty for compat.
+        const pieData = [];
 
         // Real six-month user/assignment history instead of fabricated chart values.
         const now = new Date();
@@ -88,6 +88,44 @@ exports.getSystemInsights = async (req, res) => {
     } catch (err) {
         console.error('INSIGHTS ERROR:', err);
         res.status(500).json({ message: 'Error fetching insights', error: err.message });
+    }
+};
+
+/* =========================================================
+   1b. DEPARTMENT DISTRIBUTION (approved students, campus filter)
+========================================================= */
+exports.getDepartmentDistribution = async (req, res) => {
+    try {
+        const built = buildDepartmentDistributionMatch(req.query?.campus);
+        if (!built.match) {
+            return res.status(400).json({
+                message: built.error || 'Invalid campus',
+                campus: null,
+                campuses: built.campuses,
+                totalStudents: 0,
+                departments: [],
+                pieData: [],
+            });
+        }
+
+        const rows = await User.aggregate(
+            buildDepartmentDistributionPipeline(built.match)
+        );
+        const formatted = formatDepartmentDistributionRows(rows);
+
+        res.json({
+            campus: built.campus,
+            campuses: built.campuses,
+            totalStudents: formatted.totalStudents,
+            departments: formatted.departments,
+            pieData: formatted.departments,
+        });
+    } catch (err) {
+        console.error('DEPARTMENT DISTRIBUTION ERROR:', err);
+        res.status(500).json({
+            message: 'Error fetching department distribution',
+            error: err.message,
+        });
     }
 };
 

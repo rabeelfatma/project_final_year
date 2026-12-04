@@ -437,7 +437,9 @@ describe("frontend directory contracts", () => {
     assert.match(src, /Teaching Subjects/);
     assert.match(src, />Course Code</);
     assert.doesNotMatch(src, /Clear filters/);
-    assert.doesNotMatch(src, /All campuses/);
+    // Directory search must not use a campus filter placeholder; Department
+    // Distribution chart may still expose an "All Campuses" dropdown.
+    assert.doesNotMatch(src, /Search students\.\.\.[^`]{0,120}All campuses/i);
     assert.doesNotMatch(src, /faculty ID, campus, department, designation/);
   });
 

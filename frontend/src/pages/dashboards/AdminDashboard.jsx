@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 import { 
   AreaChart, Area, BarChart, Bar, LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, 
-  CartesianGrid, PieChart, Pie, Cell 
+  CartesianGrid, PieChart, Pie, Cell, Legend 
 } from 'recharts';
 import adminService from '../../services/adminService';
 import SidebarControls from '../../components/common/SidebarControls';
@@ -33,6 +33,42 @@ const API_ORIGIN = getApiOrigin();
 const DIRECTORY_PAGE_SIZE = 8;
 const SEARCH_DEBOUNCE_MS = 300;
 
+const DEPT_CHART_COLORS = [
+  'var(--chart-primary)',
+  'var(--chart-secondary)',
+  'var(--chart-tertiary)',
+  'var(--chart-quaternary)',
+  '#22C55E',
+  '#F59E0B',
+  '#EC4899',
+  '#14B8A6',
+  '#8B5CF6',
+  '#EF4444',
+  '#06B6D4',
+  '#A3E635',
+];
+
+function DepartmentDistributionTooltip({ active, payload }) {
+  if (!active || !payload?.length) return null;
+  const item = payload[0]?.payload;
+  if (!item) return null;
+  return (
+    <div
+      className="rounded-xl px-3 py-2 text-xs shadow-lg"
+      style={{
+        backgroundColor: 'var(--chart-tooltip-bg)',
+        border: '1px solid var(--border)',
+        color: 'var(--text)',
+      }}
+    >
+      <p className="font-semibold mb-0.5">{item.name}</p>
+      <p className="theme-muted">
+        {item.value} student{item.value === 1 ? '' : 's'} ({item.percentage}%)
+      </p>
+    </div>
+  );
+}
+
 export default function AdminDashboard() {
   const navigate = useNavigate();
   
@@ -44,6 +80,13 @@ export default function AdminDashboard() {
     totalUsers: 0, totalTeachers: 0, totalStudents: 0, totalAssignments: 0, 
     chartData: [], assignmentBarData: [], pieData: [] 
   });
+  const [deptCampus, setDeptCampus] = useState('all');
+  const [deptCampuses, setDeptCampuses] = useState([]);
+  const [deptDistribution, setDeptDistribution] = useState([]);
+  const [deptTotalStudents, setDeptTotalStudents] = useState(0);
+  const [deptLoading, setDeptLoading] = useState(false);
+  const [deptError, setDeptError] = useState('');
+  const deptRequestId = useRef(0);
   const [viewData, setViewData] = useState([]);
   const [registrationFilter, setRegistrationFilter] = useState('pending');
   const [registrationRequests, setRegistrationRequests] = useState([]);
@@ -75,7 +118,40 @@ export default function AdminDashboard() {
     setPendingRegistrationCount(ready);
   };
 
-  const COLORS = ['var(--chart-primary)', 'var(--chart-secondary)', 'var(--chart-tertiary)', 'var(--chart-quaternary)'];
+  const COLORS = DEPT_CHART_COLORS;
+
+  const fetchDepartmentDistribution = async (campus = deptCampus) => {
+    const requestId = ++deptRequestId.current;
+    setDeptLoading(true);
+    setDeptError('');
+    try {
+      const res = await adminService.getDepartmentDistribution(campus);
+      if (requestId !== deptRequestId.current) return;
+      const departments = Array.isArray(res?.departments)
+        ? res.departments
+        : Array.isArray(res?.pieData)
+          ? res.pieData
+          : [];
+      setDeptDistribution(departments);
+      setDeptTotalStudents(Number(res?.totalStudents) || 0);
+      if (Array.isArray(res?.campuses) && res.campuses.length) {
+        setDeptCampuses(res.campuses);
+      }
+    } catch (err) {
+      if (requestId !== deptRequestId.current) return;
+      setDeptDistribution([]);
+      setDeptTotalStudents(0);
+      setDeptError(
+        err?.response?.data?.message ||
+          err?.message ||
+          'Failed to load department distribution'
+      );
+    } finally {
+      if (requestId === deptRequestId.current) {
+        setDeptLoading(false);
+      }
+    }
+  };
 
   useEffect(() => {
     const next = directoryQuery.trim();
@@ -98,6 +174,11 @@ export default function AdminDashboard() {
   useEffect(() => {
     fetchContent();
   }, [activeTab, registrationFilter, debouncedQuery, directoryPage]);
+
+  useEffect(() => {
+    if (activeTab !== 'Dashboard') return;
+    fetchDepartmentDistribution(deptCampus);
+  }, [activeTab, deptCampus]);
 
   const buildDirectoryParams = () => {
     const params = {
@@ -411,16 +492,83 @@ export default function AdminDashboard() {
               </div>
 
               <div className="qc-card qc-overview__panel">
-                <h3 className="qc-section-title mb-2">Department Distribution</h3>
+                <div className="flex flex-wrap items-start justify-between gap-2 mb-2">
+                  <div>
+                    <h3 className="qc-section-title">Department Distribution</h3>
+                    <p className="text-xs theme-muted mt-0.5">
+                      Approved students by department
+                    </p>
+                  </div>
+                  <label className="sr-only" htmlFor="dept-campus-filter">
+                    Campus
+                  </label>
+                  <select
+                    id="dept-campus-filter"
+                    className="qc-toolbar-select max-w-[11rem]"
+                    value={deptCampus}
+                    onChange={(e) => setDeptCampus(e.target.value)}
+                    disabled={deptLoading && deptCampuses.length === 0}
+                  >
+                    <option value="all">All Campuses</option>
+                    {deptCampuses.map((campus) => (
+                      <option key={campus} value={campus}>
+                        {campus} Campus
+                      </option>
+                    ))}
+                  </select>
+                </div>
                 <div className="qc-overview__plot">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
-                      <Pie data={systemStats.pieData} innerRadius="42%" outerRadius="66%" dataKey="value" paddingAngle={6}>
-                        {systemStats.pieData.map((e, i) => <Cell key={i} fill={COLORS[i % COLORS.length]} stroke="none" />)}
-                      </Pie>
-                      <Tooltip />
-                    </PieChart>
-                  </ResponsiveContainer>
+                  {deptLoading ? (
+                    <div className="absolute inset-0 flex items-center justify-center text-sm theme-muted">
+                      Loading departments…
+                    </div>
+                  ) : deptError ? (
+                    <div className="absolute inset-0 flex items-center justify-center px-4 text-center text-sm" style={{ color: 'var(--danger, #EF4444)' }}>
+                      {deptError}
+                    </div>
+                  ) : deptTotalStudents === 0 || deptDistribution.length === 0 ? (
+                    <div className="absolute inset-0 flex items-center justify-center px-4 text-center text-sm theme-muted">
+                      No registered students found
+                    </div>
+                  ) : (
+                    <>
+                      <ResponsiveContainer width="100%" height="100%">
+                        <PieChart>
+                          <Pie
+                            data={deptDistribution}
+                            innerRadius="42%"
+                            outerRadius="66%"
+                            dataKey="value"
+                            nameKey="name"
+                            paddingAngle={6}
+                          >
+                            {deptDistribution.map((entry, i) => (
+                              <Cell
+                                key={`${entry.name}-${i}`}
+                                fill={COLORS[i % COLORS.length]}
+                                stroke="none"
+                              />
+                            ))}
+                          </Pie>
+                          <Tooltip content={<DepartmentDistributionTooltip />} />
+                          <Legend
+                            verticalAlign="bottom"
+                            height={36}
+                            wrapperStyle={{ fontSize: '11px' }}
+                            formatter={(value) => (
+                              <span style={{ color: 'var(--text-muted, var(--text))' }}>{value}</span>
+                            )}
+                          />
+                        </PieChart>
+                      </ResponsiveContainer>
+                      <div className="absolute inset-0 flex items-center justify-center pointer-events-none pb-8">
+                        <div className="text-center">
+                          <p className="text-lg font-bold leading-none">{deptTotalStudents}</p>
+                          <p className="text-[10px] theme-muted mt-1">Students</p>
+                        </div>
+                      </div>
+                    </>
+                  )}
                 </div>
               </div>
             </div>
