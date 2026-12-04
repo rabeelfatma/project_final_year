@@ -1287,7 +1287,9 @@ export default function PublicSignup() {
                       onChange={handleChange}
                       hasError={Boolean(fieldErrors.universityOption)}
                     >
-                      <option value="">Select University</option>
+                      <option value="" disabled>
+                        Select University
+                      </option>
                       {UNIVERSITY_OPTIONS.map((university) => (
                         <option key={university} value={university}>
                           {university}
@@ -1333,7 +1335,7 @@ export default function PublicSignup() {
                       hasError={Boolean(fieldErrors.departmentOption)}
                       selectKey={`student-dept-${form.universityOption || "none"}`}
                     >
-                      <option value="">
+                      <option value="" disabled>
                         {form.universityOption
                           ? "Select Department"
                           : "Select University first"}
@@ -1383,7 +1385,7 @@ export default function PublicSignup() {
                       hasError={Boolean(fieldErrors.degreeProgramOption)}
                       selectKey={`student-prog-${form.universityOption || "none"}-${form.departmentOption || "none"}`}
                     >
-                      <option value="">
+                      <option value="" disabled>
                         {form.departmentOption
                           ? "Select Degree Program"
                           : "Select Department first"}
@@ -1534,7 +1536,9 @@ export default function PublicSignup() {
                         onChange={handleChange}
                         hasError={Boolean(fieldErrors.universityOption)}
                       >
-                        <option value="">Select University</option>
+                        <option value="" disabled>
+                          Select University
+                        </option>
                         {UNIVERSITY_OPTIONS.map((university) => (
                           <option key={university} value={university}>
                             {university}
@@ -1580,7 +1584,7 @@ export default function PublicSignup() {
                         hasError={Boolean(fieldErrors.departmentOption)}
                         selectKey={`teacher-dept-${form.universityOption || "none"}`}
                       >
-                        <option value="">
+                        <option value="" disabled>
                           {form.universityOption
                             ? "Select Department"
                             : "Select University first"}
@@ -1707,7 +1711,7 @@ export default function PublicSignup() {
                             )}
                             selectKey={`teach-dept-${index}-${form.universityOption || "none"}`}
                           >
-                            <option value="">
+                            <option value="" disabled>
                               {form.universityOption
                                 ? "Select Department"
                                 : "Select University first"}
@@ -1767,7 +1771,7 @@ export default function PublicSignup() {
                             )}
                             selectKey={`teach-prog-${index}-${form.universityOption || "none"}-${entry.departmentOption || "none"}`}
                           >
-                            <option value="">
+                            <option value="" disabled>
                               {entry.departmentOption
                                 ? "Select Degree Program"
                                 : "Select Department first"}

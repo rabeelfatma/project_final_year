@@ -193,6 +193,7 @@ describe("registration catalog", () => {
     assert.match(src, /Enter University Name/);
     assert.match(src, /Enter Department Name/);
     assert.match(src, /Enter Degree Program Name/);
+    assert.match(src, /option value="" disabled/);
     assert.doesNotMatch(src, /CAMPUSES\.map/);
     assert.doesNotMatch(src, /Select Campus</);
   });
