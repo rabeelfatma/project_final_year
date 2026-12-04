@@ -103,22 +103,19 @@ export function ThemeProvider({ children }) {
     root.style.setProperty("--chart-grid", isDark ? "#263849" : "#DCE6F0");
     root.style.setProperty("--chart-axis", isDark ? "#A8B8C9" : "#52657A");
     root.style.setProperty("--chart-tooltip-bg", isDark ? "#111C27" : "#FFFFFF");
-    // Selection chrome follows the active accent hue.
+    // Selection chrome: accent border/ring first; keep fills subtle so surfaces stay dark.
     root.style.setProperty(
       "--selection-hover-bg",
-      `color-mix(in srgb, ${accentValue} 14%, transparent)`
+      `color-mix(in srgb, ${accentValue} 8%, transparent)`
     );
     root.style.setProperty(
       "--selection-selected-bg",
-      `color-mix(in srgb, ${accentValue} 20%, transparent)`
+      `color-mix(in srgb, ${accentValue} 10%, transparent)`
     );
-    root.style.setProperty(
-      "--selection-border",
-      `color-mix(in srgb, ${accentValue} 55%, var(--border))`
-    );
+    root.style.setProperty("--selection-border", accentValue);
     root.style.setProperty(
       "--selection-ring",
-      `color-mix(in srgb, ${accentValue} 35%, transparent)`
+      `color-mix(in srgb, ${accentValue} 28%, transparent)`
     );
 
     localStorage.setItem("theme", theme);

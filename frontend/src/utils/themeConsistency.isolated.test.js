@@ -72,7 +72,7 @@ describe("QuickCheck Hub theme consistency", () => {
     expect(css).not.toMatch(/#67e8f9/);
   });
 
-  it("selectable cards tint with the active primary token", () => {
+  it("selectable cards keep dark surfaces and use primary borders", () => {
     const css = fs.readFileSync(cssPath, "utf8");
     expect(css).toMatch(/--selection-hover-bg:/);
     expect(css).toMatch(/--selection-selected-bg:/);
@@ -80,7 +80,14 @@ describe("QuickCheck Hub theme consistency", () => {
       /\.qc-selectable-card:hover\s*\{[^}]*border-color:\s*var\(--primary-color\)/s
     );
     expect(css).toMatch(
-      /\.qc-selectable-card\.is-selected\s*\{[^}]*border-color:\s*var\(--primary-color\)/s
+      /\.qc-selectable-card\.is-selected\s*\{[^}]*border-color:\s*var\(--primary-color\)[^}]*background:\s*var\(--surface-2\)/s
+    );
+    expect(css).toMatch(
+      /\.qc-auth-add-entry\s*\{[^}]*border:\s*1px dashed var\(--primary-color\)/s
+    );
+    expect(css).toMatch(
+      /\.qc-auth-add-entry\s*\{[^}]*background:\s*var\(--surface-2\)/s
     );
   });
 });
+

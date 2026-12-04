@@ -138,11 +138,11 @@
   --deep-indigo: var(--primary-color);
   --primary-indigo: var(--primary-color);
   --bright-indigo: var(--primary-color);
-  /* Interactive selection chrome ? tinted, never a solid card fill */
-  --selection-hover-bg: color-mix(in srgb, var(--primary-color) 14%, transparent);
-  --selection-selected-bg: color-mix(in srgb, var(--primary-color) 20%, transparent);
-  --selection-border: color-mix(in srgb, var(--primary-color) 55%, var(--border));
-  --selection-ring: color-mix(in srgb, var(--primary-color) 35%, transparent);
+  /* Interactive selection chrome ? border/ring first; keep surfaces dark */
+  --selection-hover-bg: color-mix(in srgb, var(--primary-color) 8%, transparent);
+  --selection-selected-bg: color-mix(in srgb, var(--primary-color) 10%, transparent);
+  --selection-border: var(--primary-color);
+  --selection-ring: color-mix(in srgb, var(--primary-color) 28%, transparent);
   background-color: var(--bg);
   color: var(--text);
   font-family: "Plus Jakarta Sans", Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -3534,7 +3534,7 @@ button,
   overflow: visible;
 }
 
-/* Role / selectable cards: keep dark surface, tint + #1683F8 border on interact */
+/* Role / selectable cards: dark surface + primary border (no washed blue fill) */
 .qc-selectable-card {
   display: block;
   width: 100%;
@@ -3553,7 +3553,7 @@ button,
 
 .qc-selectable-card:hover {
   border-color: var(--primary-color) !important;
-  background: color-mix(in srgb, var(--primary-color) 14%, var(--surface-2)) !important;
+  background: var(--surface-2) !important;
   box-shadow: 0 0 0 1px var(--selection-ring);
 }
 
@@ -3563,14 +3563,15 @@ button,
 
 .qc-selectable-card:focus-visible {
   border-color: var(--primary-color) !important;
+  background: var(--surface-2) !important;
   box-shadow: 0 0 0 3px var(--selection-ring);
 }
 
 .qc-selectable-card[aria-selected="true"],
 .qc-selectable-card.is-selected {
   border-color: var(--primary-color) !important;
-  background: color-mix(in srgb, var(--primary-color) 20%, var(--surface-2)) !important;
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary-color) 40%, transparent);
+  background: var(--surface-2) !important;
+  box-shadow: 0 0 0 1px var(--selection-ring);
 }
 
 .qc-selectable-card__icon {
@@ -3580,8 +3581,8 @@ button,
   width: 2.75rem;
   height: 2.75rem;
   border-radius: var(--radius);
-  border: 1px solid color-mix(in srgb, var(--primary-color) 28%, var(--border));
-  background: color-mix(in srgb, var(--primary-color) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--primary-color) 45%, var(--border));
+  background: transparent;
   color: var(--primary-color);
   flex-shrink: 0;
   transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease;
@@ -3887,8 +3888,8 @@ button,
   width: fit-content;
   padding: 0.4rem 0.7rem;
   border-radius: var(--radius-md);
-  border: 1px solid color-mix(in srgb, var(--primary-color) 40%, var(--border));
-  background: color-mix(in srgb, var(--primary-color) 14%, transparent);
+  border: 1px solid var(--primary-color);
+  background: var(--surface-2);
   color: var(--primary-color);
   font-size: 0.6875rem;
   font-weight: 700;
@@ -3903,7 +3904,8 @@ button,
 .qc-profile-picture-choose:hover,
 .qc-profile-picture-choose:focus-visible {
   border-color: var(--primary-color);
-  background: color-mix(in srgb, var(--primary-color) 22%, transparent);
+  background: var(--surface-2);
+  box-shadow: 0 0 0 2px var(--selection-ring);
   outline: none;
 }
 
@@ -3943,7 +3945,7 @@ button,
   padding: 0.85rem;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--input-bg) 88%, transparent);
+  background: var(--surface-2);
   transition:
     background-color 0.18s ease,
     border-color 0.18s ease,
@@ -3952,8 +3954,8 @@ button,
 
 .qc-teaching-entry:hover,
 .qc-teaching-entry:focus-within {
-  border-color: var(--selection-border);
-  background: color-mix(in srgb, var(--primary-color) 7%, var(--surface));
+  border-color: var(--primary-color);
+  background: var(--surface-2);
   box-shadow: 0 0 0 1px var(--selection-ring);
 }
 
@@ -3971,8 +3973,8 @@ button,
   margin-top: 0.15rem;
   padding: 0.55rem 0.85rem;
   border-radius: var(--radius);
-  border: 1px dashed color-mix(in srgb, var(--primary-color) 55%, var(--border));
-  background: var(--accent-soft);
+  border: 1px dashed var(--primary-color);
+  background: var(--surface-2);
   color: var(--primary-color);
   font-size: 0.6875rem;
   font-weight: 800;
@@ -3982,14 +3984,16 @@ button,
   transition:
     background-color 0.18s ease,
     border-color 0.18s ease,
-    border-style 0.18s ease;
+    border-style 0.18s ease,
+    box-shadow 0.18s ease;
 }
 
 .qc-auth-add-entry:hover,
 .qc-auth-add-entry:focus-visible {
   border-style: solid;
   border-color: var(--primary-color);
-  background: color-mix(in srgb, var(--primary-color) 20%, transparent);
+  background: var(--surface-2);
+  box-shadow: 0 0 0 2px var(--selection-ring);
   outline: none;
 }
 
@@ -6029,15 +6033,15 @@ button.qc-field.qc-select-trigger {
 }
 
 .qc-assignment-card:hover {
-  border-color: var(--selection-border);
-  background: color-mix(in srgb, var(--primary-color) 8%, var(--surface));
-  box-shadow: var(--shadow-md);
+  border-color: var(--primary-color);
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--selection-ring), var(--shadow-md);
 }
 
 .qc-assignment-card.is-selected {
   border-color: var(--primary-color);
   box-shadow: 0 0 0 1px var(--selection-ring), var(--shadow-md);
-  background: color-mix(in srgb, var(--primary-color) 12%, var(--surface));
+  background: var(--surface);
 }
 
 .qc-assignment-card__main {
