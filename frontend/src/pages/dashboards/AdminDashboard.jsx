@@ -1077,7 +1077,7 @@ function DirectoryTable({ type, data, loading, total, hasSearch, onDelete, onVie
               </td>
             </tr>
           )) : (
-            <tr>
+            <tr className="qc-table-empty">
               <td colSpan={colSpan} className="qc-empty">
                 {loading
                   ? `Loading ${type.toLowerCase()}…`
@@ -1242,7 +1242,7 @@ function RegistrationRequestsTable({ data, filter, actionId, onApprove, onReject
               )}
             </tr>
           )) : (
-            <tr>
+            <tr className="qc-table-empty">
               <td colSpan={colSpan} className="qc-empty">
                 No {filter} registration requests.
               </td>
@@ -1336,7 +1336,9 @@ function DataTable({ data, onDelete, type, onViewDetails }) {
               </td>
             </tr>
           )) : (
-            <tr><td colSpan={colSpan} className="qc-empty">No {type} found.</td></tr>
+            <tr className="qc-table-empty">
+              <td colSpan={colSpan} className="qc-empty">No {type} found.</td>
+            </tr>
           )}
         </tbody>
       </table>

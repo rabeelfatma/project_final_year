@@ -86,6 +86,20 @@ describe("QuickCheck Hub theme consistency", () => {
     expect(css).not.toMatch(/#67e8f9/);
   });
 
+  it("table rows use neutral dark hover, not accent-blue fills", () => {
+    const css = fs.readFileSync(cssPath, "utf8");
+    expect(css).toMatch(
+      /\.qc-table tbody tr:hover:not\(\.qc-table-empty\)\s*\{[^}]*background:\s*var\(--surface-2\)/s
+    );
+    expect(css).toMatch(
+      /\.qc-table--registration tbody tr:hover:not\(\.qc-table-empty\)\s*\{[^}]*background:\s*var\(--surface-2\)/s
+    );
+    expect(css).toMatch(/\.qc-table tbody tr\.qc-table-empty:hover/);
+    expect(css).not.toMatch(
+      /\.qc-table tbody tr:hover:not\(\.qc-table-empty\)\s*\{[^}]*background:\s*var\(--accent-soft\)/s
+    );
+  });
+
   it("selectable cards keep dark surfaces and use primary borders", () => {
     const css = fs.readFileSync(cssPath, "utf8");
     expect(css).toMatch(/--selection-hover-bg:/);

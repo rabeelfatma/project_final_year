@@ -3462,8 +3462,48 @@ button,
   border-bottom: none;
 }
 
-.qc-table tbody tr:hover {
-  background: var(--accent-soft);
+/* Neutral dark hover ? never wash whole rows with accent blue */
+.qc-table tbody tr:hover:not(.qc-table-empty) {
+  background: var(--surface-2);
+}
+
+.qc-table tbody tr:active:not(.qc-table-empty),
+.qc-table tbody tr:focus-within:not(.qc-table-empty) {
+  background: var(--surface);
+}
+
+.qc-table--registration tbody tr,
+.qc-table--registration tbody tr:hover,
+.qc-table--registration tbody tr:active,
+.qc-table--registration tbody tr:focus,
+.qc-table--registration tbody tr:focus-within {
+  background: transparent;
+}
+
+.qc-table--registration tbody tr:hover:not(.qc-table-empty) {
+  background: var(--surface-2);
+}
+
+.qc-table--registration tbody tr:active:not(.qc-table-empty),
+.qc-table--registration tbody tr:focus-within:not(.qc-table-empty) {
+  background: var(--surface-2);
+}
+
+.qc-table tbody tr.qc-table-empty,
+.qc-table tbody tr.qc-table-empty:hover,
+.qc-table tbody tr.qc-table-empty:focus,
+.qc-table tbody tr.qc-table-empty:active,
+.qc-table tbody tr.qc-table-empty:focus-within {
+  background: transparent;
+  cursor: default;
+  box-shadow: none;
+  outline: none;
+}
+
+.qc-table tbody tr.qc-table-empty td,
+.qc-table tbody tr.qc-table-empty:hover td {
+  background: transparent;
+  cursor: default;
 }
 
 .qc-empty {
@@ -3472,6 +3512,9 @@ button,
   font-size: 0.875rem;
   font-weight: 500;
   color: var(--muted);
+  cursor: default;
+  user-select: none;
+  pointer-events: none;
 }
 
 @media (max-width: 1023px) {
