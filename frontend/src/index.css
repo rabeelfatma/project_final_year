@@ -138,6 +138,11 @@
   --deep-indigo: var(--primary-color);
   --primary-indigo: var(--primary-color);
   --bright-indigo: var(--primary-color);
+  /* Interactive selection chrome ? tinted, never a solid card fill */
+  --selection-hover-bg: color-mix(in srgb, var(--primary-color) 14%, transparent);
+  --selection-selected-bg: color-mix(in srgb, var(--primary-color) 20%, transparent);
+  --selection-border: color-mix(in srgb, var(--primary-color) 55%, var(--border));
+  --selection-ring: color-mix(in srgb, var(--primary-color) 35%, transparent);
   background-color: var(--bg);
   color: var(--text);
   font-family: "Plus Jakarta Sans", Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -3529,6 +3534,83 @@ button,
   overflow: visible;
 }
 
+/* Role / selectable cards: keep dark surface, tint + #1683F8 border on interact */
+.qc-selectable-card {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: inherit;
+  padding: 1rem;
+  cursor: pointer;
+  transition:
+    background-color 0.18s ease,
+    border-color 0.18s ease,
+    box-shadow 0.18s ease;
+}
+
+.qc-selectable-card:hover {
+  border-color: var(--primary-color) !important;
+  background: color-mix(in srgb, var(--primary-color) 14%, var(--surface-2)) !important;
+  box-shadow: 0 0 0 1px var(--selection-ring);
+}
+
+.qc-selectable-card:focus {
+  outline: none;
+}
+
+.qc-selectable-card:focus-visible {
+  border-color: var(--primary-color) !important;
+  box-shadow: 0 0 0 3px var(--selection-ring);
+}
+
+.qc-selectable-card[aria-selected="true"],
+.qc-selectable-card.is-selected {
+  border-color: var(--primary-color) !important;
+  background: color-mix(in srgb, var(--primary-color) 20%, var(--surface-2)) !important;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary-color) 40%, transparent);
+}
+
+.qc-selectable-card__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: var(--radius);
+  border: 1px solid color-mix(in srgb, var(--primary-color) 28%, var(--border));
+  background: color-mix(in srgb, var(--primary-color) 14%, transparent);
+  color: var(--primary-color);
+  flex-shrink: 0;
+  transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+}
+
+.qc-selectable-card:hover .qc-selectable-card__icon,
+.qc-selectable-card[aria-selected="true"] .qc-selectable-card__icon,
+.qc-selectable-card.is-selected .qc-selectable-card__icon {
+  border-color: var(--primary-color);
+  background: var(--primary-color);
+  color: var(--on-accent);
+}
+
+.qc-selectable-card__title {
+  display: block;
+  color: var(--primary-color);
+  font-weight: 600;
+  font-size: 0.875rem;
+  line-height: 1.3;
+}
+
+.qc-selectable-card__desc {
+  display: block;
+  margin-top: 0.25rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.35;
+}
+
 /* Professional rectangular signup card (university/LMS registration). */
 .qc-auth-shell--signup {
   align-items: flex-start;
@@ -3694,14 +3776,14 @@ button,
 
 .qc-select-option:hover,
 .qc-select-option:focus-visible {
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
-  color: var(--accent);
+  background: var(--selection-hover-bg);
+  color: var(--primary-color);
   outline: none;
 }
 
 .qc-select-option.is-selected {
-  background: color-mix(in srgb, var(--accent) 22%, transparent);
-  color: var(--accent);
+  background: var(--selection-selected-bg);
+  color: var(--primary-color);
   font-weight: 600;
 }
 
@@ -3805,14 +3887,24 @@ button,
   width: fit-content;
   padding: 0.4rem 0.7rem;
   border-radius: var(--radius-md);
-  border: 1px solid var(--border);
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
-  color: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--primary-color) 40%, var(--border));
+  background: color-mix(in srgb, var(--primary-color) 14%, transparent);
+  color: var(--primary-color);
   font-size: 0.6875rem;
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   cursor: pointer;
+  transition:
+    background-color 0.18s ease,
+    border-color 0.18s ease;
+}
+
+.qc-profile-picture-choose:hover,
+.qc-profile-picture-choose:focus-visible {
+  border-color: var(--primary-color);
+  background: color-mix(in srgb, var(--primary-color) 22%, transparent);
+  outline: none;
 }
 
 .qc-profile-picture-clear {
@@ -3852,6 +3944,17 @@ button,
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: color-mix(in srgb, var(--input-bg) 88%, transparent);
+  transition:
+    background-color 0.18s ease,
+    border-color 0.18s ease,
+    box-shadow 0.18s ease;
+}
+
+.qc-teaching-entry:hover,
+.qc-teaching-entry:focus-within {
+  border-color: var(--selection-border);
+  background: color-mix(in srgb, var(--primary-color) 7%, var(--surface));
+  box-shadow: 0 0 0 1px var(--selection-ring);
 }
 
 .qc-teaching-entry .qc-auth-grid {
@@ -3868,18 +3971,26 @@ button,
   margin-top: 0.15rem;
   padding: 0.55rem 0.85rem;
   border-radius: var(--radius);
-  border: 1px dashed color-mix(in srgb, var(--accent) 55%, var(--border));
+  border: 1px dashed color-mix(in srgb, var(--primary-color) 55%, var(--border));
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--primary-color);
   font-size: 0.6875rem;
   font-weight: 800;
   letter-spacing: 0.12em;
   text-transform: uppercase;
   cursor: pointer;
+  transition:
+    background-color 0.18s ease,
+    border-color 0.18s ease,
+    border-style 0.18s ease;
 }
 
-.qc-auth-add-entry:hover {
+.qc-auth-add-entry:hover,
+.qc-auth-add-entry:focus-visible {
   border-style: solid;
+  border-color: var(--primary-color);
+  background: color-mix(in srgb, var(--primary-color) 20%, transparent);
+  outline: none;
 }
 
 .qc-auth-card form {
@@ -4185,8 +4296,15 @@ button.qc-field.qc-select-trigger {
 }
 
 .qc-filter-chip:not(.is-active):hover {
-  border-color: var(--accent);
-  color: var(--accent);
+  border-color: var(--primary-color);
+  color: var(--primary-color);
+  background: var(--selection-hover-bg);
+}
+
+.qc-filter-chip:focus-visible {
+  outline: none;
+  border-color: var(--primary-color);
+  box-shadow: 0 0 0 3px var(--selection-ring);
 }
 
 .qc-modal-backdrop {
@@ -5911,14 +6029,15 @@ button.qc-field.qc-select-trigger {
 }
 
 .qc-assignment-card:hover {
-  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+  border-color: var(--selection-border);
+  background: color-mix(in srgb, var(--primary-color) 8%, var(--surface));
   box-shadow: var(--shadow-md);
 }
 
 .qc-assignment-card.is-selected {
-  border-color: color-mix(in srgb, var(--accent) 70%, var(--border));
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent), var(--shadow-md);
-  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+  border-color: var(--primary-color);
+  box-shadow: 0 0 0 1px var(--selection-ring), var(--shadow-md);
+  background: color-mix(in srgb, var(--primary-color) 12%, var(--surface));
 }
 
 .qc-assignment-card__main {
@@ -6846,8 +6965,13 @@ input.qc-check[type="checkbox"]:disabled,
   user-select: none;
 }
 
+.qc-lms-row:hover {
+  background: var(--selection-hover-bg);
+}
+
 .qc-lms-row.is-selected {
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  background: var(--selection-selected-bg);
+  box-shadow: inset 3px 0 0 var(--primary-color);
 }
 
 .qc-lms-table-wrap {
@@ -8202,11 +8326,12 @@ input.qc-check[type="checkbox"]:disabled,
 }
 
 .qc-submissions-row:hover {
-  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  background: var(--selection-hover-bg);
 }
 
 .qc-submissions-row.is-selected {
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  background: var(--selection-selected-bg);
+  box-shadow: inset 3px 0 0 var(--primary-color);
 }
 
 .qc-submissions-student-name {

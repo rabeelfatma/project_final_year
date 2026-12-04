@@ -190,20 +190,15 @@ export default function Login() {
                   role="option"
                   aria-selected={selectedRole === id}
                   onClick={() => selectRole(id)}
-                  className="group w-full text-left rounded-qc-lg border px-4 py-4 transition-all hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-                  style={{ borderColor: "var(--border)", background: "var(--surface-2)" }}
+                  className={`qc-selectable-card${selectedRole === id ? " is-selected" : ""}`}
                 >
                   <div className="flex items-start gap-4">
-                    <span className="mt-0.5 inline-flex h-11 w-11 items-center justify-center rounded-qc accent-soft accent-text group-hover:bg-[var(--accent)] group-hover:text-[var(--on-accent)] transition-colors">
-                      <Icon size={22} aria-hidden="true" />
+                    <span className="qc-selectable-card__icon mt-0.5" aria-hidden="true">
+                      <Icon size={22} />
                     </span>
                     <span>
-                      <span className="block accent-text font-semibold text-sm">
-                        {title}
-                      </span>
-                      <span className="block theme-muted text-sm mt-1">
-                        {description}
-                      </span>
+                      <span className="qc-selectable-card__title">{title}</span>
+                      <span className="qc-selectable-card__desc">{description}</span>
                     </span>
                   </div>
                 </button>

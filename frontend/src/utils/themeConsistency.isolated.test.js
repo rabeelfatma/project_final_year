@@ -63,4 +63,20 @@ describe("QuickCheck Hub theme consistency", () => {
     expect(css).not.toMatch(/#60a5fa/);
     expect(css).not.toMatch(/#67e8f9/);
   });
+
+  it("selectable cards tint with primary blue instead of solid dark fills", () => {
+    const css = fs.readFileSync(cssPath, "utf8");
+    expect(css).toMatch(/--selection-hover-bg:/);
+    expect(css).toMatch(/--selection-selected-bg:/);
+    expect(css).toMatch(
+      /\.qc-selectable-card:hover\s*\{[^}]*border-color:\s*var\(--primary-color\)/s
+    );
+    expect(css).toMatch(
+      /\.qc-selectable-card\.is-selected\s*\{[^}]*border-color:\s*var\(--primary-color\)/s
+    );
+    expect(css).toMatch(
+      /\.qc-selectable-card:hover\s*\{[^}]*color-mix\(in srgb,\s*var\(--primary-color\)/s
+    );
+  });
 });
+
