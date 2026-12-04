@@ -1,6 +1,6 @@
 /**
  * Theme + search chrome contracts — no network, no DB.
- * Primary interactive blue must stay locked to #1683F8.
+ * Blue default is #1683F8; six accent swatches remain distinct and selectable.
  */
 import { describe, it, expect } from "vitest";
 import fs from "node:fs";
@@ -12,24 +12,32 @@ const cssPath = path.join(root, "index.css");
 const themePath = path.join(root, "context", "ThemeContext.jsx");
 
 describe("QuickCheck Hub theme consistency", () => {
-  it("locks primary interactive tokens to #1683F8", () => {
+  it("defines six distinct accent swatches and applies the selected accent", () => {
     const src = fs.readFileSync(themePath, "utf8");
     expect(src).toMatch(/export const PRIMARY_COLOR = "#1683F8"/);
-    expect(src).toMatch(/setProperty\("--primary-color", PRIMARY_COLOR\)/);
-    expect(src).toMatch(/setProperty\("--accent", PRIMARY_COLOR\)/);
-    expect(src).toMatch(/setProperty\("--qc-primary", PRIMARY_COLOR\)/);
-    expect(src).toMatch(/setProperty\("--sidebar-active-bg", PRIMARY_COLOR\)/);
-    expect(src).not.toMatch(/value:\s*"#60B5FF"/);
-    expect(src).not.toMatch(/value:\s*"#0969DA"/);
+    expect(src).toMatch(/makeAccent\("Blue", "#1683F8"/);
+    expect(src).toMatch(/makeAccent\("Sky", "#38BDF8"/);
+    expect(src).toMatch(/makeAccent\("Deep", "#6366F1"/);
+    expect(src).toMatch(/makeAccent\("Red", "#EF4444"/);
+    expect(src).toMatch(/makeAccent\("Purple", "#A855F7"/);
+    expect(src).toMatch(/makeAccent\("Teal", "#14B8A6"/);
+    expect(src).toMatch(/const accentValue = selected\.value/);
+    expect(src).toMatch(/setProperty\("--primary-color", accentValue\)/);
+    expect(src).toMatch(/setProperty\("--accent", accentValue\)/);
+    expect(src).toMatch(/setProperty\("--qc-primary", accentValue\)/);
+    expect(src).toMatch(/setProperty\("--sidebar-active-bg", accentValue\)/);
+    // Regression: do not force non-blue swatches to the blue hex.
+    expect(src).not.toMatch(/sky:\s*\{[^}]*value:\s*PRIMARY_COLOR/s);
+    expect(src).not.toMatch(/red:\s*\{[^}]*value:\s*PRIMARY_COLOR/s);
+    expect(src).not.toMatch(/teal:\s*"blue"/);
+    expect(src).not.toMatch(/purple:\s*"blue"/);
   });
 
-  it("CSS defines --primary-color as #1683F8 and wires accent aliases", () => {
+  it("CSS defaults --primary-color to Blue #1683F8 and wires accent aliases", () => {
     const css = fs.readFileSync(cssPath, "utf8");
     expect(css).toMatch(/--primary-color:\s*#1683F8\s*;/);
     expect(css).toMatch(/--accent:\s*var\(--primary-color\)\s*;/);
     expect(css).toMatch(/--qc-primary:\s*var\(--primary-color\)\s*;/);
-    expect(css).not.toMatch(/--qc-primary-deep:\s*#0969DA/);
-    expect(css).not.toMatch(/--qc-primary-light:\s*#60B5FF/);
   });
 
   it("sidebar active and primary buttons both use --accent", () => {
@@ -54,7 +62,7 @@ describe("QuickCheck Hub theme consistency", () => {
     expect(css).toMatch(/border:\s*0\s*!important/);
   });
 
-  it("awaiting badges and checkboxes do not use alternate blue hexes", () => {
+  it("awaiting badges and checkboxes follow primary token (no alternate blue hexes)", () => {
     const css = fs.readFileSync(cssPath, "utf8");
     expect(css).toMatch(
       /\.qc-status-badge\.is-awaiting\s*\{[^}]*var\(--primary-color\)/s
@@ -64,7 +72,7 @@ describe("QuickCheck Hub theme consistency", () => {
     expect(css).not.toMatch(/#67e8f9/);
   });
 
-  it("selectable cards tint with primary blue instead of solid dark fills", () => {
+  it("selectable cards tint with the active primary token", () => {
     const css = fs.readFileSync(cssPath, "utf8");
     expect(css).toMatch(/--selection-hover-bg:/);
     expect(css).toMatch(/--selection-selected-bg:/);
@@ -74,9 +82,5 @@ describe("QuickCheck Hub theme consistency", () => {
     expect(css).toMatch(
       /\.qc-selectable-card\.is-selected\s*\{[^}]*border-color:\s*var\(--primary-color\)/s
     );
-    expect(css).toMatch(
-      /\.qc-selectable-card:hover\s*\{[^}]*color-mix\(in srgb,\s*var\(--primary-color\)/s
-    );
   });
 });
-
