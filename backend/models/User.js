@@ -9,10 +9,26 @@ const teachingInformationSchema = new mongoose.Schema(
     subjectName: { type: String, required: true, trim: true },
     courseCode: { type: String, required: true, trim: true },
     creditHours: { type: Number, required: true, min: 0.5, max: 6 },
+    // Array of Theory/Lab. Registration validation normalizes legacy strings
+    // ("Theory"/"Lab") to single-element arrays before save.
     courseType: {
-      type: String,
+      type: [String],
       required: true,
-      enum: ["Theory", "Lab"],
+      validate: {
+        validator(value) {
+          if (!Array.isArray(value) || value.length < 1 || value.length > 2) {
+            return false;
+          }
+          const allowed = new Set(["Theory", "Lab"]);
+          const seen = new Set();
+          for (const item of value) {
+            if (!allowed.has(item) || seen.has(item)) return false;
+            seen.add(item);
+          }
+          return true;
+        },
+        message: "Course Type must include Theory and/or Lab without duplicates.",
+      },
     },
     section: { type: String, required: true, trim: true },
     // Provisional: UTC calendar year at submission until an academic calendar is defined.

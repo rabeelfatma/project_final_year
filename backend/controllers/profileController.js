@@ -1,5 +1,8 @@
 const User = require("../models/User");
 const storedFiles = require("../utils/storedFiles");
+const {
+  validateProfilePictureUpload,
+} = require("../utils/profilePictureValidation");
 
 exports.getProfile = async (req, res) => {
   try {
@@ -23,6 +26,18 @@ exports.updateProfile = async (req, res) => {
 
     const currentUser = await User.findById(req.user._id).select("profilePicture");
     if (req.file) {
+      const picture = await validateProfilePictureUpload(req.file);
+      if (!picture.ok) {
+        try {
+          if (req.file.path) await storedFiles.remove(`uploads/profilePictures/${req.file.filename}`);
+        } catch (_) {
+          /* ignore cleanup failures */
+        }
+        return res.status(400).json({
+          message: picture.message,
+          code: picture.code,
+        });
+      }
       update.profilePicture = `uploads/profilePictures/${req.file.filename}`;
       if (currentUser?.profilePicture) {
         try {

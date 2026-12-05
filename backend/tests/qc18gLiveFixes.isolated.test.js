@@ -34,6 +34,39 @@ const {
 } = require("../services/emailVerificationService");
 const { notifyAdminsOfVerifiedRegistration } = require("../services/registrationNotificationService");
 const { getLoginDenialReason, canUserLogin } = require("../utils/authPassword");
+const {
+  validStudentProfile,
+  validTeacherProfile,
+} = require("./fixtures/registrationProfiles");
+
+/** QC-18G signup bodies must match current registration validators. */
+function qc18gStudentSignupFields(overrides = {}) {
+  return validStudentProfile({
+    registrationNumber: "SP23-BSE-032",
+    section: "A1",
+    ...overrides,
+  });
+}
+
+function qc18gTeacherSignupFields(overrides = {}) {
+  return validTeacherProfile({
+    facultyEmployeeId: "EMP-101",
+    contactNumber: "0300-1234567",
+    teachingInformation: [
+      {
+        department: "Department of Computer Science",
+        degreeProgram: "Bachelor of Computer Science",
+        semester: 3,
+        subjectName: "Data Structures",
+        courseCode: "CSC301",
+        creditHours: 3,
+        courseType: ["Theory", "Lab"],
+        section: "B",
+      },
+    ],
+    ...overrides,
+  });
+}
 
 function mockRes() {
   const res = {
@@ -230,7 +263,9 @@ describe("QC-18G duplicate signup guidance", () => {
           name: "Other Name",
           email: "dup@example.com",
           password: "NewPass12!",
+          confirmPassword: "NewPass12!",
           role: "teacher",
+          ...qc18gTeacherSignupFields(),
         },
       },
       res
@@ -262,7 +297,9 @@ describe("QC-18G duplicate signup guidance", () => {
           name: "Verified Pending",
           email: "v@example.com",
           password: "StudentPass12!",
+          confirmPassword: "StudentPass12!",
           role: "student",
+          ...qc18gStudentSignupFields({ registrationNumber: "SP23-BSE-034" }),
         },
       },
       res
@@ -291,7 +328,9 @@ describe("QC-18G duplicate signup guidance", () => {
           name: "Active User",
           email: "active@example.com",
           password: "StudentPass12!",
+          confirmPassword: "StudentPass12!",
           role: "student",
+          ...qc18gStudentSignupFields({ registrationNumber: "SP23-BSE-035" }),
         },
       },
       res
@@ -329,7 +368,9 @@ describe("QC-18G duplicate signup guidance", () => {
           name: "Rejected User",
           email: "rej@example.com",
           password: "TeacherPass12!",
+          confirmPassword: "TeacherPass12!",
           role: "teacher",
+          ...qc18gTeacherSignupFields({ facultyEmployeeId: "EMP-102" }),
         },
       },
       res
@@ -381,7 +422,9 @@ describe("QC-18G duplicate signup guidance", () => {
           name: "Once",
           email: "once@example.com",
           password: "StudentPass12!",
+          confirmPassword: "StudentPass12!",
           role: "student",
+          ...qc18gStudentSignupFields({ registrationNumber: "SP23-BSE-036" }),
         },
       },
       res

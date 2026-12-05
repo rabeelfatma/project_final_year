@@ -105,16 +105,8 @@ const ACADEMIC_EXTENSIONS = [
   ".pl",
 ];
 
-/** Profile avatars — images only. */
-const PROFILE_EXTENSIONS = [
-  ".png",
-  ".jpg",
-  ".jpeg",
-  ".webp",
-  ".gif",
-  ".heic",
-  ".heif",
-];
+/** Profile avatars — JPG/JPEG/PNG/WEBP only (no GIF/HEIC). */
+const PROFILE_EXTENSIONS = [".png", ".jpg", ".jpeg", ".webp"];
 
 /** Voice / message attachments (includes webm audio containers used by MediaRecorder). */
 const MESSAGE_EXTENSIONS = [

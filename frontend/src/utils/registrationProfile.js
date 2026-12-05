@@ -5,9 +5,6 @@
 
 import {
   COMSATS_VEHARI_UNIVERSITY,
-  OTHER_DEPARTMENT,
-  OTHER_DEGREE_PROGRAM,
-  OTHER_UNIVERSITY,
   UNIVERSITY_OPTIONS,
   departmentsForUniversityOption,
   degreeProgramsForDepartment,
@@ -17,9 +14,6 @@ import {
 
 export {
   COMSATS_VEHARI_UNIVERSITY,
-  OTHER_DEPARTMENT,
-  OTHER_DEGREE_PROGRAM,
-  OTHER_UNIVERSITY,
   UNIVERSITY_OPTIONS,
   departmentsForUniversityOption,
   degreeProgramsForDepartment,
@@ -30,34 +24,66 @@ export const SEMESTER_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 8];
 export const COURSE_TYPES = ["Theory", "Lab"];
 export const MAX_CREDIT_HOURS = 6;
 export const MIN_CREDIT_HOURS = 0.5;
+export const MAX_REGISTRATION_NUMBER = 20;
+export const MAX_SECTION = 10;
+export const MAX_FACULTY_ID = 40;
+export const MAX_COURSE_CODE = 40;
+export const MAX_SUBJECT = 160;
+export const MAX_DESIGNATION = 120;
 
-const REGISTRATION_NUMBER_RE = /^[A-Za-z0-9][A-Za-z0-9._/\-]{2,39}$/;
+/** Registration numbers: LLDD-LL(L)(L)-D(D)(D), e.g. SP23-BSE-032. */
+const REGISTRATION_NUMBER_RE =
+  /^[A-Za-z]{2}[0-9]{2}-[A-Za-z]{2,4}-[0-9]{1,3}$/;
+const FACULTY_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._/\-]{0,39}$/;
+/** Section: 1–10 chars, letters and digits only, must include at least one letter. */
+const SECTION_RE = /^(?=.*[A-Za-z])[A-Za-z0-9]{1,10}$/;
+const COURSE_CODE_RE = /^[A-Za-z0-9][A-Za-z0-9-]{0,39}$/;
 const ACADEMIC_SESSION_RE = /^(\d{4})-(\d{4})$/;
-const CONTACT_RE = /^\+?[0-9][0-9\s\-()]{6,28}[0-9]$/;
+const CONTACT_ERROR =
+  "Enter a valid Pakistani mobile number (e.g. 03001234567 or +923001234567).";
+const ACADEMIC_SESSION_ERROR =
+  "Enter a valid Academic Session, e.g. 2022-2026.";
 
 export function emptyTeachingEntry() {
   return {
     departmentOption: "",
-    departmentName: "",
     degreeProgramOption: "",
-    degreeProgramName: "",
     semester: "",
     subjectName: "",
     courseCode: "",
     creditHours: "",
-    courseType: "",
+    courseType: [],
     section: "",
   };
+}
+
+/** Normalize legacy string or array courseType to a unique Theory/Lab array. */
+export function normalizeCourseTypeSelection(raw) {
+  let values = [];
+  if (typeof raw === "string") {
+    const text = raw.trim();
+    if (text) values = [text];
+  } else if (Array.isArray(raw)) {
+    values = raw.map((v) => String(v || "").trim()).filter(Boolean);
+  }
+  const seen = new Set();
+  const normalized = [];
+  for (const value of values) {
+    if (!COURSE_TYPES.includes(value) || seen.has(value)) continue;
+    seen.add(value);
+    normalized.push(value);
+  }
+  normalized.sort(
+    (a, b) => COURSE_TYPES.indexOf(a) - COURSE_TYPES.indexOf(b)
+  );
+  return normalized;
 }
 
 export function emptyUniversityFields() {
   return {
     universityOption: "",
-    universityName: "",
     departmentOption: "",
-    departmentName: "",
     degreeProgramOption: "",
-    degreeProgramName: "",
   };
 }
 
@@ -69,16 +95,20 @@ export function deriveBatchFromAcademicSession(session) {
 
 export function academicSessionMessage(raw) {
   if (raw == null || typeof raw !== "string" || !raw.trim()) {
-    return "Academic Session is required (for example 2022-2026).";
+    return ACADEMIC_SESSION_ERROR;
   }
   const match = raw.trim().match(ACADEMIC_SESSION_RE);
-  if (!match) {
-    return "Academic Session must use YYYY-YYYY format (for example 2022-2026).";
-  }
+  if (!match) return ACADEMIC_SESSION_ERROR;
   const start = Number(match[1]);
   const end = Number(match[2]);
-  if (end <= start) {
-    return "Academic Session end year must be later than the start year.";
+  if (
+    !Number.isInteger(start) ||
+    !Number.isInteger(end) ||
+    start < 1990 ||
+    end > 2100 ||
+    end <= start
+  ) {
+    return ACADEMIC_SESSION_ERROR;
   }
   return "";
 }
@@ -87,9 +117,16 @@ export function registrationNumberMessage(raw) {
   if (raw == null || typeof raw !== "string" || !raw.trim()) {
     return "Registration Number is required.";
   }
-  const value = raw.trim().toUpperCase();
+  const trimmed = raw.trim();
+  if (/\s/.test(trimmed)) {
+    return "Enter a valid Registration Number (e.g. SP23-BSE-032).";
+  }
+  if (trimmed.length > MAX_REGISTRATION_NUMBER) {
+    return "Registration Number cannot exceed 20 characters.";
+  }
+  const value = trimmed.toUpperCase();
   if (!REGISTRATION_NUMBER_RE.test(value)) {
-    return "Enter a valid Registration Number (letters, numbers, and - . _ / only).";
+    return "Enter a valid Registration Number (e.g. SP23-BSE-032).";
   }
   return "";
 }
@@ -98,21 +135,70 @@ export function facultyIdMessage(raw) {
   if (raw == null || typeof raw !== "string" || !raw.trim()) {
     return "Faculty/Employee ID is required.";
   }
-  if (!REGISTRATION_NUMBER_RE.test(raw.trim().toUpperCase())) {
+  const text = raw.trim().toUpperCase().slice(0, MAX_FACULTY_ID);
+  if (!FACULTY_ID_RE.test(text)) {
     return "Enter a valid Faculty/Employee ID (letters, numbers, and - . _ / only).";
   }
   return "";
 }
 
-export function contactNumberMessage(raw) {
+/**
+ * Pakistani mobile: 03XXXXXXXXX or +923XXXXXXXXX (spaces/hyphens allowed).
+ * Returns normalized +923XXXXXXXXX on success.
+ */
+export function normalizePakistaniMobile(raw) {
   if (raw == null || typeof raw !== "string" || !raw.trim()) {
-    return "Contact Number is required.";
+    return {
+      ok: false,
+      message: "Contact Number is required.",
+    };
   }
   const text = raw.trim();
-  if (!CONTACT_RE.test(text)) return "Enter a valid contact number.";
+  if (!/^\+?[\d\s-]+$/.test(text)) {
+    return { ok: false, message: CONTACT_ERROR };
+  }
+  const plusCount = (text.match(/\+/g) || []).length;
+  if (plusCount > 1 || (plusCount === 1 && !text.startsWith("+"))) {
+    return { ok: false, message: CONTACT_ERROR };
+  }
   const digits = text.replace(/\D/g, "");
-  if (digits.length < 10 || digits.length > 15) {
-    return "Contact Number must contain 10 to 15 digits.";
+  let national = "";
+  if (digits.startsWith("92") && digits.length === 12) {
+    national = digits.slice(2);
+  } else if (digits.startsWith("03") && digits.length === 11) {
+    national = digits.slice(1);
+  } else {
+    return { ok: false, message: CONTACT_ERROR };
+  }
+  if (!/^3[0-9]{9}$/.test(national)) {
+    return { ok: false, message: CONTACT_ERROR };
+  }
+  return { ok: true, value: `+92${national}` };
+}
+
+export function contactNumberMessage(raw) {
+  const result = normalizePakistaniMobile(raw);
+  return result.ok ? "" : result.message;
+}
+
+export function sectionMessage(raw) {
+  if (raw == null || typeof raw !== "string") {
+    return "Enter a valid Section.";
+  }
+  const text = raw.trim();
+  if (!text || text.length > MAX_SECTION || !SECTION_RE.test(text)) {
+    return "Enter a valid Section.";
+  }
+  return "";
+}
+
+export function courseCodeMessage(raw) {
+  if (raw == null || typeof raw !== "string" || !raw.trim()) {
+    return "Course Code is required.";
+  }
+  const text = raw.trim().toUpperCase().slice(0, MAX_COURSE_CODE);
+  if (!COURSE_CODE_RE.test(text)) {
+    return "Enter a valid Course Code.";
   }
   return "";
 }
@@ -126,22 +212,16 @@ function requiredMessage(raw, label) {
 
 function placementErrorMap(result, {
   universityKey = "universityOption",
-  universityNameKey = "universityName",
   departmentKey = "departmentOption",
-  departmentNameKey = "departmentName",
   degreeKey = "degreeProgramOption",
-  degreeNameKey = "degreeProgramName",
 } = {}) {
   if (result.ok) return {};
   const code = result.code || "";
-  if (code === "UNIVERSITY_REQUIRED") {
-    return { [universityKey]: result.message };
-  }
   if (
-    code === "UNIVERSITY_NAME_REQUIRED" ||
-    code === "UNIVERSITY_NAME_INVALID"
+    code === "UNIVERSITY_REQUIRED" ||
+    code === "UNIVERSITY_INVALID"
   ) {
-    return { [universityNameKey]: result.message };
+    return { [universityKey]: result.message };
   }
   if (
     code === "DEPARTMENT_REQUIRED" ||
@@ -151,22 +231,11 @@ function placementErrorMap(result, {
     return { [departmentKey]: result.message };
   }
   if (
-    code === "DEPARTMENT_NAME_REQUIRED" ||
-    code === "DEPARTMENT_NAME_INVALID"
-  ) {
-    return { [departmentNameKey]: result.message };
-  }
-  if (
     code === "DEGREE_PROGRAM_REQUIRED" ||
+    code === "DEGREE_PROGRAM_INVALID" ||
     code === "DEGREE_PROGRAM_DEPARTMENT_MISMATCH"
   ) {
     return { [degreeKey]: result.message };
-  }
-  if (
-    code === "DEGREE_PROGRAM_NAME_REQUIRED" ||
-    code === "DEGREE_PROGRAM_NAME_INVALID"
-  ) {
-    return { [degreeNameKey]: result.message };
   }
   return { [universityKey]: result.message };
 }
@@ -178,11 +247,8 @@ export function validateStudentProfileFields(form) {
 
   const placement = resolveRegistrationPlacement({
     universityOption: form.universityOption,
-    universityName: form.universityName,
     departmentOption: form.departmentOption,
-    departmentName: form.departmentName,
     degreeProgramOption: form.degreeProgramOption,
-    degreeProgramName: form.degreeProgramName,
     requireDegreeProgram: true,
   });
   Object.assign(errors, placementErrorMap(placement));
@@ -192,11 +258,11 @@ export function validateStudentProfileFields(form) {
 
   const semester = Number(form.currentSemester);
   if (!Number.isInteger(semester) || semester < 1 || semester > 8) {
-    errors.currentSemester = "Select a semester from 1 to 8.";
+    errors.currentSemester = "Please select a valid semester.";
   }
 
-  const sectionMsg = requiredMessage(form.section, "Section");
-  if (sectionMsg) errors.section = sectionMsg;
+  const secMsg = sectionMessage(form.section);
+  if (secMsg) errors.section = secMsg;
 
   return errors;
 }
@@ -206,64 +272,46 @@ export function validateTeachingEntry(entry, universityOption, index) {
   const prefix = `teaching_${index}_`;
 
   if (!universityOption) {
-    errors[`${prefix}departmentOption`] = "Select a University first.";
+    errors[`${prefix}departmentOption`] = "Please select a valid University.";
   } else if (!entry.departmentOption?.trim()) {
-    errors[`${prefix}departmentOption`] = "Department is required.";
+    errors[`${prefix}departmentOption`] = "Please select a Department.";
   } else if (
-    entry.departmentOption === OTHER_DEPARTMENT &&
-    !entry.departmentName?.trim()
-  ) {
-    errors[`${prefix}departmentName`] = "Enter Department Name.";
-  } else if (
-    universityOption === COMSATS_VEHARI_UNIVERSITY &&
     !departmentsForUniversityOption(universityOption).includes(
       entry.departmentOption
     )
   ) {
-    errors[`${prefix}departmentOption`] = "Select a valid Department.";
-  } else if (
-    universityOption === OTHER_UNIVERSITY &&
-    entry.departmentOption !== OTHER_DEPARTMENT
-  ) {
-    errors[`${prefix}departmentOption`] = "Select Other Department.";
+    errors[`${prefix}departmentOption`] =
+      "Please select a valid Department for this University.";
   }
 
   if (!entry.degreeProgramOption?.trim()) {
-    errors[`${prefix}degreeProgramOption`] = "Degree Program is required.";
-  } else if (
-    entry.degreeProgramOption === OTHER_DEGREE_PROGRAM &&
-    !entry.degreeProgramName?.trim()
-  ) {
-    errors[`${prefix}degreeProgramName`] = "Enter Degree Program Name.";
-  } else if (
-    universityOption === OTHER_UNIVERSITY &&
-    entry.degreeProgramOption !== OTHER_DEGREE_PROGRAM
-  ) {
-    errors[`${prefix}degreeProgramOption`] = "Select Other Degree Program.";
-  } else if (
-    universityOption === COMSATS_VEHARI_UNIVERSITY &&
-    entry.degreeProgramOption !== OTHER_DEGREE_PROGRAM
-  ) {
+    errors[`${prefix}degreeProgramOption`] = "Please select a Degree Program.";
+  } else {
     const allowed = degreeProgramsForDepartment(
       universityOption,
       entry.departmentOption
     );
     if (!allowed.includes(entry.degreeProgramOption)) {
       errors[`${prefix}degreeProgramOption`] =
-        "Degree Program is not offered for the selected Department.";
+        "This Degree Program does not belong to the selected Department.";
     }
   }
 
   const semester = Number(entry.semester);
   if (!Number.isInteger(semester) || semester < 1 || semester > 8) {
-    errors[`${prefix}semester`] = "Select a semester from 1 to 8.";
+    errors[`${prefix}semester`] = "Please select a valid semester.";
   }
-  if (!entry.subjectName?.trim()) {
+
+  const subject = String(entry.subjectName || "").trim();
+  if (!subject) {
     errors[`${prefix}subjectName`] = "Subject Name is required.";
+  } else if (subject.length > MAX_SUBJECT) {
+    errors[`${prefix}subjectName`] = "Subject Name is too long.";
   }
-  if (!entry.courseCode?.trim()) {
-    errors[`${prefix}courseCode`] = "Course Code is required.";
-  }
+
+  const codeMsg = courseCodeMessage(entry.courseCode);
+  if (codeMsg) errors[`${prefix}courseCode`] = codeMsg;
+
   const credits = Number(entry.creditHours);
   if (
     !Number.isFinite(credits) ||
@@ -274,12 +322,19 @@ export function validateTeachingEntry(entry, universityOption, index) {
     errors[`${prefix}creditHours`] =
       `Credit Hours must be between ${MIN_CREDIT_HOURS} and ${MAX_CREDIT_HOURS}.`;
   }
-  if (!COURSE_TYPES.includes(entry.courseType)) {
-    errors[`${prefix}courseType`] = "Select Theory or Lab.";
+  const selectedTypes = normalizeCourseTypeSelection(entry.courseType);
+  if (selectedTypes.length === 0) {
+    errors[`${prefix}courseType`] = "Select Theory and/or Lab.";
+  } else if (
+    Array.isArray(entry.courseType) &&
+    entry.courseType.length !== selectedTypes.length
+  ) {
+    errors[`${prefix}courseType`] = "Course Type contains invalid or duplicate values.";
   }
-  if (!entry.section?.trim()) {
-    errors[`${prefix}section`] = "Section is required.";
-  }
+
+  const secMsg = sectionMessage(entry.section);
+  if (secMsg) errors[`${prefix}section`] = secMsg;
+
   return errors;
 }
 
@@ -290,21 +345,17 @@ export function validateTeacherProfileFields(form) {
 
   const placement = resolveRegistrationPlacement({
     universityOption: form.universityOption,
-    universityName: form.universityName,
     departmentOption: form.departmentOption,
-    departmentName: form.departmentName,
     requireDegreeProgram: false,
   });
-  Object.assign(
-    errors,
-    placementErrorMap(placement, {
-      degreeKey: "departmentOption",
-      degreeNameKey: "departmentName",
-    })
-  );
+  Object.assign(errors, placementErrorMap(placement));
 
   const designationMsg = requiredMessage(form.designation, "Designation");
-  if (designationMsg) errors.designation = designationMsg;
+  if (designationMsg) {
+    errors.designation = designationMsg;
+  } else if (String(form.designation).trim().length > MAX_DESIGNATION) {
+    errors.designation = "Designation is too long.";
+  }
 
   const contactMsg = contactNumberMessage(form.contactNumber);
   if (contactMsg) errors.contactNumber = contactMsg;
@@ -321,21 +372,13 @@ export function validateTeacherProfileFields(form) {
         errors,
         validateTeachingEntry(entry, form.universityOption, index)
       );
-      const dept =
-        entry.departmentOption === OTHER_DEPARTMENT
-          ? entry.departmentName
-          : entry.departmentOption;
-      const prog =
-        entry.degreeProgramOption === OTHER_DEGREE_PROGRAM
-          ? entry.degreeProgramName
-          : entry.degreeProgramOption;
       const key = [
-        dept,
-        prog,
+        entry.departmentOption,
+        entry.degreeProgramOption,
         entry.semester,
         entry.subjectName,
         entry.courseCode,
-        entry.courseType,
+        normalizeCourseTypeSelection(entry.courseType).join("+"),
         entry.section,
       ]
         .map((v) => String(v || "").trim().toLowerCase())
@@ -354,18 +397,16 @@ export function validateTeacherProfileFields(form) {
 export function buildStudentPayload(form) {
   const placement = resolveRegistrationPlacement({
     universityOption: form.universityOption,
-    universityName: form.universityName,
     departmentOption: form.departmentOption,
-    departmentName: form.departmentName,
     degreeProgramOption: form.degreeProgramOption,
-    degreeProgramName: form.degreeProgramName,
     requireDegreeProgram: true,
   });
   if (!placement.ok) {
     throw new Error(placement.message);
   }
+  const registrationNumber = form.registrationNumber.trim().toUpperCase();
   return {
-    registrationNumber: form.registrationNumber.trim(),
+    registrationNumber,
     campus: placement.campus,
     department: placement.department,
     degreeProgram: placement.degreeProgram,
@@ -378,28 +419,23 @@ export function buildStudentPayload(form) {
 export function buildTeacherPayload(form) {
   const placement = resolveRegistrationPlacement({
     universityOption: form.universityOption,
-    universityName: form.universityName,
     departmentOption: form.departmentOption,
-    departmentName: form.departmentName,
     requireDegreeProgram: false,
   });
   if (!placement.ok) {
     throw new Error(placement.message);
   }
   return {
-    facultyEmployeeId: form.facultyEmployeeId.trim(),
+    facultyEmployeeId: form.facultyEmployeeId.trim().toUpperCase(),
     campus: placement.campus,
     department: placement.department,
     designation: form.designation.trim(),
-    contactNumber: form.contactNumber.trim(),
+    contactNumber: normalizePakistaniMobile(form.contactNumber).value,
     teachingInformation: (form.teachingInformation || []).map((entry) => {
       const entryPlacement = resolveRegistrationPlacement({
         universityOption: form.universityOption,
-        universityName: form.universityName,
         departmentOption: entry.departmentOption,
-        departmentName: entry.departmentName,
         degreeProgramOption: entry.degreeProgramOption,
-        degreeProgramName: entry.degreeProgramName,
         requireDegreeProgram: true,
       });
       if (!entryPlacement.ok) {
@@ -410,9 +446,9 @@ export function buildTeacherPayload(form) {
         degreeProgram: entryPlacement.degreeProgram,
         semester: Number(entry.semester),
         subjectName: entry.subjectName.trim(),
-        courseCode: entry.courseCode.trim(),
+        courseCode: entry.courseCode.trim().toUpperCase(),
         creditHours: Number(entry.creditHours),
-        courseType: entry.courseType,
+        courseType: normalizeCourseTypeSelection(entry.courseType),
         section: entry.section.trim(),
       };
     }),

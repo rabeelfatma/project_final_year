@@ -109,9 +109,9 @@ describe("Signup → applyRegistrationProfile → Admin projection", () => {
     applyRegistrationProfile(userPayload, check.profile, "student");
 
     assert.equal(userPayload.registrationNumber, "FA22-BSE-042");
-    assert.equal(userPayload.campus, "Islamabad");
-    assert.equal(userPayload.department, "Computer Science");
-    assert.equal(userPayload.degreeProgram, "BS Software Engineering");
+    assert.equal(userPayload.campus, check.profile.campus);
+    assert.equal(userPayload.department, "Department of Computer Science");
+    assert.equal(userPayload.degreeProgram, "Bachelor of Software Engineering");
     assert.equal(userPayload.batch, "2022");
     assert.equal(userPayload.academicSession, "2022-2026");
     assert.equal(userPayload.currentSemester, 3);
@@ -121,9 +121,9 @@ describe("Signup → applyRegistrationProfile → Admin projection", () => {
     const admin = toAdminRegistrationRequest(leanDoc);
 
     assert.equal(displayOrNA(admin.registrationNumber), "FA22-BSE-042");
-    assert.equal(displayOrNA(admin.campus), "Islamabad");
-    assert.equal(displayOrNA(admin.department), "Computer Science");
-    assert.equal(displayOrNA(admin.degreeProgram), "BS Software Engineering");
+    assert.equal(displayOrNA(admin.campus), check.profile.campus);
+    assert.equal(displayOrNA(admin.department), "Department of Computer Science");
+    assert.equal(displayOrNA(admin.degreeProgram), "Bachelor of Software Engineering");
     assert.equal(displayOrNA(admin.batch), "2022");
     assert.equal(displayOrNA(admin.academicSession), "2022-2026");
     assert.equal(displayOrNA(admin.currentSemester), "3");
@@ -158,7 +158,7 @@ describe("Signup → applyRegistrationProfile → Admin projection", () => {
         teachingInformation: [
           validTeacherProfile().teachingInformation[0],
           {
-            department: "Economics",
+            department: "Department of Economics",
             degreeProgram: "BS Economics",
             semester: 5,
             subjectName: "Marketing",
@@ -184,10 +184,10 @@ describe("Signup → applyRegistrationProfile → Admin projection", () => {
       emailVerified: true,
       applicationHistory: [],
     });
-    assert.equal(admin.facultyEmployeeId, "FAC-ISB-1001");
-    assert.equal(admin.department, "Computer Science");
+    assert.equal(admin.facultyEmployeeId, "FAC-VEH-1001");
+    assert.equal(admin.department, "Department of Computer Science");
     assert.equal(admin.teachingInformation.length, 2);
-    assert.equal(admin.teachingInformation[1].department, "Economics");
+    assert.equal(admin.teachingInformation[1].department, "Department of Economics");
     assert.equal(admin.teachingInformation[1].section, "B");
     assert.equal(admin.teachingInformation[0].courseCode, "CSC301");
     assert.equal(admin.teachingInformation[1].courseCode, "MKT-301");
@@ -200,8 +200,8 @@ describe("Signup → applyRegistrationProfile → Admin projection", () => {
       validTeacherProfile({
         teachingInformation: [
           {
-            department: "Computer Science",
-            degreeProgram: "Software Engineering",
+            department: "Department of Computer Science",
+            degreeProgram: "Bachelor of Software Engineering",
             semester: 8,
             subjectName: "Artificial Intelligence",
             courseCode: "1023",
@@ -228,8 +228,8 @@ describe("Signup → applyRegistrationProfile → Admin projection", () => {
       validTeacherProfile({
         teachingInformation: [
           {
-            department: "Computer Science",
-            degreeProgram: "Software Engineering",
+            department: "Department of Computer Science",
+            degreeProgram: "Bachelor of Software Engineering",
             semester: 8,
             subjectName: "Artificial Intelligence",
             courseCode: "ai-409",
@@ -238,8 +238,8 @@ describe("Signup → applyRegistrationProfile → Admin projection", () => {
             section: "A",
           },
           {
-            department: "Computer Science",
-            degreeProgram: "Software Engineering",
+            department: "Department of Computer Science",
+            degreeProgram: "Bachelor of Software Engineering",
             semester: 6,
             subjectName: "Databases",
             courseCode: "db-220",

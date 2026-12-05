@@ -20,6 +20,12 @@ const {
   MAX_PROXIED_UPLOAD_BYTES_LOCAL,
 } = require("../utils/uploadAllowlist");
 const { validateAcademicContent } = require("../utils/academicFileContent");
+const {
+  MAX_PROFILE_PICTURE_BYTES,
+  isAllowedProfilePictureMime,
+  makeSafeProfileFilename,
+  validateProfilePictureBytes,
+} = require("../utils/profilePictureValidation");
 
 // Soft-init: must not throw on Vercel read-only filesystem at module load.
 try {
@@ -71,7 +77,11 @@ const diskStorage = multer.diskStorage({
 
   filename: function (req, file, cb) {
     try {
-      const finalName = makeSafeFilename(file.originalname);
+      const folder = getUploadFolder(req);
+      const finalName =
+        folder === "profilePictures"
+          ? makeSafeProfileFilename(file.originalname)
+          : makeSafeFilename(file.originalname);
       const uploadPath = getUploadPath(req);
       ensureDir(uploadPath);
       cb(null, finalName);
@@ -118,11 +128,18 @@ const r2AwareStorage = {
     file.stream.on("data", (chunk) => {
       if (settled) return;
       size += chunk.length;
-      if (size > limit) {
+      const folderEarly = getUploadFolder(req);
+      const effectiveLimit =
+        folderEarly === "profilePictures"
+          ? Math.min(limit, MAX_PROFILE_PICTURE_BYTES)
+          : limit;
+      if (size > effectiveLimit) {
         file.stream.destroy();
         settle(
           new Error(
-            "File size exceeds the limit."
+            folderEarly === "profilePictures"
+              ? "Profile picture must not exceed 5 MB."
+              : "File size exceeds the limit."
           )
         );
         return;
@@ -134,8 +151,24 @@ const r2AwareStorage = {
       if (settled) return;
       try {
         const buffer = Buffer.concat(chunks);
-        const filename = makeSafeFilename(file.originalname);
         const folder = getUploadFolder(req);
+        const filename =
+          folder === "profilePictures"
+            ? makeSafeProfileFilename(file.originalname)
+            : makeSafeFilename(file.originalname);
+
+        if (folder === "profilePictures") {
+          const picture = validateProfilePictureBytes(buffer, {
+            originalname: file.originalname,
+            mimetype: file.mimetype,
+          });
+          if (!picture.ok) {
+            const pictureErr = new Error(picture.message);
+            pictureErr.code = picture.code;
+            pictureErr.statusCode = 400;
+            return settle(pictureErr);
+          }
+        }
 
         if (folder === "assignments" || folder === "submissions") {
           if (!buffer.length) {
@@ -232,8 +265,18 @@ const upload = multer({
     const route = String(req.originalUrl || "").toLowerCase();
 
     if (folder === "profilePictures") {
-      if (PROFILE_EXTENSIONS.includes(ext)) return cb(null, true);
-      return cb(new Error("File type is not supported."));
+      if (!PROFILE_EXTENSIONS.includes(ext)) {
+        return cb(new Error("Only JPG, JPEG, PNG and WEBP files are allowed."));
+      }
+      if (!isAllowedProfilePictureMime(file.mimetype)) {
+        return cb(new Error("Only JPG, JPEG, PNG and WEBP files are allowed."));
+      }
+      // Enforce 5 MB for profile pictures regardless of general proxied limits.
+      const declared = Number(req.headers?.["content-length"] || 0);
+      if (declared > MAX_PROFILE_PICTURE_BYTES + 256 * 1024) {
+        return cb(new Error("Profile picture must not exceed 5 MB."));
+      }
+      return cb(null, true);
     }
 
     if (folder === "messages" || route.includes("/voice")) {

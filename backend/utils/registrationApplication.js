@@ -93,10 +93,23 @@ function buildHistoryEntry({
   };
 }
 
+function normalizeCourseTypeForDisplay(courseType) {
+  if (Array.isArray(courseType)) {
+    return courseType
+      .map((v) => String(v || "").trim())
+      .filter(Boolean);
+  }
+  if (typeof courseType === "string" && courseType.trim()) {
+    return [courseType.trim()];
+  }
+  return [];
+}
+
 function mapTeachingEntry(entry) {
   if (!entry) return null;
   // Prefer courseCode; accept rare legacy aliases without inventing values.
   const courseCode = entry.courseCode || entry.code || entry.course_code || "";
+  const courseTypes = normalizeCourseTypeForDisplay(entry.courseType);
   return {
     department: entry.department || "",
     degreeProgram: entry.degreeProgram || "",
@@ -104,7 +117,9 @@ function mapTeachingEntry(entry) {
     subjectName: entry.subjectName || entry.subject || "",
     courseCode: courseCode ? String(courseCode) : "",
     creditHours: entry.creditHours ?? "",
-    courseType: entry.courseType || "",
+    // Keep array for Admin/UI; join for compact legacy consumers.
+    courseType: courseTypes,
+    courseTypeLabel: courseTypes.join(", "),
     section: entry.section || "",
     academicYear: entry.academicYear || null,
   };

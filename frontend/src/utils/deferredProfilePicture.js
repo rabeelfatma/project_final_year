@@ -9,38 +9,146 @@ const STORE = "profilePictures";
 const DB_VERSION = 1;
 const PENDING_EMAIL_KEY = "qc_pending_profile_picture_email";
 
-export const PROFILE_PICTURE_ACCEPT = "image/png,image/jpeg,image/webp,image/gif";
+export const PROFILE_PICTURE_ACCEPT = "image/png,image/jpeg,image/webp";
 export const PROFILE_PICTURE_MAX_BYTES = 5 * 1024 * 1024; // 5 MB
 export const PROFILE_PICTURE_ALLOWED_TYPES = Object.freeze([
   "image/png",
   "image/jpeg",
   "image/webp",
-  "image/gif",
 ]);
+export const PROFILE_PICTURE_ALLOWED_EXTENSIONS = Object.freeze([
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".webp",
+]);
+
+function extensionOf(name) {
+  const match = String(name || "")
+    .toLowerCase()
+    .match(/(\.[a-z0-9]+)$/);
+  return match ? match[1] : "";
+}
+
+function startsWithBytes(bytes, signature) {
+  if (!bytes || bytes.length < signature.length) return false;
+  for (let i = 0; i < signature.length; i += 1) {
+    if (bytes[i] !== signature[i]) return false;
+  }
+  return true;
+}
+
+function detectImageKind(bytes) {
+  if (!bytes || !bytes.length) return null;
+  if (startsWithBytes(bytes, [0xff, 0xd8, 0xff])) return "jpeg";
+  if (startsWithBytes(bytes, [0x89, 0x50, 0x4e, 0x47])) return "png";
+  if (
+    bytes.length >= 12 &&
+    startsWithBytes(bytes, [0x52, 0x49, 0x46, 0x46]) &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    return "webp";
+  }
+  return null;
+}
+
+function mimeMatchesKind(mime, kind) {
+  const type = String(mime || "")
+    .split(";")[0]
+    .trim()
+    .toLowerCase();
+  if (!PROFILE_PICTURE_ALLOWED_TYPES.includes(type)) return false;
+  if (kind === "jpeg") return type === "image/jpeg";
+  if (kind === "png") return type === "image/png";
+  if (kind === "webp") return type === "image/webp";
+  return false;
+}
+
+function extensionMatchesKind(ext, kind) {
+  if (kind === "jpeg") return ext === ".jpg" || ext === ".jpeg";
+  if (kind === "png") return ext === ".png";
+  if (kind === "webp") return ext === ".webp";
+  return false;
+}
 
 export function validateProfilePictureFile(file) {
   if (!file) return { ok: true, file: null };
-  if (!(file instanceof File)) {
-    return { ok: false, message: "Choose a valid image file." };
+  if (!(file instanceof File) && !(file instanceof Blob)) {
+    return { ok: false, message: "Please upload a profile picture." };
   }
-  const type = String(file.type || "").toLowerCase();
-  if (!PROFILE_PICTURE_ALLOWED_TYPES.includes(type)) {
+  if (file.size <= 0) {
     return {
       ok: false,
-      message: "Profile picture must be PNG, JPEG, WebP, or GIF.",
+      message: "The uploaded image is invalid or corrupted.",
     };
   }
-  if (file.size <= 0 || file.size > PROFILE_PICTURE_MAX_BYTES) {
+  if (file.size > PROFILE_PICTURE_MAX_BYTES) {
     return {
       ok: false,
-      message: "Profile picture must be 5 MB or smaller.",
+      message: "Profile picture must not exceed 5 MB.",
     };
   }
+
   const name = String(file.name || "");
   if (name.includes("..") || name.includes("/") || name.includes("\\")) {
     return { ok: false, message: "Invalid profile picture filename." };
   }
-  return { ok: true, file };
+
+  const ext = extensionOf(name);
+  const type = String(file.type || "")
+    .split(";")[0]
+    .trim()
+    .toLowerCase();
+  if (
+    !PROFILE_PICTURE_ALLOWED_TYPES.includes(type) ||
+    (ext && !PROFILE_PICTURE_ALLOWED_EXTENSIONS.includes(ext))
+  ) {
+    return {
+      ok: false,
+      message: "Only JPG, JPEG, PNG and WEBP files are allowed.",
+    };
+  }
+
+  return { ok: true, file, pendingMagicCheck: true };
+}
+
+/**
+ * Async MIME/magic validation — call after sync checks when reading the file.
+ */
+export async function validateProfilePictureFileDeep(file) {
+  const sync = validateProfilePictureFile(file);
+  if (!sync.ok || !sync.file) return sync;
+
+  try {
+    const header = new Uint8Array(await sync.file.slice(0, 16).arrayBuffer());
+    const kind = detectImageKind(header);
+    if (!kind) {
+      return {
+        ok: false,
+        message: "The uploaded image is invalid or corrupted.",
+      };
+    }
+    const ext = extensionOf(sync.file.name);
+    const mime = sync.file.type;
+    if (
+      (ext && !extensionMatchesKind(ext, kind)) ||
+      !mimeMatchesKind(mime, kind)
+    ) {
+      return {
+        ok: false,
+        message: "Only JPG, JPEG, PNG and WEBP files are allowed.",
+      };
+    }
+    return { ok: true, file: sync.file };
+  } catch {
+    return {
+      ok: false,
+      message: "The uploaded image is invalid or corrupted.",
+    };
+  }
 }
 
 function openDb() {
@@ -67,7 +175,7 @@ function normalizeEmail(email) {
 
 export async function stashDeferredProfilePicture(email, file) {
   const normalized = normalizeEmail(email);
-  const check = validateProfilePictureFile(file);
+  const check = await validateProfilePictureFileDeep(file);
   if (!normalized || !check.ok || !check.file) return false;
   try {
     const db = await openDb();

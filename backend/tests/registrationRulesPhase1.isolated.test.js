@@ -177,7 +177,7 @@ describe("Phase 1 public registration rule removals", () => {
       res
     );
     assert.equal(res.statusCode, 201);
-    assert.equal(createdPayload.department, "Computer Science");
+    assert.equal(createdPayload.department, "Department of Computer Science");
     assert.notEqual(createdPayload.department, "CS");
   });
 
@@ -199,7 +199,7 @@ describe("Phase 1 public registration rule removals", () => {
     );
     assert.equal(res.statusCode, 201);
     assert.notEqual(createdPayload.department, "CS");
-    assert.equal(createdPayload.department, "Computer Science");
+    assert.equal(createdPayload.department, "Department of Computer Science");
     assert.equal(createdPayload.registrationNumber, "FA22-BSE-102");
     assert.equal(createdPayload.batch, "2022");
   });

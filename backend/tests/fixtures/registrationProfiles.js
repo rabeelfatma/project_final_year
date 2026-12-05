@@ -32,7 +32,7 @@ function validTeacherProfile(overrides = {}) {
         subjectName: "Data Structures",
         courseCode: "CSC301",
         creditHours: 3,
-        courseType: "Theory",
+        courseType: ["Theory"],
         section: "B",
       },
     ],

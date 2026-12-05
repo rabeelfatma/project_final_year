@@ -11,9 +11,9 @@ const {
 const MAX_SHORT = 80;
 const MAX_MEDIUM = 120;
 const MAX_LONG = 200;
-const MAX_REGISTRATION_NUMBER = 40;
+const MAX_REGISTRATION_NUMBER = 20;
 const MAX_FACULTY_ID = 40;
-const MAX_SECTION = 40;
+const MAX_SECTION = 10;
 const MAX_COURSE_CODE = 40;
 const MAX_SUBJECT = 160;
 const MAX_DESIGNATION = 120;
@@ -24,10 +24,22 @@ const MAX_CREDIT_HOURS = 6;
 const SEMESTERS = Object.freeze([1, 2, 3, 4, 5, 6, 7, 8]);
 const COURSE_TYPES = Object.freeze(["Theory", "Lab"]);
 
-/** Configurable registration-number shape (campus formats vary). */
-const REGISTRATION_NUMBER_RE = /^[A-Za-z0-9][A-Za-z0-9._/\-]{2,39}$/;
+/**
+ * Registration numbers: LLDD-LL(L)(L)-D(D)(D), e.g. SP23-BSE-032.
+ * Length falls within 1–20 for all matches of this pattern.
+ */
+const REGISTRATION_NUMBER_RE =
+  /^[A-Za-z]{2}[0-9]{2}-[A-Za-z]{2,4}-[0-9]{1,3}$/;
+/** Faculty IDs keep the longer existing design limit. */
+const FACULTY_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._/\-]{0,39}$/;
+/** Section: 1–10 chars, letters and digits only, must include at least one letter. */
+const SECTION_RE = /^(?=.*[A-Za-z])[A-Za-z0-9]{1,10}$/;
+const COURSE_CODE_RE = /^[A-Za-z0-9][A-Za-z0-9-]{0,39}$/;
 const ACADEMIC_SESSION_RE = /^(\d{4})-(\d{4})$/;
-const CONTACT_RE = /^\+?[0-9][0-9\s\-()]{6,28}[0-9]$/;
+const CONTACT_ERROR =
+  "Enter a valid Pakistani mobile number (e.g. 03001234567 or +923001234567).";
+const ACADEMIC_SESSION_ERROR =
+  "Enter a valid Academic Session, e.g. 2022-2026.";
 
 function trimString(value, max) {
   if (value == null || typeof value !== "string") return "";
@@ -47,7 +59,7 @@ function parseAcademicSession(raw) {
   if (!text) {
     return {
       ok: false,
-      message: "Academic Session is required (for example 2022-2026).",
+      message: ACADEMIC_SESSION_ERROR,
       code: "ACADEMIC_SESSION_REQUIRED",
     };
   }
@@ -55,7 +67,7 @@ function parseAcademicSession(raw) {
   if (!match) {
     return {
       ok: false,
-      message: "Academic Session must use YYYY-YYYY format (for example 2022-2026).",
+      message: ACADEMIC_SESSION_ERROR,
       code: "ACADEMIC_SESSION_FORMAT",
     };
   }
@@ -64,21 +76,21 @@ function parseAcademicSession(raw) {
   if (!Number.isInteger(start) || !Number.isInteger(end)) {
     return {
       ok: false,
-      message: "Academic Session must use YYYY-YYYY format (for example 2022-2026).",
+      message: ACADEMIC_SESSION_ERROR,
       code: "ACADEMIC_SESSION_FORMAT",
     };
   }
   if (start < 1990 || end > 2100) {
     return {
       ok: false,
-      message: "Academic Session years are out of range.",
+      message: ACADEMIC_SESSION_ERROR,
       code: "ACADEMIC_SESSION_RANGE",
     };
   }
   if (end <= start) {
     return {
       ok: false,
-      message: "Academic Session end year must be later than the start year.",
+      message: ACADEMIC_SESSION_ERROR,
       code: "ACADEMIC_SESSION_ORDER",
     };
   }
@@ -94,11 +106,49 @@ function parseSemester(raw, label = "Semester") {
   if (!Number.isInteger(n) || !SEMESTERS.includes(n)) {
     return {
       ok: false,
-      message: `${label} must be between 1 and 8.`,
+      message: "Please select a valid semester.",
       code: "SEMESTER_INVALID",
     };
   }
   return { ok: true, value: n };
+}
+
+function normalizeSection(raw, label = "Section") {
+  const text = trimString(raw, MAX_SECTION + 5);
+  if (!text) {
+    return {
+      ok: false,
+      message: "Enter a valid Section.",
+      code: "SECTION_REQUIRED",
+    };
+  }
+  if (text.length > MAX_SECTION || !SECTION_RE.test(text)) {
+    return {
+      ok: false,
+      message: "Enter a valid Section.",
+      code: "SECTION_INVALID",
+    };
+  }
+  return { ok: true, value: text };
+}
+
+function normalizeCourseCode(raw, label = "Course Code") {
+  const text = trimString(raw, MAX_COURSE_CODE).toUpperCase();
+  if (!text) {
+    return {
+      ok: false,
+      message: `${label} is required.`,
+      code: "COURSE_CODE_REQUIRED",
+    };
+  }
+  if (!COURSE_CODE_RE.test(text)) {
+    return {
+      ok: false,
+      message: `Enter a valid ${label}.`,
+      code: "COURSE_CODE_INVALID",
+    };
+  }
+  return { ok: true, value: text };
 }
 
 function parseCreditHours(raw) {
@@ -122,23 +172,115 @@ function parseCreditHours(raw) {
 }
 
 function normalizeRegistrationNumber(raw) {
-  const text = trimString(raw, MAX_REGISTRATION_NUMBER).toUpperCase();
-  if (!text) {
+  const trimmed =
+    raw == null || typeof raw !== "string" ? "" : raw.trim();
+  if (!trimmed) {
     return {
       ok: false,
       message: "Registration Number is required.",
       code: "REGISTRATION_NUMBER_REQUIRED",
     };
   }
+  if (/\s/.test(trimmed)) {
+    return {
+      ok: false,
+      message:
+        "Enter a valid Registration Number (e.g. SP23-BSE-032).",
+      code: "REGISTRATION_NUMBER_FORMAT",
+    };
+  }
+  if (trimmed.length > MAX_REGISTRATION_NUMBER) {
+    return {
+      ok: false,
+      message: "Registration Number cannot exceed 20 characters.",
+      code: "REGISTRATION_NUMBER_TOO_LONG",
+    };
+  }
+  const text = trimmed.toUpperCase();
   if (!REGISTRATION_NUMBER_RE.test(text)) {
     return {
       ok: false,
       message:
-        "Enter a valid Registration Number (letters, numbers, and - . _ / only).",
+        "Enter a valid Registration Number (e.g. SP23-BSE-032).",
       code: "REGISTRATION_NUMBER_FORMAT",
     };
   }
   return { ok: true, value: text };
+}
+
+/**
+ * Normalize courseType to a de-duplicated Theory/Lab array.
+ * Accepts arrays, legacy single strings, and JSON/comma-separated strings.
+ */
+function normalizeCourseTypes(raw, label = "Course Type") {
+  let values = [];
+  if (typeof raw === "string") {
+    const text = raw.trim();
+    if (!text) {
+      values = [];
+    } else if (
+      (text.startsWith("[") && text.endsWith("]")) ||
+      text.includes(",")
+    ) {
+      try {
+        const parsed = text.startsWith("[") ? JSON.parse(text) : null;
+        if (Array.isArray(parsed)) {
+          values = parsed.map((v) => String(v == null ? "" : v).trim());
+        } else {
+          values = text.split(",").map((v) => v.trim());
+        }
+      } catch {
+        values = text.split(",").map((v) => v.trim());
+      }
+    } else {
+      values = [text];
+    }
+  } else if (Array.isArray(raw)) {
+    values = raw.map((v) => String(v == null ? "" : v).trim()).filter(Boolean);
+  } else if (raw != null) {
+    return {
+      ok: false,
+      message: `${label} must be Theory, Lab, or both.`,
+      code: "COURSE_TYPE_INVALID",
+    };
+  }
+
+  values = values.filter(Boolean);
+
+  if (values.length === 0) {
+    return {
+      ok: false,
+      message: `${label} must include Theory and/or Lab.`,
+      code: "COURSE_TYPE_REQUIRED",
+    };
+  }
+
+  const seen = new Set();
+  const normalized = [];
+  for (const value of values) {
+    if (!COURSE_TYPES.includes(value)) {
+      return {
+        ok: false,
+        message: `${label} must be Theory, Lab, or both.`,
+        code: "COURSE_TYPE_INVALID",
+      };
+    }
+    if (seen.has(value)) {
+      return {
+        ok: false,
+        message: `${label} contains duplicate values.`,
+        code: "COURSE_TYPE_DUPLICATE",
+      };
+    }
+    seen.add(value);
+    normalized.push(value);
+  }
+
+  // Stable order: Theory then Lab.
+  normalized.sort(
+    (a, b) => COURSE_TYPES.indexOf(a) - COURSE_TYPES.indexOf(b)
+  );
+  return { ok: true, value: normalized.slice() };
 }
 
 function normalizeFacultyId(raw) {
@@ -150,7 +292,7 @@ function normalizeFacultyId(raw) {
       code: "FACULTY_ID_REQUIRED",
     };
   }
-  if (!REGISTRATION_NUMBER_RE.test(text)) {
+  if (!FACULTY_ID_RE.test(text)) {
     return {
       ok: false,
       message:
@@ -161,6 +303,11 @@ function normalizeFacultyId(raw) {
   return { ok: true, value: text };
 }
 
+/**
+ * Pakistani mobile numbers only.
+ * Accepts 03XXXXXXXXX / +923XXXXXXXXX with optional spaces or hyphens.
+ * Stores normalized E.164-style value: +923XXXXXXXXX
+ */
 function normalizeContactNumber(raw) {
   const text = trimString(raw, MAX_CONTACT);
   if (!text) {
@@ -170,22 +317,48 @@ function normalizeContactNumber(raw) {
       code: "CONTACT_REQUIRED",
     };
   }
-  if (!CONTACT_RE.test(text)) {
+
+  // Digits plus optional leading + and formatting spaces/hyphens only.
+  if (!/^\+?[\d\s-]+$/.test(text)) {
     return {
       ok: false,
-      message: "Enter a valid contact number.",
+      message: CONTACT_ERROR,
       code: "CONTACT_FORMAT",
     };
   }
+  const plusCount = (text.match(/\+/g) || []).length;
+  if (plusCount > 1 || (plusCount === 1 && !text.startsWith("+"))) {
+    return {
+      ok: false,
+      message: CONTACT_ERROR,
+      code: "CONTACT_FORMAT",
+    };
+  }
+
   const digits = text.replace(/\D/g, "");
-  if (digits.length < 10 || digits.length > 15) {
+  let national = "";
+  if (digits.startsWith("92") && digits.length === 12) {
+    national = digits.slice(2);
+  } else if (digits.startsWith("03") && digits.length === 11) {
+    national = digits.slice(1);
+  } else {
     return {
       ok: false,
-      message: "Contact Number must contain 10 to 15 digits.",
+      message: CONTACT_ERROR,
       code: "CONTACT_FORMAT",
     };
   }
-  return { ok: true, value: text };
+
+  // Mobile national number: 3 followed by 9 digits.
+  if (!/^3[0-9]{9}$/.test(national)) {
+    return {
+      ok: false,
+      message: CONTACT_ERROR,
+      code: "CONTACT_FORMAT",
+    };
+  }
+
+  return { ok: true, value: `+92${national}` };
 }
 
 /**
@@ -197,13 +370,16 @@ function provisionalAcademicYear(now = new Date()) {
 }
 
 function teachingEntryKey(entry) {
+  const types = Array.isArray(entry.courseType)
+    ? entry.courseType.join("+")
+    : entry.courseType;
   return [
     entry.department,
     entry.degreeProgram,
     entry.semester,
     entry.subjectName,
     entry.courseCode,
-    entry.courseType,
+    types,
     entry.section,
   ]
     .map((v) => String(v || "").trim().toLowerCase())
@@ -250,31 +426,39 @@ function validateTeachingEntries(entries, campus, now = new Date()) {
     if (!semester.ok) return semester;
     const subject = requiredText(raw.subjectName, `${label} Subject Name`, MAX_SUBJECT);
     if (!subject.ok) return subject;
-    const courseCode = requiredText(raw.courseCode, `${label} Course Code`, MAX_COURSE_CODE);
+    const courseCode = normalizeCourseCode(raw.courseCode, `${label} Course Code`);
     if (!courseCode.ok) return courseCode;
     const credits = parseCreditHours(raw.creditHours);
     if (!credits.ok) {
       return { ok: false, message: `${label}: ${credits.message}`, code: credits.code };
     }
-    const courseType = trimString(raw.courseType, 20);
-    if (!COURSE_TYPES.includes(courseType)) {
+    const courseType = normalizeCourseTypes(raw.courseType, `${label} Course Type`);
+    if (!courseType.ok) {
       return {
         ok: false,
-        message: `${label}: Course Type must be Theory or Lab.`,
-        code: "COURSE_TYPE_INVALID",
+        message: courseType.message.startsWith(label)
+          ? courseType.message
+          : `${label}: ${courseType.message}`,
+        code: courseType.code,
       };
     }
-    const section = requiredText(raw.section, `${label} Section`, MAX_SECTION);
-    if (!section.ok) return section;
+    const section = normalizeSection(raw.section, `${label} Section`);
+    if (!section.ok) {
+      return {
+        ok: false,
+        message: `${label}: ${section.message}`,
+        code: section.code,
+      };
+    }
 
     const entry = {
       department: placement.department,
       degreeProgram: placement.degreeProgram,
       semester: semester.value,
       subjectName: subject.value,
-      courseCode: courseCode.value.toUpperCase(),
+      courseCode: courseCode.value,
       creditHours: credits.value,
-      courseType,
+      courseType: courseType.value,
       section: section.value,
       academicYear,
     };
@@ -353,7 +537,7 @@ function validateStudentRegistrationProfile(body) {
   const semester = parseSemester(body?.currentSemester ?? body?.semester, "Current Semester");
   if (!semester.ok) return semester;
 
-  const section = requiredText(body?.section, "Section", MAX_SECTION);
+  const section = normalizeSection(body?.section, "Section");
   if (!section.ok) return section;
 
   return {
@@ -478,6 +662,8 @@ function applyRegistrationProfile(user, profile, role) {
 module.exports = {
   MAX_CREDIT_HOURS,
   MIN_CREDIT_HOURS,
+  MAX_REGISTRATION_NUMBER,
+  MAX_SECTION,
   SEMESTERS,
   COURSE_TYPES,
   parseAcademicSession,
@@ -489,4 +675,8 @@ module.exports = {
   clearOppositeRoleFields,
   normalizeRegistrationNumber,
   normalizeFacultyId,
+  normalizeSection,
+  normalizeCourseCode,
+  normalizeCourseTypes,
+  normalizeContactNumber,
 };

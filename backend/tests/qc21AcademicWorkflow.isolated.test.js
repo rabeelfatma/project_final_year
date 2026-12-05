@@ -153,7 +153,14 @@ describe("QC-21 full academic workflow (isolated HTTP)", () => {
           select() {
             return api;
           },
+          populate() {
+            // Teacher populate is unused for matching in this isolated mock.
+            return api;
+          },
           sort() {
+            return api;
+          },
+          limit() {
             return api;
           },
           lean: async () => rows,
@@ -163,8 +170,20 @@ describe("QC-21 full academic workflow (isolated HTTP)", () => {
         };
         return api;
       },
-      findById: async (id) =>
-        assignments.find((a) => String(a._id) === String(id)) || null,
+      findById: (id) => {
+        const row =
+          assignments.find((a) => String(a._id) === String(id)) || null;
+        const chain = {
+          populate() {
+            return chain;
+          },
+          lean: async () => row,
+          then(resolve, reject) {
+            return Promise.resolve(row).then(resolve, reject);
+          },
+        };
+        return chain;
+      },
       findOne: async (q) => {
         if (q._id && q.teacher) {
           return (
@@ -176,6 +195,18 @@ describe("QC-21 full academic workflow (isolated HTTP)", () => {
           );
         }
         return null;
+      },
+      findOneAndUpdate: async (q, update) => {
+        const row =
+          assignments.find((a) => {
+            if (q._id && String(a._id) !== String(q._id)) return false;
+            if (q.status && a.status !== q.status) return false;
+            return true;
+          }) || null;
+        if (!row) return null;
+        const set = update?.$set || update || {};
+        Object.assign(row, set);
+        return row;
       },
     };
 

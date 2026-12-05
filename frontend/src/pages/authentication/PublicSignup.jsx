@@ -14,9 +14,6 @@ import { getApiBaseUrl } from "../../utils/apiBase";
 import {
   COMSATS_VEHARI_UNIVERSITY,
   COURSE_TYPES,
-  OTHER_DEPARTMENT,
-  OTHER_DEGREE_PROGRAM,
-  OTHER_UNIVERSITY,
   SEMESTER_OPTIONS,
   UNIVERSITY_OPTIONS,
   buildStudentPayload,
@@ -27,6 +24,7 @@ import {
   emptyTeachingEntry,
   emptyUniversityFields,
   hydrateRegistrationOptions,
+  normalizeCourseTypeSelection,
   validateStudentProfileFields,
   validateTeacherProfileFields,
 } from "../../utils/registrationProfile";
@@ -34,6 +32,7 @@ import {
   PROFILE_PICTURE_ACCEPT,
   stashDeferredProfilePicture,
   validateProfilePictureFile,
+  validateProfilePictureFileDeep,
 } from "../../utils/deferredProfilePicture";
 
 function normalizeSignupRole(value) {
@@ -93,25 +92,14 @@ function buildInitialForm(role) {
 
 function resetDependentUniversityFields() {
   return {
-    universityName: "",
     departmentOption: "",
-    departmentName: "",
     degreeProgramOption: "",
-    degreeProgramName: "",
   };
 }
 
 function resetDependentDepartmentFields() {
   return {
-    departmentName: "",
     degreeProgramOption: "",
-    degreeProgramName: "",
-  };
-}
-
-function resetDependentDegreeFields() {
-  return {
-    degreeProgramName: "",
   };
 }
 
@@ -400,43 +388,20 @@ function ProfilePicturePicker({
 }
 
 function teachingEntryFromStored(entry, universityOption) {
-  const hydrated = hydrateRegistrationOptions({
-    campus:
-      universityOption === OTHER_UNIVERSITY
-        ? "Other"
-        : universityOption || entry?.campus || "",
-    department: entry?.department || "",
-    degreeProgram: entry?.degreeProgram || "",
-  });
-  // For COMSATS, hydrate from department/program only.
   const fromDept = hydrateRegistrationOptions({
     campus: universityOption || COMSATS_VEHARI_UNIVERSITY,
     department: entry?.department || "",
     degreeProgram: entry?.degreeProgram || "",
   });
-  const options =
-    universityOption === OTHER_UNIVERSITY
-      ? {
-          departmentOption: OTHER_DEPARTMENT,
-          departmentName: entry?.department || "",
-          degreeProgramOption: OTHER_DEGREE_PROGRAM,
-          degreeProgramName: entry?.degreeProgram || "",
-        }
-      : {
-          departmentOption: fromDept.departmentOption,
-          departmentName: fromDept.departmentName,
-          degreeProgramOption: fromDept.degreeProgramOption,
-          degreeProgramName: fromDept.degreeProgramName,
-        };
-  void hydrated;
   return {
     ...emptyTeachingEntry(),
-    ...options,
+    departmentOption: fromDept.departmentOption,
+    degreeProgramOption: fromDept.degreeProgramOption,
     semester: entry?.semester != null ? String(entry.semester) : "",
     subjectName: entry?.subjectName || "",
     courseCode: entry?.courseCode || "",
     creditHours: entry?.creditHours != null ? String(entry.creditHours) : "",
-    courseType: entry?.courseType || "",
+    courseType: normalizeCourseTypeSelection(entry?.courseType),
     section: entry?.section || "",
   };
 }
@@ -459,11 +424,8 @@ function profileFromReapplication(info, role) {
       ...EMPTY_STUDENT_FIELDS,
       facultyEmployeeId: info?.facultyEmployeeId || "",
       universityOption: uni.universityOption,
-      universityName: uni.universityName,
       departmentOption: uni.departmentOption,
-      departmentName: uni.departmentName,
       degreeProgramOption: "",
-      degreeProgramName: "",
       designation: info?.designation || "",
       contactNumber: info?.contactNumber || "",
       teachingInformation: teaching.length ? teaching : [emptyTeachingEntry()],
@@ -474,11 +436,8 @@ function profileFromReapplication(info, role) {
     ...EMPTY_TEACHER_FIELDS,
     registrationNumber: info?.registrationNumber || "",
     universityOption: uni.universityOption,
-    universityName: uni.universityName,
     departmentOption: uni.departmentOption,
-    departmentName: uni.departmentName,
     degreeProgramOption: uni.degreeProgramOption,
-    degreeProgramName: uni.degreeProgramName,
     academicSession: info?.academicSession || "",
     currentSemester:
       info?.currentSemester != null && info.currentSemester !== ""
@@ -532,13 +491,19 @@ export default function PublicSignup() {
     return () => URL.revokeObjectURL(url);
   }, [profilePictureFile]);
 
-  const handleProfilePictureSelect = (file) => {
+  const handleProfilePictureSelect = async (file) => {
     if (!file) {
       setProfilePictureFile(null);
       setProfilePictureError("");
       return;
     }
-    const check = validateProfilePictureFile(file);
+    const sync = validateProfilePictureFile(file);
+    if (!sync.ok) {
+      setProfilePictureFile(null);
+      setProfilePictureError(sync.message);
+      return;
+    }
+    const check = await validateProfilePictureFileDeep(file);
     if (!check.ok) {
       setProfilePictureFile(null);
       setProfilePictureError(check.message);
@@ -609,11 +574,8 @@ export default function PublicSignup() {
         ),
       }));
       clearFieldError("universityOption");
-      clearFieldError("universityName");
       clearFieldError("departmentOption");
-      clearFieldError("departmentName");
       clearFieldError("degreeProgramOption");
-      clearFieldError("degreeProgramName");
       clearBlockingStatus();
       return;
     }
@@ -623,26 +585,9 @@ export default function PublicSignup() {
         ...prev,
         departmentOption: value,
         ...resetDependentDepartmentFields(),
-        departmentName:
-          value === OTHER_DEPARTMENT ? prev.departmentName : "",
       }));
       clearFieldError("departmentOption");
-      clearFieldError("departmentName");
       clearFieldError("degreeProgramOption");
-      clearFieldError("degreeProgramName");
-      return;
-    }
-
-    if (name === "degreeProgramOption") {
-      setForm((prev) => ({
-        ...prev,
-        degreeProgramOption: value,
-        ...resetDependentDegreeFields(),
-        degreeProgramName:
-          value === OTHER_DEGREE_PROGRAM ? prev.degreeProgramName : "",
-      }));
-      clearFieldError("degreeProgramOption");
-      clearFieldError("degreeProgramName");
       return;
     }
 
@@ -661,17 +606,7 @@ export default function PublicSignup() {
         next[index] = {
           ...current,
           departmentOption: value,
-          departmentName:
-            value === OTHER_DEPARTMENT ? current.departmentName : "",
           degreeProgramOption: "",
-          degreeProgramName: "",
-        };
-      } else if (field === "degreeProgramOption") {
-        next[index] = {
-          ...current,
-          degreeProgramOption: value,
-          degreeProgramName:
-            value === OTHER_DEGREE_PROGRAM ? current.degreeProgramName : "",
         };
       } else {
         next[index] = { ...current, [field]: value };
@@ -679,8 +614,25 @@ export default function PublicSignup() {
       return { ...prev, teachingInformation: next };
     });
     clearFieldError(`teaching_${index}_${field}`);
-    clearFieldError(`teaching_${index}_departmentName`);
-    clearFieldError(`teaching_${index}_degreeProgramName`);
+    clearFieldError(`teaching_${index}_degreeProgramOption`);
+    clearFieldError(`teaching_${index}_duplicate`);
+    clearFieldError("teachingInformation");
+  };
+
+  const handleTeachingCourseTypeToggle = (index, type, checked) => {
+    setForm((prev) => {
+      const next = [...(prev.teachingInformation || [])];
+      const current = { ...next[index] };
+      const selected = new Set(normalizeCourseTypeSelection(current.courseType));
+      if (checked) selected.add(type);
+      else selected.delete(type);
+      next[index] = {
+        ...current,
+        courseType: normalizeCourseTypeSelection([...selected]),
+      };
+      return { ...prev, teachingInformation: next };
+    });
+    clearFieldError(`teaching_${index}_courseType`);
     clearFieldError(`teaching_${index}_duplicate`);
     clearFieldError("teachingInformation");
   };
@@ -1109,6 +1061,7 @@ export default function PublicSignup() {
           <form
             onSubmit={handleSubmit}
             noValidate
+            autoComplete="off"
             className="qc-auth-form qc-auth-form--signup"
           >
             {reapplyMode && reapplication?.rejectionReason && (
@@ -1265,10 +1218,11 @@ export default function PublicSignup() {
                     <InputField
                       name="registrationNumber"
                       type="text"
-                      placeholder="e.g. FA22-BSE-001 *"
+                      placeholder="e.g. SP23-BSE-032 *"
                       value={form.registrationNumber}
                       onChange={handleChange}
                       autoComplete="off"
+                      maxLength={20}
                     />
                     {fieldErrors.registrationNumber && (
                       <p className="qc-field-error-text" role="alert">
@@ -1303,26 +1257,6 @@ export default function PublicSignup() {
                     )}
                   </FormField>
 
-                  {form.universityOption === OTHER_UNIVERSITY ? (
-                    <FormField className={fieldErrorClass(Boolean(fieldErrors.universityName))}>
-                      <FieldLabel htmlFor="universityName" required>
-                        Enter University Name
-                      </FieldLabel>
-                      <InputField
-                        name="universityName"
-                        type="text"
-                        placeholder="e.g. University of Lahore *"
-                        value={form.universityName}
-                        onChange={handleChange}
-                      />
-                      {fieldErrors.universityName && (
-                        <p className="qc-field-error-text" role="alert">
-                          {fieldErrors.universityName}
-                        </p>
-                      )}
-                    </FormField>
-                  ) : null}
-
                   <FormField className={fieldErrorClass(Boolean(fieldErrors.departmentOption))}>
                     <FieldLabel htmlFor="departmentOption" required>
                       Department
@@ -1352,26 +1286,6 @@ export default function PublicSignup() {
                       </p>
                     )}
                   </FormField>
-
-                  {form.departmentOption === OTHER_DEPARTMENT ? (
-                    <FormField className={fieldErrorClass(Boolean(fieldErrors.departmentName))}>
-                      <FieldLabel htmlFor="departmentName" required>
-                        Enter Department Name
-                      </FieldLabel>
-                      <InputField
-                        name="departmentName"
-                        type="text"
-                        placeholder="e.g. Department of Computer Science *"
-                        value={form.departmentName}
-                        onChange={handleChange}
-                      />
-                      {fieldErrors.departmentName && (
-                        <p className="qc-field-error-text" role="alert">
-                          {fieldErrors.departmentName}
-                        </p>
-                      )}
-                    </FormField>
-                  ) : null}
 
                   <FormField className={fieldErrorClass(Boolean(fieldErrors.degreeProgramOption))}>
                     <FieldLabel htmlFor="degreeProgramOption" required>
@@ -1403,36 +1317,25 @@ export default function PublicSignup() {
                     )}
                   </FormField>
 
-                  {form.degreeProgramOption === OTHER_DEGREE_PROGRAM ? (
-                    <FormField className={fieldErrorClass(Boolean(fieldErrors.degreeProgramName))}>
-                      <FieldLabel htmlFor="degreeProgramName" required>
-                        Enter Degree Program Name
-                      </FieldLabel>
-                      <InputField
-                        name="degreeProgramName"
-                        type="text"
-                        placeholder="e.g. BS Artificial Intelligence *"
-                        value={form.degreeProgramName}
-                        onChange={handleChange}
-                      />
-                      {fieldErrors.degreeProgramName && (
-                        <p className="qc-field-error-text" role="alert">
-                          {fieldErrors.degreeProgramName}
-                        </p>
-                      )}
-                    </FormField>
-                  ) : null}
-
                   <FormField className={fieldErrorClass(Boolean(fieldErrors.academicSession))}>
                     <FieldLabel htmlFor="academicSession" required>
                       Academic Session
                     </FieldLabel>
                     <InputField
+                      id="academicSession"
                       name="academicSession"
                       type="text"
                       placeholder="e.g. 2022-2026 *"
                       value={form.academicSession}
                       onChange={handleChange}
+                      autoComplete="off"
+                      inputMode="numeric"
+                      spellCheck={false}
+                      autoCorrect="off"
+                      autoCapitalize="off"
+                      data-lpignore="true"
+                      data-1p-ignore="true"
+                      data-form-type="other"
                     />
                     {fieldErrors.academicSession && (
                       <p className="qc-field-error-text" role="alert">
@@ -1514,7 +1417,7 @@ export default function PublicSignup() {
                       <InputField
                         name="facultyEmployeeId"
                         type="text"
-                        placeholder="FACULTY / EMPLOYEE ID *"
+                        placeholder="e.g. EMP-101"
                         value={form.facultyEmployeeId}
                         onChange={handleChange}
                         autoComplete="off"
@@ -1552,26 +1455,6 @@ export default function PublicSignup() {
                       )}
                     </FormField>
 
-                    {form.universityOption === OTHER_UNIVERSITY ? (
-                      <FormField className={fieldErrorClass(Boolean(fieldErrors.universityName))}>
-                        <FieldLabel htmlFor="universityName" required>
-                          Enter University Name
-                        </FieldLabel>
-                        <InputField
-                          name="universityName"
-                          type="text"
-                          placeholder="e.g. University of Lahore *"
-                          value={form.universityName}
-                          onChange={handleChange}
-                        />
-                        {fieldErrors.universityName && (
-                          <p className="qc-field-error-text" role="alert">
-                            {fieldErrors.universityName}
-                          </p>
-                        )}
-                      </FormField>
-                    ) : null}
-
                     <FormField className={fieldErrorClass(Boolean(fieldErrors.departmentOption))}>
                       <FieldLabel htmlFor="departmentOption" required>
                         Primary Department
@@ -1602,26 +1485,6 @@ export default function PublicSignup() {
                       )}
                     </FormField>
 
-                    {form.departmentOption === OTHER_DEPARTMENT ? (
-                      <FormField className={fieldErrorClass(Boolean(fieldErrors.departmentName))}>
-                        <FieldLabel htmlFor="departmentName" required>
-                          Enter Department Name
-                        </FieldLabel>
-                        <InputField
-                          name="departmentName"
-                          type="text"
-                          placeholder="e.g. Department of Computer Science *"
-                          value={form.departmentName}
-                          onChange={handleChange}
-                        />
-                        {fieldErrors.departmentName && (
-                          <p className="qc-field-error-text" role="alert">
-                            {fieldErrors.departmentName}
-                          </p>
-                        )}
-                      </FormField>
-                    ) : null}
-
                     <FormField className={fieldErrorClass(Boolean(fieldErrors.designation))}>
                       <FieldLabel htmlFor="designation" required>
                         Designation
@@ -1647,7 +1510,7 @@ export default function PublicSignup() {
                       <InputField
                         name="contactNumber"
                         type="tel"
-                        placeholder="e.g. 03XX-XXXXXXX *"
+                        placeholder="e.g. 0300-1234567"
                         value={form.contactNumber}
                         onChange={handleChange}
                         autoComplete="tel"
@@ -1729,30 +1592,6 @@ export default function PublicSignup() {
                           )}
                         </FormField>
 
-                        {entry.departmentOption === OTHER_DEPARTMENT ? (
-                          <FormField>
-                            <FieldLabel required>Enter Department Name</FieldLabel>
-                            <InputField
-                              name={`teaching_${index}_departmentName`}
-                              type="text"
-                              placeholder="Department Name *"
-                              value={entry.departmentName}
-                              onChange={(e) =>
-                                handleTeachingChange(
-                                  index,
-                                  "departmentName",
-                                  e.target.value
-                                )
-                              }
-                            />
-                            {fieldErrors[`teaching_${index}_departmentName`] && (
-                              <p className="qc-field-error-text" role="alert">
-                                {fieldErrors[`teaching_${index}_departmentName`]}
-                              </p>
-                            )}
-                          </FormField>
-                        ) : null}
-
                         <FormField>
                           <FieldLabel required>Degree Program</FieldLabel>
                           <SelectField
@@ -1791,30 +1630,6 @@ export default function PublicSignup() {
                             </p>
                           )}
                         </FormField>
-
-                        {entry.degreeProgramOption === OTHER_DEGREE_PROGRAM ? (
-                          <FormField>
-                            <FieldLabel required>Enter Degree Program Name</FieldLabel>
-                            <InputField
-                              name={`teaching_${index}_degreeProgramName`}
-                              type="text"
-                              placeholder="Degree Program Name *"
-                              value={entry.degreeProgramName}
-                              onChange={(e) =>
-                                handleTeachingChange(
-                                  index,
-                                  "degreeProgramName",
-                                  e.target.value
-                                )
-                              }
-                            />
-                            {fieldErrors[`teaching_${index}_degreeProgramName`] && (
-                              <p className="qc-field-error-text" role="alert">
-                                {fieldErrors[`teaching_${index}_degreeProgramName`]}
-                              </p>
-                            )}
-                          </FormField>
-                        ) : null}
 
                         <FormField>
                           <FieldLabel required>Semester</FieldLabel>
@@ -1894,23 +1709,49 @@ export default function PublicSignup() {
                           )}
                         </FormField>
 
-                        <FormField>
+                        <FormField
+                          className={fieldErrorClass(
+                            Boolean(fieldErrors[`teaching_${index}_courseType`])
+                          )}
+                        >
                           <FieldLabel required>Course Type</FieldLabel>
-                          <SelectField
-                            name={`teaching_${index}_courseType`}
-                            value={entry.courseType}
-                            onChange={(e) =>
-                              handleTeachingChange(index, "courseType", e.target.value)
-                            }
-                            hasError={Boolean(fieldErrors[`teaching_${index}_courseType`])}
+                          <div
+                            className="qc-course-type-options"
+                            role="group"
+                            aria-label={`Course type for teaching entry ${index + 1}`}
                           >
-                            <option value="">Select Course Type</option>
-                            {COURSE_TYPES.map((type) => (
-                              <option key={type} value={type}>
-                                {type}
-                              </option>
-                            ))}
-                          </SelectField>
+                            {COURSE_TYPES.map((type) => {
+                              const selected = normalizeCourseTypeSelection(
+                                entry.courseType
+                              ).includes(type);
+                              const inputId = `teaching_${index}_courseType_${type}`;
+                              return (
+                                <label
+                                  key={type}
+                                  htmlFor={inputId}
+                                  className="qc-course-type-option"
+                                >
+                                  <input
+                                    id={inputId}
+                                    type="checkbox"
+                                    name={`teaching_${index}_courseType_${type}`}
+                                    checked={selected}
+                                    onChange={(e) =>
+                                      handleTeachingCourseTypeToggle(
+                                        index,
+                                        type,
+                                        e.target.checked
+                                      )
+                                    }
+                                  />
+                                  <span>{type}</span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                          <p className="text-[11px] text-[var(--text-faint)] mt-1">
+                            Select Theory, Lab, or both.
+                          </p>
                           {fieldErrors[`teaching_${index}_courseType`] && (
                             <p className="qc-field-error-text" role="alert">
                               {fieldErrors[`teaching_${index}_courseType`]}

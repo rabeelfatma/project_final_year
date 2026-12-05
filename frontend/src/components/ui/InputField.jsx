@@ -7,6 +7,14 @@ export default function InputField({
   id,
   disabled = false,
   autoComplete,
+  maxLength,
+  inputMode,
+  spellCheck,
+  autoCorrect,
+  autoCapitalize,
+  "data-lpignore": dataLpIgnore,
+  "data-1p-ignore": data1pIgnore,
+  "data-form-type": dataFormType,
 }) {
   return (
     <input
@@ -18,6 +26,14 @@ export default function InputField({
       onChange={onChange}
       disabled={disabled}
       autoComplete={autoComplete}
+      maxLength={maxLength}
+      inputMode={inputMode}
+      spellCheck={spellCheck}
+      autoCorrect={autoCorrect}
+      autoCapitalize={autoCapitalize}
+      data-lpignore={dataLpIgnore}
+      data-1p-ignore={data1pIgnore}
+      data-form-type={dataFormType}
       className="qc-field"
     />
   );

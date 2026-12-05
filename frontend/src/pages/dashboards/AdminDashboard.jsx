@@ -1041,7 +1041,14 @@ function RegistrationProfileDetails({ user }) {
                     </div>
                     <div>
                       <dt className="qc-stat-label">Course Type</dt>
-                      <dd>{displayOrNA(entry.courseType)}</dd>
+                      <dd>
+                        {displayOrNA(
+                          entry.courseTypeLabel ||
+                            (Array.isArray(entry.courseType)
+                              ? entry.courseType.join(", ")
+                              : entry.courseType)
+                        )}
+                      </dd>
                     </div>
                     <div>
                       <dt className="qc-stat-label">Section</dt>

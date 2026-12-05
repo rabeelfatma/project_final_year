@@ -34,7 +34,11 @@ async function assertUniqueRegistrationIdentifiers({
   excludeUserId = null,
 }) {
   if (role === "student" && profile.registrationNumber) {
-    const query = { registrationNumber: profile.registrationNumber };
+    // Duplicate check scoped to the same university/campus.
+    const query = {
+      registrationNumber: profile.registrationNumber,
+      campus: profile.campus,
+    };
     if (excludeUserId) query._id = { $ne: excludeUserId };
     // Avoid .select() chaining so isolated mocks (plain async findOne) keep working.
     const clash = await User.findOne(query);
@@ -48,7 +52,10 @@ async function assertUniqueRegistrationIdentifiers({
     }
   }
   if (role === "teacher" && profile.facultyEmployeeId) {
-    const query = { facultyEmployeeId: profile.facultyEmployeeId };
+    const query = {
+      facultyEmployeeId: profile.facultyEmployeeId,
+      campus: profile.campus,
+    };
     if (excludeUserId) query._id = { $ne: excludeUserId };
     const clash = await User.findOne(query);
     if (clash) {

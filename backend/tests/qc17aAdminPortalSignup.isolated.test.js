@@ -46,6 +46,39 @@ const emailVerificationPath = path.resolve(
   __dirname,
   "../services/emailVerificationService.js"
 );
+const {
+  validStudentProfile,
+  validTeacherProfile,
+} = require("./fixtures/registrationProfiles");
+
+/** QC-17A signup bodies must match current registration validators. */
+function qc17aStudentSignupFields(overrides = {}) {
+  return validStudentProfile({
+    registrationNumber: "SP23-BSE-032",
+    section: "A1",
+    ...overrides,
+  });
+}
+
+function qc17aTeacherSignupFields(overrides = {}) {
+  return validTeacherProfile({
+    facultyEmployeeId: "EMP-101",
+    contactNumber: "0300-1234567",
+    teachingInformation: [
+      {
+        department: "Department of Computer Science",
+        degreeProgram: "Bachelor of Computer Science",
+        semester: 3,
+        subjectName: "Data Structures",
+        courseCode: "CSC301",
+        creditHours: 3,
+        courseType: ["Theory", "Lab"],
+        section: "B",
+      },
+    ],
+    ...overrides,
+  });
+}
 const registrationNotifyPath = path.resolve(
   __dirname,
   "../services/registrationNotificationService.js"
@@ -316,7 +349,9 @@ describe("QC-17A public signup + approval (isolated mocks)", () => {
           name: "Teacher Pending",
           email: "teacher.pending@example.com",
           password: "TeacherPass12!",
+          confirmPassword: "TeacherPass12!",
           role: "teacher",
+          ...qc17aTeacherSignupFields(),
         },
       },
       res
@@ -326,6 +361,12 @@ describe("QC-17A public signup + approval (isolated mocks)", () => {
     assert.equal(createdPayload.isAllowedLogin, false);
     assert.equal(createdPayload.emailVerified, false);
     assert.equal(createdPayload.role, "teacher");
+    assert.equal(createdPayload.facultyEmployeeId, "EMP-101");
+    assert.equal(createdPayload.contactNumber, "+923001234567");
+    assert.deepEqual(createdPayload.teachingInformation[0].courseType, [
+      "Theory",
+      "Lab",
+    ]);
     assert.match(createdPayload.password, /^\$2[aby]?\$/);
     assert.equal(res.body.token, undefined);
     assert.equal(res.body.verificationEmailSent, true);
@@ -351,7 +392,9 @@ describe("QC-17A public signup + approval (isolated mocks)", () => {
           name: "Student Pending",
           email: "student.pending@example.com",
           password: "StudentPass12!",
+          confirmPassword: "StudentPass12!",
           role: "student",
+          ...qc17aStudentSignupFields(),
         },
       },
       res
@@ -361,6 +404,9 @@ describe("QC-17A public signup + approval (isolated mocks)", () => {
     assert.equal(createdPayload.isAllowedLogin, false);
     assert.equal(createdPayload.emailVerified, false);
     assert.equal(createdPayload.role, "student");
+    assert.equal(createdPayload.registrationNumber, "SP23-BSE-032");
+    assert.equal(createdPayload.batch, "2022");
+    assert.equal(createdPayload.section, "A1");
     assert.equal(res.body.token, undefined);
     assert.equal(res.body.verificationEmailSent, true);
   });
@@ -381,6 +427,7 @@ describe("QC-17A public signup + approval (isolated mocks)", () => {
           name: "Evil",
           email: "evil@example.com",
           password: "EvilPass12!",
+          confirmPassword: "EvilPass12!",
           role: "admin",
         },
       },
@@ -411,7 +458,9 @@ describe("QC-17A public signup + approval (isolated mocks)", () => {
           name: "Dup",
           email: "dup@example.com",
           password: "DupPass12!",
+          confirmPassword: "DupPass12!",
           role: "student",
+          ...qc17aStudentSignupFields({ registrationNumber: "SP23-BSE-033" }),
         },
       },
       res

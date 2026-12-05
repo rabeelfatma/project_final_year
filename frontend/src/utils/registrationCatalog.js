@@ -2,19 +2,20 @@
  * Registration University → Department → Degree Program catalog.
  * Backend mirror: backend/utils/registrationCatalog.js
  * Keep both files in sync. Admin multi-campus lists remain in campusDepartments.js.
+ *
+ * New registrations: COMSATS Vehari + predefined departments/programs only.
  */
 
 export const COMSATS_VEHARI_UNIVERSITY =
   "COMSATS University Islamabad, Vehari Campus";
+export const COMSATS_VEHARI_CAMPUS_KEY = "Vehari";
+
+/** Kept only so stale values can be rejected / detected — not shown in UI. */
 export const OTHER_UNIVERSITY = "Other University";
 export const OTHER_DEPARTMENT = "Other Department";
 export const OTHER_DEGREE_PROGRAM = "Other Degree Program";
-export const COMSATS_VEHARI_CAMPUS_KEY = "Vehari";
 
-export const UNIVERSITY_OPTIONS = Object.freeze([
-  COMSATS_VEHARI_UNIVERSITY,
-  OTHER_UNIVERSITY,
-]);
+export const UNIVERSITY_OPTIONS = Object.freeze([COMSATS_VEHARI_UNIVERSITY]);
 
 export const VEHARI_DEPARTMENT_PROGRAMS = Object.freeze({
   "Department of Management Sciences": Object.freeze([
@@ -81,6 +82,17 @@ function trimText(value, max) {
   return value.trim().slice(0, max);
 }
 
+function isRejectedPlaceholder(value) {
+  const text = trimText(value, Math.max(MAX_UNIVERSITY, MAX_DEGREE_PROGRAM));
+  if (!text) return false;
+  const lower = text.toLowerCase();
+  return (
+    lower === OTHER_UNIVERSITY.toLowerCase() ||
+    lower === OTHER_DEPARTMENT.toLowerCase() ||
+    lower === OTHER_DEGREE_PROGRAM.toLowerCase()
+  );
+}
+
 export function isComsatsVehariUniversity(value) {
   const text = trimText(value, MAX_UNIVERSITY);
   if (!text) return false;
@@ -103,11 +115,11 @@ export function normalizeVehariDepartment(department) {
 }
 
 export function departmentsForUniversityOption(universityOption) {
-  if (universityOption === COMSATS_VEHARI_UNIVERSITY) {
+  if (
+    universityOption === COMSATS_VEHARI_UNIVERSITY ||
+    isComsatsVehariUniversity(universityOption)
+  ) {
     return VEHARI_DEPARTMENTS.slice();
-  }
-  if (universityOption === OTHER_UNIVERSITY) {
-    return [OTHER_DEPARTMENT];
   }
   return [];
 }
@@ -116,15 +128,15 @@ export function degreeProgramsForDepartment(
   universityOption,
   departmentOption
 ) {
-  if (universityOption === OTHER_UNIVERSITY) {
-    return departmentOption === OTHER_DEPARTMENT
-      ? [OTHER_DEGREE_PROGRAM]
-      : [];
+  if (
+    universityOption !== COMSATS_VEHARI_UNIVERSITY &&
+    !isComsatsVehariUniversity(universityOption)
+  ) {
+    return [];
   }
-  if (universityOption !== COMSATS_VEHARI_UNIVERSITY) return [];
   const dept = normalizeVehariDepartment(departmentOption);
   if (!dept) return [];
-  return [...VEHARI_DEPARTMENT_PROGRAMS[dept], OTHER_DEGREE_PROGRAM];
+  return VEHARI_DEPARTMENT_PROGRAMS[dept].slice();
 }
 
 export function isCatalogDegreeProgram(department, degreeProgram) {
@@ -136,81 +148,49 @@ export function isCatalogDegreeProgram(department, degreeProgram) {
 
 export function resolveRegistrationPlacement({
   universityOption,
-  universityName,
   departmentOption,
-  departmentName,
   degreeProgramOption,
-  degreeProgramName,
   requireDegreeProgram = true,
 } = {}) {
   const uniOpt = trimText(universityOption, MAX_UNIVERSITY);
-  if (!uniOpt || !UNIVERSITY_OPTIONS.includes(uniOpt)) {
+  if (!uniOpt || uniOpt !== COMSATS_VEHARI_UNIVERSITY) {
     return {
       ok: false,
-      message: "Select a University.",
+      message: "Please select a valid University.",
       code: "UNIVERSITY_REQUIRED",
     };
   }
-
-  let campus = "";
-  if (uniOpt === COMSATS_VEHARI_UNIVERSITY) {
-    campus = COMSATS_VEHARI_UNIVERSITY;
-  } else {
-    campus = trimText(universityName, MAX_UNIVERSITY);
-    if (!campus) {
-      return {
-        ok: false,
-        message: "Enter University Name.",
-        code: "UNIVERSITY_NAME_REQUIRED",
-      };
-    }
-    if (
-      campus.toLowerCase() === OTHER_UNIVERSITY.toLowerCase() ||
-      campus.toLowerCase() === COMSATS_VEHARI_UNIVERSITY.toLowerCase()
-    ) {
-      return {
-        ok: false,
-        message: "Enter the actual university name.",
-        code: "UNIVERSITY_NAME_INVALID",
-      };
-    }
+  if (isRejectedPlaceholder(uniOpt)) {
+    return {
+      ok: false,
+      message: "Please select a valid University.",
+      code: "UNIVERSITY_INVALID",
+    };
   }
 
+  const campus = COMSATS_VEHARI_UNIVERSITY;
   const deptOpt = trimText(departmentOption, MAX_DEPARTMENT);
-  let department = "";
-  if (uniOpt === OTHER_UNIVERSITY) {
-    if (deptOpt !== OTHER_DEPARTMENT) {
-      return {
-        ok: false,
-        message: "Select Other Department.",
-        code: "DEPARTMENT_REQUIRED",
-      };
-    }
-    department = trimText(departmentName, MAX_DEPARTMENT);
-    if (!department) {
-      return {
-        ok: false,
-        message: "Enter Department Name.",
-        code: "DEPARTMENT_NAME_REQUIRED",
-      };
-    }
-    if (department.toLowerCase() === OTHER_DEPARTMENT.toLowerCase()) {
-      return {
-        ok: false,
-        message: "Enter the actual department name.",
-        code: "DEPARTMENT_NAME_INVALID",
-      };
-    }
-  } else {
-    const normalizedDept = normalizeVehariDepartment(deptOpt);
-    if (!normalizedDept) {
-      return {
-        ok: false,
-        message: "Select a valid Department.",
-        code: "DEPARTMENT_INVALID",
-      };
-    }
-    department = normalizedDept;
+  if (!deptOpt) {
+    return {
+      ok: false,
+      message: "Please select a Department.",
+      code: "DEPARTMENT_REQUIRED",
+    };
+  }
+  if (isRejectedPlaceholder(deptOpt)) {
+    return {
+      ok: false,
+      message: "Please select a valid Department for this University.",
+      code: "DEPARTMENT_INVALID",
+    };
+  }
+  const department = normalizeVehariDepartment(deptOpt);
+  if (!department) {
+    return {
+      ok: false,
+      message: "Please select a valid Department for this University.",
+      code: "DEPARTMENT_INVALID",
+    };
   }
 
   if (!requireDegreeProgram) {
@@ -218,51 +198,24 @@ export function resolveRegistrationPlacement({
   }
 
   const progOpt = trimText(degreeProgramOption, MAX_DEGREE_PROGRAM);
-
-  function resolveCustomDegreeProgram() {
-    const degreeProgram = trimText(degreeProgramName, MAX_DEGREE_PROGRAM);
-    if (!degreeProgram) {
-      return {
-        ok: false,
-        message: "Enter Degree Program Name.",
-        code: "DEGREE_PROGRAM_NAME_REQUIRED",
-      };
-    }
-    if (degreeProgram.toLowerCase() === OTHER_DEGREE_PROGRAM.toLowerCase()) {
-      return {
-        ok: false,
-        message: "Enter the actual degree program name.",
-        code: "DEGREE_PROGRAM_NAME_INVALID",
-      };
-    }
-    return { ok: true, campus, department, degreeProgram };
-  }
-
-  if (uniOpt === OTHER_UNIVERSITY) {
-    if (progOpt !== OTHER_DEGREE_PROGRAM) {
-      return {
-        ok: false,
-        message: "Select Other Degree Program.",
-        code: "DEGREE_PROGRAM_REQUIRED",
-      };
-    }
-    return resolveCustomDegreeProgram();
-  }
-
   if (!progOpt) {
     return {
       ok: false,
-      message: "Select a Degree Program.",
+      message: "Please select a Degree Program.",
       code: "DEGREE_PROGRAM_REQUIRED",
     };
   }
-  if (progOpt === OTHER_DEGREE_PROGRAM) {
-    return resolveCustomDegreeProgram();
+  if (isRejectedPlaceholder(progOpt)) {
+    return {
+      ok: false,
+      message: "This Degree Program does not belong to the selected Department.",
+      code: "DEGREE_PROGRAM_INVALID",
+    };
   }
   if (!isCatalogDegreeProgram(department, progOpt)) {
     return {
       ok: false,
-      message: "Degree Program is not offered for the selected Department.",
+      message: "This Degree Program does not belong to the selected Department.",
       code: "DEGREE_PROGRAM_DEPARTMENT_MISMATCH",
     };
   }
@@ -277,44 +230,28 @@ export function hydrateRegistrationOptions(profile = {}) {
     MAX_DEGREE_PROGRAM
   );
 
-  if (isComsatsVehariUniversity(campus)) {
-    const dept = normalizeVehariDepartment(department);
-    const departmentOption = dept || OTHER_DEPARTMENT;
-    let degreeProgramOption = "";
-    let degreeProgramName = "";
-    if (dept && isCatalogDegreeProgram(dept, degreeProgram)) {
-      degreeProgramOption = degreeProgram;
-    } else if (degreeProgram) {
-      degreeProgramOption = OTHER_DEGREE_PROGRAM;
-      degreeProgramName = degreeProgram;
-    }
+  if (!isComsatsVehariUniversity(campus)) {
     return {
-      universityOption: COMSATS_VEHARI_UNIVERSITY,
-      universityName: "",
-      departmentOption,
-      departmentName: dept ? "" : department,
-      degreeProgramOption,
-      degreeProgramName,
+      universityOption: "",
+      departmentOption: "",
+      degreeProgramOption: "",
     };
   }
 
-  if (!campus) {
+  const dept = normalizeVehariDepartment(department);
+  if (!dept) {
     return {
-      universityOption: "",
-      universityName: "",
+      universityOption: COMSATS_VEHARI_UNIVERSITY,
       departmentOption: "",
-      departmentName: "",
       degreeProgramOption: "",
-      degreeProgramName: "",
     };
   }
 
   return {
-    universityOption: OTHER_UNIVERSITY,
-    universityName: campus,
-    departmentOption: OTHER_DEPARTMENT,
-    departmentName: department,
-    degreeProgramOption: OTHER_DEGREE_PROGRAM,
-    degreeProgramName: degreeProgram,
+    universityOption: COMSATS_VEHARI_UNIVERSITY,
+    departmentOption: dept,
+    degreeProgramOption: isCatalogDegreeProgram(dept, degreeProgram)
+      ? degreeProgram
+      : "",
   };
 }

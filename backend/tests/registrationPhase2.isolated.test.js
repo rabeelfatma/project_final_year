@@ -176,14 +176,15 @@ describe("Phase 2 profile validation helpers", () => {
     assert.equal(result.profile.registrationNumber, "FA22-BSE-001");
   });
 
-  it("rejects invalid campus-department combinations", () => {
+  it("rejects non-catalog department/program combinations for COMSATS Vehari", () => {
     const result = validateRegistrationProfile("student", {
       ...validStudentProfile({
         department: "Pharmacy",
+        degreeProgram: "BS Pharmacy",
       }),
     });
     assert.equal(result.ok, false);
-    assert.equal(result.code, "DEPARTMENT_CAMPUS_MISMATCH");
+    assert.equal(result.code, "DEPARTMENT_INVALID");
   });
 
   it("requires teaching information and stamps provisional academic year", () => {
@@ -265,7 +266,7 @@ describe("Phase 2 public signup persistence (mocked User.create)", () => {
           confirmPassword: "Secure1!pass",
           role: "student",
           ...validStudentProfile({
-            registrationNumber: "sp23-bcs-015",
+            registrationNumber: "sp23-BSE-032",
             academicSession: "2023-2027",
           }),
           batch: "1111",
@@ -275,7 +276,7 @@ describe("Phase 2 public signup persistence (mocked User.create)", () => {
     );
     assert.equal(res.statusCode, 201);
     assert.equal(res.body.token, undefined);
-    assert.equal(createdPayload.registrationNumber, "SP23-BCS-015");
+    assert.equal(createdPayload.registrationNumber, "SP23-BSE-032");
     assert.equal(
       createdPayload.campus,
       "COMSATS University Islamabad, Vehari Campus"
@@ -343,9 +344,58 @@ describe("Phase 2 public signup persistence (mocked User.create)", () => {
       "COMSATS University Islamabad, Vehari Campus"
     );
     assert.equal(createdPayload.teachingInformation.length, 2);
+    assert.deepEqual(createdPayload.teachingInformation[0].courseType, ["Theory"]);
+    assert.deepEqual(createdPayload.teachingInformation[1].courseType, ["Lab"]);
     assert.equal(createdPayload.teachingInformation[0].academicYear, String(new Date().getUTCFullYear()));
     assert.equal(createdPayload.subject, "Data Structures");
+    assert.equal(createdPayload.contactNumber, "+923001234567");
     assert.equal(createdPayload.registrationNumber, undefined);
+  });
+
+  it("persists Theory and Lab together and normalizes contact number", async () => {
+    const auth = loadAuthController({
+      findOne: async () => null,
+      create: async (payload) => {
+        createdPayload = payload;
+        return { ...payload, _id: "tea-p2-both" };
+      },
+    });
+    const res = mockRes();
+    await auth.requestPublicSignup(
+      {
+        ip: "127.0.0.1",
+        body: {
+          name: "Teacher Both Types",
+          email: "teacher.both@example.com",
+          password: "Secure1!pass",
+          confirmPassword: "Secure1!pass",
+          role: "teacher",
+          ...validTeacherProfile({
+            facultyEmployeeId: "FAC-VEH-88",
+            contactNumber: "+92-300-1234567",
+            teachingInformation: [
+              {
+                department: "Department of Computer Science",
+                degreeProgram: "Bachelor of Computer Science",
+                semester: 3,
+                subjectName: "Data Structures",
+                courseCode: "CSC301",
+                creditHours: 3,
+                courseType: ["Theory", "Lab"],
+                section: "B",
+              },
+            ],
+          }),
+        },
+      },
+      res
+    );
+    assert.equal(res.statusCode, 201);
+    assert.deepEqual(createdPayload.teachingInformation[0].courseType, [
+      "Theory",
+      "Lab",
+    ]);
+    assert.equal(createdPayload.contactNumber, "+923001234567");
   });
 
   it("rejects duplicate registration numbers", async () => {

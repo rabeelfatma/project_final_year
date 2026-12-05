@@ -144,12 +144,12 @@ export default function ProfilePage({ onBack }) {
                   <input
                     type="file"
                     hidden
-                    accept="image/png,image/jpeg,image/webp,image/gif"
+                    accept="image/png,image/jpeg,image/webp"
                     onChange={(e) => setFile(e.target.files?.[0] || null)}
                   />
                 </label>
                 <p className="theme-muted text-xs mt-2">
-                  PNG, JPEG, WebP, or GIF.
+                  JPG, JPEG, PNG, or WEBP (max 5 MB).
                 </p>
               </div>
             </div>

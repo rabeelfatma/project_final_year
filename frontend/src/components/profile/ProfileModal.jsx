@@ -77,7 +77,7 @@ export default function ProfileModal({ onClose, onSaved }) {
             </div>
             <label className="btn-primary cursor-pointer inline-flex items-center gap-2">
               <Camera size={16} /> Change picture
-              <input type="file" hidden accept="image/png,image/jpeg,image/webp,image/gif" onChange={(e) => setFile(e.target.files?.[0] || null)} />
+              <input type="file" hidden accept="image/png,image/jpeg,image/webp" onChange={(e) => setFile(e.target.files?.[0] || null)} />
             </label>
           </div>
 
