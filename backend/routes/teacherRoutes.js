@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const teacherController = require('../controllers/teacherController');
+const detectionReportController = require('../controllers/detectionReportController');
 const { protect, authorize } = require('../middleware/authMiddleware');
 const upload = require('../middleware/multerMiddleware');
 
@@ -81,6 +82,12 @@ router.patch('/submissions/:id/reset-grade', teacherController.resetSubmissionGr
 router.post('/submissions/bulk-reset-grades', teacherController.resetSubmissionGradesBulk);
 router.delete('/submissions/:id', teacherController.deleteSubmission);
 router.post('/submissions/bulk-delete', teacherController.deleteSubmissionsBulk);
+
+// Detection report delivery (AI / plagiarism / combined) — ownership enforced in controller
+router.post(
+  '/detection-reports/send',
+  detectionReportController.sendDetectionReports
+);
 
 
 module.exports = router;

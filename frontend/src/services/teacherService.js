@@ -396,6 +396,15 @@ const teacherService = {
     const response = await api.get('/teacher/evaluation-history', { params });
     return response.data;
   },
+
+  /** Send AI / plagiarism / combined detection reports to owned students. */
+  sendDetectionReports: async ({ reportType, items }) => {
+    const response = await api.post('/teacher/detection-reports/send', {
+      reportType,
+      items,
+    });
+    return response.data;
+  },
 };
 
 // 🔥 SINGLE AI EVALUATION

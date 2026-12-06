@@ -264,7 +264,7 @@ describe("Teacher Content Check workspace wiring", () => {
 
   it("wires Clear History confirmation without touching assignment delete flows", () => {
     expect(teacherDash).toMatch(/Clear History/);
-    expect(teacherDash).toMatch(/Clear Content Check History\?/);
+    expect(teacherDash).toMatch(/Clear Detection History\?/);
     expect(teacherDash).toMatch(
       /permanently delete all your AI detection and plagiarism check history\?/
     );

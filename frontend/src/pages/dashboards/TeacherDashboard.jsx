@@ -6,7 +6,7 @@ import {
   ShieldCheck, Clock, Trash2, Edit3, Sparkles, MessageSquare,
   Send, Eye, AlertCircle, ShieldAlert, FileText, Archive,
   Layers, Folder, CalendarDays, Search, ChevronLeft, ChevronRight,
-  ExternalLink, RefreshCw, History, ScanSearch
+  ExternalLink, RefreshCw, History, Printer, Share2
 } from 'lucide-react';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
@@ -68,9 +68,16 @@ import {
   describeContentCheckRequirements,
   mergeContentCheckHistory,
   filterContentCheckHistory,
-  filterEvaluationHistory,
   deriveAssignmentContentCheckStatus,
+  summarizeAssignmentDetectionScores,
 } from '../../utils/contentCheckSelection';
+import {
+  downloadDetectionReportPdf,
+  printDetectionReport,
+  shareDetectionReport,
+  formatPercentDisplay,
+  buildDetectionReportModel,
+} from '../../utils/detectionReportExport';
 import {
   submissionsTotalPages,
   clampSubmissionPage,
@@ -190,17 +197,11 @@ export default function TeacherDashboard() {
   const [contentHistoryStatusFilter, setContentHistoryStatusFilter] = useState('all');
   const [contentHistorySearch, setContentHistorySearch] = useState('');
   const [contentHistoryPage, setContentHistoryPage] = useState(1);
-  const [evalHistorySearch, setEvalHistorySearch] = useState('');
-  const [evalHistoryAssignmentFilter, setEvalHistoryAssignmentFilter] = useState('all');
-  const [evalHistoryStatusFilter, setEvalHistoryStatusFilter] = useState('all');
-  const [evalHistoryPage, setEvalHistoryPage] = useState(1);
-  const [evaluationHistory, setEvaluationHistory] = useState([]);
-  const [evaluationHistoryLoading, setEvaluationHistoryLoading] = useState(false);
-  const [evaluationHistoryError, setEvaluationHistoryError] = useState('');
+  const [contentHistorySelectedIds, setContentHistorySelectedIds] = useState([]);
+  const [sendingDetectionReports, setSendingDetectionReports] = useState(false);
   const PLAGIARISM_ASSIGNMENT_PAGE_SIZE = 8;
   const PLAGIARISM_HISTORY_PAGE_SIZE = 8;
   const CONTENT_HISTORY_PAGE_SIZE = 8;
-  const EVAL_HISTORY_PAGE_SIZE = 8;
   const [plagiarismAssignmentsList, setPlagiarismAssignmentsList] = useState([]);
   const [plagiarismSubmissionsList, setPlagiarismSubmissionsList] = useState([]);
   const [plagiarismDataLoading, setPlagiarismDataLoading] = useState(false);
@@ -564,30 +565,6 @@ export default function TeacherDashboard() {
     safeContentHistoryPage * CONTENT_HISTORY_PAGE_SIZE
   );
 
-  const filteredEvaluationHistory = filterEvaluationHistory({
-    evaluations: evaluationHistory,
-    search: evalHistorySearch,
-    assignmentFilter: evalHistoryAssignmentFilter,
-    statusFilter: evalHistoryStatusFilter,
-  });
-  const evalHistoryTotalPages = submissionsTotalPages(
-    filteredEvaluationHistory.length,
-    EVAL_HISTORY_PAGE_SIZE
-  );
-  const safeEvalHistoryPage = clampSubmissionPage(
-    evalHistoryPage,
-    evalHistoryTotalPages
-  );
-  const evalHistoryRange = submissionPageMeta(
-    safeEvalHistoryPage,
-    EVAL_HISTORY_PAGE_SIZE,
-    filteredEvaluationHistory.length
-  );
-  const pagedEvaluationHistory = filteredEvaluationHistory.slice(
-    (safeEvalHistoryPage - 1) * EVAL_HISTORY_PAGE_SIZE,
-    safeEvalHistoryPage * EVAL_HISTORY_PAGE_SIZE
-  );
-
   useEffect(() => {
     if (plagiarismAssignmentPage !== safePlagiarismAssignmentPage) {
       setPlagiarismAssignmentPage(safePlagiarismAssignmentPage);
@@ -599,12 +576,6 @@ export default function TeacherDashboard() {
       setContentHistoryPage(safeContentHistoryPage);
     }
   }, [contentHistoryPage, safeContentHistoryPage]);
-
-  useEffect(() => {
-    if (evalHistoryPage !== safeEvalHistoryPage) {
-      setEvalHistoryPage(safeEvalHistoryPage);
-    }
-  }, [evalHistoryPage, safeEvalHistoryPage]);
 
   const formatPlagiarismDate = (value) => {
     if (!value) return '—';
@@ -813,24 +784,6 @@ export default function TeacherDashboard() {
     }
   };
 
-  const loadEvaluationHistory = async () => {
-    setEvaluationHistoryLoading(true);
-    setEvaluationHistoryError('');
-    try {
-      const data = await teacherService.getEvaluationHistory();
-      setEvaluationHistory(
-        Array.isArray(data?.evaluations) ? data.evaluations : []
-      );
-    } catch (err) {
-      setEvaluationHistory([]);
-      setEvaluationHistoryError(
-        describeNetworkOrApiError(err, 'Unable to load AI evaluation history.')
-      );
-    } finally {
-      setEvaluationHistoryLoading(false);
-    }
-  };
-
   const openPlagiarismTab = () => {
     setShellView('main');
     setActiveTab('contentCheck');
@@ -843,12 +796,6 @@ export default function TeacherDashboard() {
     setActiveTab('contentCheckHistory');
     loadPlagiarismWorkspace();
     loadSimilarityHub();
-  };
-
-  const openAiEvaluationHistoryTab = () => {
-    setShellView('main');
-    setActiveTab('aiEvaluationHistory');
-    loadEvaluationHistory();
   };
 
   const handlePlagiarismAssignmentDoubleClick = (assignmentId) => {
@@ -882,7 +829,7 @@ export default function TeacherDashboard() {
   const handleClearPlagiarismHistory = () => {
     if (clearingPlagiarismHistory) return;
     setConfirmState({
-      title: 'Clear Content Check History?',
+      title: 'Clear Detection History?',
       description:
         'Are you sure you want to permanently delete all your AI detection and plagiarism check history? Assignments, student submissions, and Gemini evaluations will not be deleted.',
       confirmLabel: 'Clear History',
@@ -922,14 +869,14 @@ export default function TeacherDashboard() {
           setPlagiarismHistoryNotice(
             deletedCount > 0
               ? `Cleared ${deletedCount} content check${deletedCount === 1 ? '' : 's'}. Assignments and submissions were not deleted.`
-              : 'No content check history to clear.'
+              : 'No detection history to clear.'
           );
           await loadSimilarityHub({ preserveError: true });
         } catch (error) {
           setSimilarityError(
             describeNetworkOrApiError(
               error,
-              'Unable to clear content check history.'
+              'Unable to clear detection history.'
             )
           );
           throw error;
@@ -1214,6 +1161,173 @@ export default function TeacherDashboard() {
     } catch (err) {
       alert(err.response?.data?.message || err.message || 'Unable to open provider report.');
     }
+  };
+
+  const latestMergedRowForAssignment = (assignmentId) => {
+    const target = normalizePlagiarismAssignmentId(assignmentId);
+    const scores = summarizeAssignmentDetectionScores(target, {
+      plagiarismChecks: similarityChecks,
+      aiDetectionChecks,
+    });
+    return {
+      id: `assignment:${target}`,
+      assignment: target,
+      assignmentTitle:
+        plagiarismAssignments.find(
+          (row) => normalizePlagiarismAssignmentId(row._id) === target
+        )?.title || 'Assignment',
+      student: null,
+      requestedAt:
+        scores.latestAiRow?.requestedAt ||
+        scores.latestPlagiarismRow?.requestedAt ||
+        null,
+      status: deriveAssignmentContentCheckStatus(target, {
+        plagiarismChecks: similarityChecks,
+        aiDetectionChecks,
+      }),
+      checkType: CONTENT_CHECK_TYPES.BOTH,
+      aiProbability: scores.aiProbability,
+      similarityPercent: scores.similarityPercent,
+      aiStatus: scores.aiStatus,
+      plagiarismStatus: scores.plagiarismStatus,
+      aiRow: scores.latestAiRow,
+      plagiarismRow: scores.latestPlagiarismRow,
+    };
+  };
+
+  const viewDetectionReportDetails = (row, reportKind = 'combined') => {
+    const model = buildDetectionReportModel(row, reportKind);
+    const lines = [
+      model.title,
+      `Assignment: ${model.assignmentTitle}`,
+      `Student: ${model.studentName}`,
+      `Checked: ${model.checkedAt}`,
+      `Status: ${String(model.status).replace(/_/g, ' ')}`,
+    ];
+    if (model.includeAi) {
+      lines.push(`AI Detection: ${model.aiProbability} (${model.aiStatus})`);
+      if (model.aiError) lines.push(model.aiError);
+    }
+    if (model.includePlag) {
+      lines.push(`Plagiarism: ${model.similarityPercent} (${model.plagiarismStatus})`);
+      if (model.plagiarismError) lines.push(model.plagiarismError);
+    }
+    lines.push(
+      '',
+      'Scores appear only when a connected provider returns completed results.'
+    );
+    alert(lines.join('\n'));
+  };
+
+  const handleDetectionPdf = async (row, reportKind = 'combined') => {
+    try {
+      await downloadDetectionReportPdf(row, reportKind);
+    } catch (err) {
+      alert(err?.message || 'Unable to generate PDF report.');
+    }
+  };
+
+  const handleDetectionPrint = (row, reportKind = 'combined') => {
+    try {
+      printDetectionReport(row, reportKind);
+    } catch (err) {
+      alert(err?.message || 'Unable to open print preview.');
+    }
+  };
+
+  const handleDetectionShare = async (row, reportKind = 'combined') => {
+    try {
+      const result = await shareDetectionReport(row, reportKind);
+      if (result?.toast === 'error') alert(result.message || 'Sharing failed.');
+      else if (result?.toast === 'info' && result.message) alert(result.message);
+    } catch (err) {
+      alert(err?.message || 'Unable to share report.');
+    }
+  };
+
+  const buildSendItemsFromRows = (rows, reportType) => {
+    return (Array.isArray(rows) ? rows : [])
+      .map((row) => {
+        if (reportType === 'ai' && !row?.aiDetectionCheckId && !row?.aiRow?._id) return null;
+        if (reportType === 'plagiarism' && !row?.plagiarismCheckId && !row?.plagiarismRow?._id) {
+          return null;
+        }
+        if (
+          reportType === 'combined' &&
+          !(row?.aiDetectionCheckId || row?.aiRow?._id) &&
+          !(row?.plagiarismCheckId || row?.plagiarismRow?._id)
+        ) {
+          return null;
+        }
+        if (
+          reportType === 'combined' &&
+          (!(row?.aiDetectionCheckId || row?.aiRow?._id) ||
+            !(row?.plagiarismCheckId || row?.plagiarismRow?._id))
+        ) {
+          return null;
+        }
+        return {
+          aiDetectionCheckId: row.aiDetectionCheckId || row.aiRow?._id || null,
+          plagiarismCheckId: row.plagiarismCheckId || row.plagiarismRow?._id || null,
+          runId: row.runId || null,
+        };
+      })
+      .filter(Boolean);
+  };
+
+  const confirmAndSendDetectionReports = (reportType, rows) => {
+    const items = buildSendItemsFromRows(rows, reportType);
+    if (!items.length) {
+      alert(
+        'No matching detection reports are available to send for the current selection.'
+      );
+      return;
+    }
+    const typeLabel =
+      reportType === 'ai'
+        ? 'AI Reports'
+        : reportType === 'plagiarism'
+          ? 'Plagiarism Reports'
+          : 'Combined Reports';
+    const recipients = [
+      ...new Set(
+        (rows || [])
+          .map((row) => row?.student?.name || row?.studentName || '')
+          .filter(Boolean)
+      ),
+    ];
+    setConfirmState({
+      title: `Send ${typeLabel}?`,
+      description: `Send ${items.length} ${typeLabel.toLowerCase()} to the selected student(s). Only existing owned reports will be sent.`,
+      detail: recipients.length
+        ? `Recipients: ${recipients.slice(0, 8).join(', ')}${recipients.length > 8 ? '…' : ''}`
+        : `${items.length} report(s)`,
+      confirmLabel: 'Send Reports',
+      cancelLabel: 'Cancel',
+      onConfirm: async () => {
+        if (sendingDetectionReports) return;
+        setSendingDetectionReports(true);
+        try {
+          const result = await teacherService.sendDetectionReports({
+            reportType,
+            items,
+          });
+          alert(
+            result?.message ||
+              `Sent ${result?.sent || 0} report(s)${result?.failed ? `, ${result.failed} failed` : ''}.`
+          );
+        } catch (error) {
+          alert(
+            error?.response?.data?.message ||
+              error.message ||
+              'Unable to send detection reports.'
+          );
+          throw error;
+        } finally {
+          setSendingDetectionReports(false);
+        }
+      },
+    });
   };
 
   const handleRefreshSimilarityCheck = async (checkId) => {
@@ -2102,10 +2216,6 @@ export default function TeacherDashboard() {
       openContentCheckHistoryTab();
       return;
     }
-    if (tab === 'aiEvaluationHistory') {
-      openAiEvaluationHistoryTab();
-      return;
-    }
     setShellView('main');
     setActiveTab(tab);
     if (tab !== 'create') setEditingId(null);
@@ -2117,9 +2227,8 @@ export default function TeacherDashboard() {
       : activeTab === 'assignments' ? 'My Assignments'
       : activeTab === 'submissions' ? 'Submissions'
       : activeTab === 'contentCheck' || activeTab === 'plagiarism'
-        ? 'Content Check'
-      : activeTab === 'contentCheckHistory' ? 'Content Check History'
-      : activeTab === 'aiEvaluationHistory' ? 'AI Evaluation History'
+        ? 'Plagiarism & AI Detection'
+      : activeTab === 'contentCheckHistory' ? 'Detection History'
       : 'Students';
 
   const pageTitle =
@@ -2152,14 +2261,13 @@ export default function TeacherDashboard() {
               <span className="qc-sidebar-brand__role">Teacher</span>
             </div>
           </div>
-          <nav className="qc-sidebar-nav space-y-1" aria-label="Teacher navigation">
+          <nav className="qc-sidebar-nav flex flex-col gap-0.5" aria-label="Teacher navigation">
             <DashboardNavItem icon={<Layout size={18}/>} label="Overview" active={shellView === 'main' && activeTab==='dashboard'} onClick={() => openMainTab('dashboard')} />
             <DashboardNavItem icon={<PlusCircle size={18}/>} label={editingId ? 'Edit Assignment' : 'Create Assignment'} active={shellView === 'main' && activeTab==='create'} onClick={() => { setShellView('main'); setActiveTab('create'); }} />
             <DashboardNavItem icon={<BookOpen size={18}/>} label="My Assignments" active={shellView === 'main' && activeTab==='assignments'} onClick={() => openMainTab('assignments')} />
             <DashboardNavItem icon={<ClipboardCheck size={18}/>} label="Submissions" active={shellView === 'main' && activeTab==='submissions'} onClick={() => openMainTab('submissions')} />
-            <DashboardNavItem icon={<ShieldAlert size={18}/>} label="Content Check (AI Detection & Plagiarism)" active={shellView === 'main' && (activeTab==='contentCheck' || activeTab==='plagiarism')} onClick={() => openMainTab('contentCheck')} />
-            <DashboardNavItem icon={<History size={18}/>} label="Content Check History" active={shellView === 'main' && activeTab==='contentCheckHistory'} onClick={() => openMainTab('contentCheckHistory')} />
-            <DashboardNavItem icon={<ScanSearch size={18}/>} label="AI Evaluation History" active={shellView === 'main' && activeTab==='aiEvaluationHistory'} onClick={() => openMainTab('aiEvaluationHistory')} />
+            <DashboardNavItem icon={<ShieldAlert size={18}/>} label="Plagiarism & AI Detection" active={shellView === 'main' && (activeTab==='contentCheck' || activeTab==='plagiarism')} onClick={() => openMainTab('contentCheck')} />
+            <DashboardNavItem icon={<History size={18}/>} label="Detection History" active={shellView === 'main' && activeTab==='contentCheckHistory'} onClick={() => openMainTab('contentCheckHistory')} />
             <DashboardNavItem icon={<Users size={18}/>} label="Students" active={shellView === 'main' && activeTab==='students'} onClick={() => openMainTab('students')} />
           </nav>
           <SidebarControls />
@@ -3101,20 +3209,20 @@ export default function TeacherDashboard() {
           </div>
         )}
 
-        {/* ══ CONTENT CHECK TAB ══ */}
+        {/* ══ PLAGIARISM & AI DETECTION TAB ══ */}
         {(activeTab === 'contentCheck' || activeTab === 'plagiarism') && (
           <div className="qc-plagiarism-page animate-in fade-in duration-500 space-y-5">
             <header className="qc-submissions-header">
               <div className="qc-submissions-header__copy">
                 <div className="qc-submissions-header__title-row">
                   <ShieldAlert size={22} className="qc-submissions-header__icon" aria-hidden="true" />
-                  <h1 className="qc-page-title">Content Check (AI Detection & Plagiarism)</h1>
+                  <h1 className="qc-page-title">Plagiarism & AI Detection</h1>
                 </div>
                 <p className="qc-page-subtitle max-w-2xl">
-                  Double-click assignments to select them, choose one check type, then run checks. Scores appear only when a connected provider returns them. History lives under Content Check History.
+                  Double-click assignments to select them, choose AI Detection, Plagiarism Check, or Both, then run checks. Percentages appear only when a connected provider returns completed results. Full history lives under Detection History.
                 </p>
               </div>
-              <div className="qc-submissions-toolbar">
+              <div className="qc-submissions-toolbar flex flex-wrap gap-2">
                 <button
                   type="button"
                   onClick={() => {
@@ -3127,6 +3235,49 @@ export default function TeacherDashboard() {
                   {(similarityLoading || plagiarismDataLoading) ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
                   Refresh
                 </button>
+                <OverflowMenu
+                  label="Send Report"
+                  buttonLabel={sendingDetectionReports ? 'Sending…' : 'Send Report'}
+                  disabled={sendingDetectionReports || !plagiarismSelectedAssignmentIds.length}
+                  items={[
+                    {
+                      id: 'send-ai-reports',
+                      label: 'Send AI Reports',
+                      icon: <Send size={14} />,
+                      onSelect: () =>
+                        confirmAndSendDetectionReports(
+                          'ai',
+                          plagiarismSelectedAssignmentIds.map((id) =>
+                            latestMergedRowForAssignment(id)
+                          )
+                        ),
+                    },
+                    {
+                      id: 'send-plagiarism-reports',
+                      label: 'Send Plagiarism Reports',
+                      icon: <Send size={14} />,
+                      onSelect: () =>
+                        confirmAndSendDetectionReports(
+                          'plagiarism',
+                          plagiarismSelectedAssignmentIds.map((id) =>
+                            latestMergedRowForAssignment(id)
+                          )
+                        ),
+                    },
+                    {
+                      id: 'send-combined-reports',
+                      label: 'Send Combined Reports',
+                      icon: <Send size={14} />,
+                      onSelect: () =>
+                        confirmAndSendDetectionReports(
+                          'combined',
+                          plagiarismSelectedAssignmentIds.map((id) =>
+                            latestMergedRowForAssignment(id)
+                          )
+                        ),
+                    },
+                  ]}
+                />
                 <button
                   type="button"
                   onClick={handlePlagiarismCheck}
@@ -3389,12 +3540,19 @@ export default function TeacherDashboard() {
                       plagiarismChecks: similarityChecks,
                       aiDetectionChecks,
                     });
+                    const scoreSummary = summarizeAssignmentDetectionScores(assignmentId, {
+                      plagiarismChecks: similarityChecks,
+                      aiDetectionChecks,
+                    });
+                    const mergedRow = latestMergedRowForAssignment(assignmentId);
                     const subCount = filterSubmissionsForAssignment(
                       plagiarismSubmissionsList.length
                         ? plagiarismSubmissionsList
                         : submissions,
                       assignmentId
                     ).length;
+                    const hasAiReport = Boolean(scoreSummary.latestAiRow);
+                    const hasPlagReport = Boolean(scoreSummary.latestPlagiarismRow);
                     return (
                       <article
                         key={assignmentId}
@@ -3434,6 +3592,12 @@ export default function TeacherDashboard() {
                                 <Clock size={12} aria-hidden="true" />
                                 Due: {asgn.deadline ? new Date(asgn.deadline).toLocaleString() : '—'}
                               </p>
+                              <p className="qc-assignment-card__meta-item text-violet-300 font-bold">
+                                AI Detection: {formatPercentDisplay(scoreSummary.aiProbability, scoreSummary.aiStatus)}
+                              </p>
+                              <p className="qc-assignment-card__meta-item text-teal-300 font-bold">
+                                Plagiarism: {formatPercentDisplay(scoreSummary.similarityPercent, scoreSummary.plagiarismStatus)}
+                              </p>
                             </div>
                           </div>
                         </div>
@@ -3448,14 +3612,81 @@ export default function TeacherDashboard() {
                             {assignmentPlagiarismStatusLabel(checkStatus)}
                           </span>
                           <OverflowMenu
-                            label={`More actions for ${asgn.title || 'assignment'}`}
-                            items={[{
-                              id: `content-check-delete-${assignmentId}`,
-                              label: 'Delete Assignment',
-                              danger: true,
-                              icon: <Trash2 size={14} />,
-                              onSelect: () => handlePlagiarismDeleteAssignment(assignmentId),
-                            }]}
+                            label={`Reports for ${asgn.title || 'assignment'}`}
+                            buttonLabel="Reports"
+                            items={[
+                              {
+                                id: `ai-view-${assignmentId}`,
+                                label: 'AI Report — View',
+                                icon: <Eye size={14} />,
+                                disabled: !hasAiReport,
+                                onSelect: () => viewDetectionReportDetails(mergedRow, 'ai'),
+                              },
+                              {
+                                id: `ai-pdf-${assignmentId}`,
+                                label: 'AI Report — Download PDF',
+                                icon: <Download size={14} />,
+                                disabled: !hasAiReport,
+                                onSelect: () => handleDetectionPdf(mergedRow, 'ai'),
+                              },
+                              {
+                                id: `plag-view-${assignmentId}`,
+                                label: 'Plagiarism Report — View',
+                                icon: <Eye size={14} />,
+                                disabled: !hasPlagReport,
+                                onSelect: () => viewDetectionReportDetails(mergedRow, 'plagiarism'),
+                              },
+                              {
+                                id: `plag-pdf-${assignmentId}`,
+                                label: 'Plagiarism Report — Download PDF',
+                                icon: <Download size={14} />,
+                                disabled: !hasPlagReport,
+                                onSelect: () => handleDetectionPdf(mergedRow, 'plagiarism'),
+                              },
+                              {
+                                id: `combined-view-${assignmentId}`,
+                                label: 'Combined Report — View',
+                                icon: <Eye size={14} />,
+                                disabled: !(hasAiReport || hasPlagReport),
+                                onSelect: () => viewDetectionReportDetails(mergedRow, 'combined'),
+                              },
+                              {
+                                id: `combined-pdf-${assignmentId}`,
+                                label: 'Combined Report — Download PDF',
+                                icon: <Download size={14} />,
+                                disabled: !(hasAiReport || hasPlagReport),
+                                onSelect: () => handleDetectionPdf(mergedRow, 'combined'),
+                              },
+                              {
+                                id: `print-${assignmentId}`,
+                                label: 'Print Combined Report',
+                                icon: <Printer size={14} />,
+                                disabled: !(hasAiReport || hasPlagReport),
+                                onSelect: () => handleDetectionPrint(mergedRow, 'combined'),
+                              },
+                              {
+                                id: `share-${assignmentId}`,
+                                label: 'Share Combined Report',
+                                icon: <Share2 size={14} />,
+                                disabled: !(hasAiReport || hasPlagReport),
+                                onSelect: () => handleDetectionShare(mergedRow, 'combined'),
+                              },
+                              {
+                                id: `send-combined-${assignmentId}`,
+                                label: 'Send Combined Report',
+                                icon: <Send size={14} />,
+                                disabled: !(hasAiReport && hasPlagReport),
+                                onSelect: () =>
+                                  confirmAndSendDetectionReports('combined', [mergedRow]),
+                              },
+                              {
+                                id: `content-check-delete-${assignmentId}`,
+                                label: 'Delete Assignment',
+                                danger: true,
+                                icon: <Trash2 size={14} />,
+                                onSelect: () => handlePlagiarismDeleteAssignment(assignmentId),
+                              },
+                            ]}
                           />
                         </div>
                       </article>
@@ -3506,20 +3737,20 @@ export default function TeacherDashboard() {
           </div>
         )}
 
-        {/* ══ CONTENT CHECK HISTORY TAB ══ */}
+        {/* ══ DETECTION HISTORY TAB ══ */}
         {activeTab === 'contentCheckHistory' && (
           <div className="qc-plagiarism-page animate-in fade-in duration-500 space-y-5">
             <header className="qc-submissions-header">
               <div className="qc-submissions-header__copy">
                 <div className="qc-submissions-header__title-row">
                   <History size={22} className="qc-submissions-header__icon" aria-hidden="true" />
-                  <h1 className="qc-page-title">Content Check History</h1>
+                  <h1 className="qc-page-title">Detection History</h1>
                 </div>
                 <p className="qc-page-subtitle max-w-2xl">
-                  AI Detection and Plagiarism check records from your Content Check runs. Gemini assignment evaluations are listed separately under AI Evaluation History.
+                  AI Detection and Plagiarism check records from your Plagiarism & AI Detection runs. Gemini assignment evaluation remains available from Submissions.
                 </p>
               </div>
-              <div className="qc-submissions-toolbar">
+              <div className="qc-submissions-toolbar flex flex-wrap gap-2">
                 <button
                   type="button"
                   onClick={() => {
@@ -3532,6 +3763,49 @@ export default function TeacherDashboard() {
                   {(similarityLoading || plagiarismDataLoading) ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
                   Refresh
                 </button>
+                <OverflowMenu
+                  label="Send selected detection reports"
+                  buttonLabel={sendingDetectionReports ? 'Sending…' : 'Send Report'}
+                  disabled={sendingDetectionReports || !contentHistorySelectedIds.length}
+                  items={[
+                    {
+                      id: 'hist-send-ai',
+                      label: 'Send AI Reports',
+                      icon: <Send size={14} />,
+                      onSelect: () =>
+                        confirmAndSendDetectionReports(
+                          'ai',
+                          filteredContentCheckHistory.filter((row) =>
+                            contentHistorySelectedIds.includes(String(row.id))
+                          )
+                        ),
+                    },
+                    {
+                      id: 'hist-send-plag',
+                      label: 'Send Plagiarism Reports',
+                      icon: <Send size={14} />,
+                      onSelect: () =>
+                        confirmAndSendDetectionReports(
+                          'plagiarism',
+                          filteredContentCheckHistory.filter((row) =>
+                            contentHistorySelectedIds.includes(String(row.id))
+                          )
+                        ),
+                    },
+                    {
+                      id: 'hist-send-combined',
+                      label: 'Send Combined Reports',
+                      icon: <Send size={14} />,
+                      onSelect: () =>
+                        confirmAndSendDetectionReports(
+                          'combined',
+                          filteredContentCheckHistory.filter((row) =>
+                            contentHistorySelectedIds.includes(String(row.id))
+                          )
+                        ),
+                    },
+                  ]}
+                />
                 <button
                   type="button"
                   className="qc-btn qc-btn-secondary"
@@ -3541,7 +3815,7 @@ export default function TeacherDashboard() {
                     similarityLoading ||
                     (similarityChecks.length === 0 && aiDetectionChecks.length === 0)
                   }
-                  aria-label="Clear content check history"
+                  aria-label="Clear detection history"
                 >
                   {clearingPlagiarismHistory ? (
                     <Loader2 size={14} className="animate-spin" aria-hidden="true" />
@@ -3569,7 +3843,7 @@ export default function TeacherDashboard() {
               </div>
             ) : null}
 
-            <div className="qc-submissions-filters" role="search" aria-label="Filter content check history">
+            <div className="qc-submissions-filters" role="search" aria-label="Filter detection history">
               <label className="qc-search-field qc-submissions-filters__search">
                 <Search size={14} className="qc-search-field__icon" aria-hidden="true" />
                 <span className="sr-only">Search by assignment or student</span>
@@ -3633,13 +3907,40 @@ export default function TeacherDashboard() {
 
             <div className="qc-table-wrap">
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[980px] text-left">
+                <table className="w-full min-w-[1080px] text-left">
                   <thead className="theme-page text-[10px] font-black uppercase text-slate-500 tracking-widest">
                     <tr>
-                      <th className="p-4">Assignment</th>
+                      <th className="p-4">
+                        <input
+                          type="checkbox"
+                          className="qc-check"
+                          aria-label="Select all history rows on this page"
+                          checked={
+                            pagedContentCheckHistory.length > 0 &&
+                            pagedContentCheckHistory.every((row) =>
+                              contentHistorySelectedIds.includes(String(row.id))
+                            )
+                          }
+                          onChange={(e) => {
+                            const pageIds = pagedContentCheckHistory.map((row) =>
+                              String(row.id)
+                            );
+                            if (e.target.checked) {
+                              setContentHistorySelectedIds((prev) => [
+                                ...new Set([...prev.map(String), ...pageIds]),
+                              ]);
+                            } else {
+                              setContentHistorySelectedIds((prev) =>
+                                prev.filter((id) => !pageIds.includes(String(id)))
+                              );
+                            }
+                          }}
+                        />
+                      </th>
                       <th className="p-4">Student</th>
+                      <th className="p-4">Assignment</th>
                       <th className="p-4">Check Type</th>
-                      <th className="p-4">AI Probability</th>
+                      <th className="p-4">AI %</th>
                       <th className="p-4">Plagiarism %</th>
                       <th className="p-4">Checked</th>
                       <th className="p-4">Status</th>
@@ -3649,88 +3950,126 @@ export default function TeacherDashboard() {
                   <tbody className="divide-y divide-slate-800">
                     {similarityLoading && (
                       <tr>
-                        <td colSpan="8" className="p-12 text-center text-slate-500 text-xs">
+                        <td colSpan="9" className="p-12 text-center text-slate-500 text-xs">
                           <Loader2 size={18} className="inline animate-spin mr-2" />
-                          Loading content check history…
+                          Loading detection history…
                         </td>
                       </tr>
                     )}
                     {!similarityLoading && pagedContentCheckHistory.map((row) => {
-                      const detailOpen = String(similarityDetailId) === String(row.id);
+                      const selected = contentHistorySelectedIds.includes(String(row.id));
+                      const hasAny = Boolean(row.aiRow || row.plagiarismRow);
                       return (
-                        <React.Fragment key={String(row.id)}>
-                          <tr>
-                            <td className="p-4 text-sm text-slate-300">{row.assignmentTitle || 'Assignment'}</td>
-                            <td className="p-4 text-sm font-bold text-white">{row.student?.name || 'Student'}</td>
-                            <td className="p-4 text-xs text-slate-400">{contentCheckTypeLabel(row.checkType)}</td>
-                            <td className="p-4 text-sm font-black">
-                              {row.aiProbability != null ? `${row.aiProbability}%` : '—'}
-                            </td>
-                            <td className="p-4 text-sm font-black">
-                              {row.similarityPercent != null ? `${row.similarityPercent}%` : '—'}
-                            </td>
-                            <td className="p-4 text-xs text-slate-400 whitespace-nowrap">
-                              {formatPlagiarismDate(row.requestedAt)}
-                            </td>
-                            <td className="p-4">
-                              <span className={`inline-flex px-2 py-1 rounded text-[10px] font-black ${similarityStatusClass(row.status)}`}>
-                                {similarityStatusLabel(row.status)}
-                              </span>
-                            </td>
-                            <td className="p-4">
-                              <div className="flex flex-wrap gap-2">
-                                <button
-                                  type="button"
-                                  className="qc-btn qc-btn-ghost text-[10px]"
-                                  onClick={() =>
-                                    setSimilarityDetailId(detailOpen ? null : row.id)
-                                  }
-                                >
-                                  {detailOpen ? 'Hide' : 'View Report'}
-                                </button>
-                                <button
-                                  type="button"
-                                  className="qc-btn qc-btn-secondary text-[10px]"
-                                  onClick={() => {
-                                    const target = row.plagiarismRow || row.aiRow;
-                                    if (target?.reportAvailable && target.status === 'completed') {
-                                      if (row.plagiarismRow) handleOpenProviderReport(row.plagiarismRow);
-                                      else alert('No provider report is available for this check yet.');
-                                    } else {
-                                      alert('No provider report is available for this check yet.');
-                                    }
-                                  }}
-                                >
-                                  <Download size={12} /> Download Report
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                          {detailOpen && (
-                            <tr>
-                              <td colSpan="8" className="px-4 pb-4">
-                                <div className="rounded-xl border border-[var(--border)] p-4 space-y-2 text-xs theme-muted">
-                                  {row.plagiarismRow?.errorMessage ? (
-                                    <p className="text-amber-200">{row.plagiarismRow.errorMessage}</p>
-                                  ) : null}
-                                  {row.aiRow?.errorMessage ? (
-                                    <p className="text-amber-200">{row.aiRow.errorMessage}</p>
-                                  ) : null}
-                                  <p>
-                                    Scores appear only when a connected provider returns completed results. Local peer-comparison and Gemini grading scores are never shown here.
-                                  </p>
-                                </div>
-                              </td>
-                            </tr>
-                          )}
-                        </React.Fragment>
+                        <tr key={String(row.id)}>
+                          <td className="p-4">
+                            <input
+                              type="checkbox"
+                              className="qc-check"
+                              aria-label={`Select detection row for ${row.student?.name || 'student'}`}
+                              checked={selected}
+                              onChange={() =>
+                                setContentHistorySelectedIds((prev) =>
+                                  selected
+                                    ? prev.filter((id) => String(id) !== String(row.id))
+                                    : [...prev.map(String), String(row.id)]
+                                )
+                              }
+                            />
+                          </td>
+                          <td className="p-4 text-sm font-bold text-white">{row.student?.name || 'Student'}</td>
+                          <td className="p-4 text-sm text-slate-300">{row.assignmentTitle || 'Assignment'}</td>
+                          <td className="p-4 text-xs text-slate-400">{contentCheckTypeLabel(row.checkType)}</td>
+                          <td className="p-4 text-sm font-black text-violet-300">
+                            {row.aiProbability != null ? `${row.aiProbability}%` : '—'}
+                          </td>
+                          <td className="p-4 text-sm font-black text-teal-300">
+                            {row.similarityPercent != null ? `${row.similarityPercent}%` : '—'}
+                          </td>
+                          <td className="p-4 text-xs text-slate-400 whitespace-nowrap">
+                            {formatPlagiarismDate(row.requestedAt)}
+                          </td>
+                          <td className="p-4">
+                            <span className={`inline-flex px-2 py-1 rounded text-[10px] font-black ${similarityStatusClass(row.status)}`}>
+                              {similarityStatusLabel(row.status)}
+                            </span>
+                          </td>
+                          <td className="p-4">
+                            <OverflowMenu
+                              label={`Report actions for ${row.student?.name || 'student'}`}
+                              items={[
+                                {
+                                  id: `hist-view-${row.id}`,
+                                  label: 'View Report',
+                                  icon: <Eye size={14} />,
+                                  disabled: !hasAny,
+                                  onSelect: () => viewDetectionReportDetails(row, 'combined'),
+                                },
+                                {
+                                  id: `hist-pdf-${row.id}`,
+                                  label: 'Download PDF',
+                                  icon: <Download size={14} />,
+                                  disabled: !hasAny,
+                                  onSelect: () => handleDetectionPdf(row, 'combined'),
+                                },
+                                {
+                                  id: `hist-print-${row.id}`,
+                                  label: 'Print',
+                                  icon: <Printer size={14} />,
+                                  disabled: !hasAny,
+                                  onSelect: () => handleDetectionPrint(row, 'combined'),
+                                },
+                                {
+                                  id: `hist-share-${row.id}`,
+                                  label: 'Share',
+                                  icon: <Share2 size={14} />,
+                                  disabled: !hasAny,
+                                  onSelect: () => handleDetectionShare(row, 'combined'),
+                                },
+                                {
+                                  id: `hist-send-ai-${row.id}`,
+                                  label: 'Send AI Report',
+                                  icon: <Send size={14} />,
+                                  disabled: !row.aiRow,
+                                  onSelect: () => confirmAndSendDetectionReports('ai', [row]),
+                                },
+                                {
+                                  id: `hist-send-plag-${row.id}`,
+                                  label: 'Send Plagiarism Report',
+                                  icon: <Send size={14} />,
+                                  disabled: !row.plagiarismRow,
+                                  onSelect: () =>
+                                    confirmAndSendDetectionReports('plagiarism', [row]),
+                                },
+                                {
+                                  id: `hist-send-combined-${row.id}`,
+                                  label: 'Send Combined Report',
+                                  icon: <Send size={14} />,
+                                  disabled: !(row.aiRow && row.plagiarismRow),
+                                  onSelect: () =>
+                                    confirmAndSendDetectionReports('combined', [row]),
+                                },
+                                {
+                                  id: `hist-provider-${row.id}`,
+                                  label: 'Open Provider Report',
+                                  icon: <ExternalLink size={14} />,
+                                  disabled: !(
+                                    row.plagiarismRow?.reportAvailable &&
+                                    row.plagiarismRow?.status === 'completed'
+                                  ),
+                                  onSelect: () =>
+                                    handleOpenProviderReport(row.plagiarismRow),
+                                },
+                              ]}
+                            />
+                          </td>
+                        </tr>
                       );
                     })}
                     {!similarityLoading &&
                       mergedContentCheckHistory.length === 0 && (
                       <tr>
-                        <td colSpan="8" className="p-12 text-center text-slate-500 text-xs">
-                          No content checks yet. Run checks from Content Check.
+                        <td colSpan="9" className="p-12 text-center text-slate-500 text-xs">
+                          No detection checks yet. Run checks from Plagiarism & AI Detection.
                         </td>
                       </tr>
                     )}
@@ -3738,8 +4077,8 @@ export default function TeacherDashboard() {
                       mergedContentCheckHistory.length > 0 &&
                       filteredContentCheckHistory.length === 0 && (
                       <tr>
-                        <td colSpan="8" className="p-12 text-center text-slate-500 text-xs">
-                          No content checks match your search or filters.
+                        <td colSpan="9" className="p-12 text-center text-slate-500 text-xs">
+                          No detection checks match your search or filters.
                         </td>
                       </tr>
                     )}
@@ -3776,223 +4115,6 @@ export default function TeacherDashboard() {
                       onClick={() =>
                         setContentHistoryPage((p) =>
                           goToNextSubmissionPage(p, contentHistoryTotalPages)
-                        )
-                      }
-                      aria-label="Next page"
-                    >
-                      Next <ChevronRight size={14} aria-hidden="true" />
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* ══ AI EVALUATION HISTORY TAB ══ */}
-        {activeTab === 'aiEvaluationHistory' && (
-          <div className="qc-plagiarism-page animate-in fade-in duration-500 space-y-5">
-            <header className="qc-submissions-header">
-              <div className="qc-submissions-header__copy">
-                <div className="qc-submissions-header__title-row">
-                  <ScanSearch size={22} className="qc-submissions-header__icon" aria-hidden="true" />
-                  <h1 className="qc-page-title">AI Evaluation History</h1>
-                </div>
-                <p className="qc-page-subtitle max-w-2xl">
-                  Gemini assignment evaluations already generated from Submissions. This page does not re-run Gemini or invent scores.
-                </p>
-              </div>
-              <div className="qc-submissions-toolbar">
-                <button
-                  type="button"
-                  onClick={loadEvaluationHistory}
-                  disabled={evaluationHistoryLoading}
-                  className="qc-btn qc-btn-secondary"
-                >
-                  {evaluationHistoryLoading ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
-                  Refresh
-                </button>
-              </div>
-            </header>
-
-            {evaluationHistoryError ? (
-              <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-xs text-red-200" role="alert">
-                {evaluationHistoryError}
-              </div>
-            ) : null}
-
-            <div className="qc-submissions-filters" role="search" aria-label="Filter AI evaluation history">
-              <label className="qc-search-field qc-submissions-filters__search">
-                <Search size={14} className="qc-search-field__icon" aria-hidden="true" />
-                <span className="sr-only">Search by assignment or student</span>
-                <input
-                  type="search"
-                  value={evalHistorySearch}
-                  onChange={(e) => {
-                    setEvalHistorySearch(e.target.value);
-                    setEvalHistoryPage(1);
-                  }}
-                  placeholder="Search by assignment or student"
-                  className="qc-search-field__input"
-                />
-              </label>
-              <select
-                className="qc-submissions-filter-select"
-                value={evalHistoryAssignmentFilter}
-                aria-label="Filter by assignment"
-                onChange={(e) => {
-                  setEvalHistoryAssignmentFilter(e.target.value);
-                  setEvalHistoryPage(1);
-                }}
-              >
-                <option value="all">All Assignments</option>
-                {assignments.map((asgn) => (
-                  <option key={`eval-${String(asgn._id)}`} value={String(asgn._id)}>
-                    {asgn.title || 'Untitled assignment'}
-                  </option>
-                ))}
-              </select>
-              <select
-                className="qc-submissions-filter-select"
-                value={evalHistoryStatusFilter}
-                aria-label="Filter by publication status"
-                onChange={(e) => {
-                  setEvalHistoryStatusFilter(e.target.value);
-                  setEvalHistoryPage(1);
-                }}
-              >
-                <option value="all">All Publication Statuses</option>
-                <option value="published">Published</option>
-                <option value="unpublished">Unpublished</option>
-                <option value="ai_graded">AI Graded</option>
-              </select>
-            </div>
-
-            <div className="qc-table-wrap">
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[980px] text-left">
-                  <thead className="theme-page text-[10px] font-black uppercase text-slate-500 tracking-widest">
-                    <tr>
-                      <th className="p-4">Assignment</th>
-                      <th className="p-4">Student</th>
-                      <th className="p-4">Evaluation Type</th>
-                      <th className="p-4">AI Model</th>
-                      <th className="p-4">Score</th>
-                      <th className="p-4">Max</th>
-                      <th className="p-4">Evaluated</th>
-                      <th className="p-4">Publication</th>
-                      <th className="p-4">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-800">
-                    {evaluationHistoryLoading && (
-                      <tr>
-                        <td colSpan="9" className="p-12 text-center text-slate-500 text-xs">
-                          <Loader2 size={18} className="inline animate-spin mr-2" />
-                          Loading AI evaluation history…
-                        </td>
-                      </tr>
-                    )}
-                    {!evaluationHistoryLoading && pagedEvaluationHistory.map((row) => (
-                      <tr key={String(row._id || row.submissionId)}>
-                        <td className="p-4 text-sm text-slate-300">{row.assignmentTitle || 'Assignment'}</td>
-                        <td className="p-4 text-sm font-bold text-white">{row.student?.name || 'Student'}</td>
-                        <td className="p-4 text-xs text-slate-400">{row.evaluationType || 'Gemini AI Evaluation'}</td>
-                        <td className="p-4 text-xs text-slate-400">{row.aiModel || 'Gemini'}</td>
-                        <td className="p-4 text-sm font-black text-white">
-                          {row.aiScore != null ? row.aiScore : '—'}
-                        </td>
-                        <td className="p-4 text-sm text-slate-400">
-                          {row.maxScore != null ? row.maxScore : '—'}
-                        </td>
-                        <td className="p-4 text-xs text-slate-400 whitespace-nowrap">
-                          {formatPlagiarismDate(row.evaluatedAt || row.createdAt)}
-                        </td>
-                        <td className="p-4">
-                          <span className={`inline-flex px-2 py-1 rounded text-[10px] font-black ${
-                            row.publicationStatus === 'published'
-                              ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
-                              : 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
-                          }`}>
-                            {row.publicationStatus === 'published' ? 'Published' : 'Unpublished'}
-                          </span>
-                        </td>
-                        <td className="p-4">
-                          <div className="flex flex-wrap gap-2">
-                            <button
-                              type="button"
-                              className="qc-btn qc-btn-ghost text-[10px]"
-                              onClick={() => {
-                                const submission =
-                                  submissions.find((s) => String(s._id) === String(row.submissionId || row._id)) ||
-                                  { _id: row.submissionId || row._id, student: row.student, assignment: { title: row.assignmentTitle, points: row.maxScore }, aiScore: row.aiScore, status: row.status };
-                                openReviewModal(submission);
-                              }}
-                            >
-                              <Eye size={12} /> View Details
-                            </button>
-                            <button
-                              type="button"
-                              className="qc-btn qc-btn-secondary text-[10px]"
-                              disabled
-                              title="Download Report is not available for Gemini evaluation history yet."
-                            >
-                              <Download size={12} /> Download Report
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                    {!evaluationHistoryLoading &&
-                      evaluationHistory.length === 0 && (
-                      <tr>
-                        <td colSpan="9" className="p-12 text-center text-slate-500 text-xs">
-                          No Gemini AI evaluations yet. Run AI Evaluate from Submissions.
-                        </td>
-                      </tr>
-                    )}
-                    {!evaluationHistoryLoading &&
-                      evaluationHistory.length > 0 &&
-                      filteredEvaluationHistory.length === 0 && (
-                      <tr>
-                        <td colSpan="9" className="p-12 text-center text-slate-500 text-xs">
-                          No evaluations match your search or filters.
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-              {filteredEvaluationHistory.length > 0 && (
-                <div className="qc-submissions-pagination" data-testid="qc-ai-evaluation-history-pagination">
-                  <p className="qc-submissions-pagination__meta">
-                    Showing {evalHistoryRange.from}–{evalHistoryRange.to} of{' '}
-                    {evalHistoryRange.total}
-                  </p>
-                  <div className="qc-submissions-pagination__controls">
-                    <button
-                      type="button"
-                      className="qc-btn qc-btn-ghost"
-                      disabled={safeEvalHistoryPage <= 1}
-                      onClick={() =>
-                        setEvalHistoryPage((p) =>
-                          goToPreviousSubmissionPage(p, evalHistoryTotalPages)
-                        )
-                      }
-                      aria-label="Previous page"
-                    >
-                      <ChevronLeft size={14} aria-hidden="true" /> Previous
-                    </button>
-                    <span className="qc-submissions-pagination__page">
-                      {safeEvalHistoryPage} / {evalHistoryTotalPages}
-                    </span>
-                    <button
-                      type="button"
-                      className="qc-btn qc-btn-ghost"
-                      disabled={safeEvalHistoryPage >= evalHistoryTotalPages}
-                      onClick={() =>
-                        setEvalHistoryPage((p) =>
-                          goToNextSubmissionPage(p, evalHistoryTotalPages)
                         )
                       }
                       aria-label="Next page"

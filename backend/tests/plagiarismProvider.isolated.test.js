@@ -118,7 +118,7 @@ describe("Provider-agnostic plagiarism architecture (isolated)", () => {
   it("Teacher Content Check UI does not render local Jaccard as provider scores", () => {
     const dash = fs.readFileSync(teacherDashPath, "utf8");
     assert.match(dash, /Provider Not Connected|provider_not_connected|PROVIDER_NOT_CONNECTED/);
-    assert.match(dash, /Content Check \(AI Detection & Plagiarism\)/);
+    assert.match(dash, /Plagiarism & AI Detection/);
     assert.match(dash, /CONTENT_CHECK_TYPES|content-check-type/);
     assert.match(dash, /PLAGIARISM_MODES\.EXTERNAL_SOURCES|external_sources/);
     assert.match(dash, /plagiarismSelectedAssignmentIds|plagiarismAssignmentFilter/);

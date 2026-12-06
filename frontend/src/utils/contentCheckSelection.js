@@ -12,7 +12,7 @@ export const CONTENT_CHECK_TYPES = Object.freeze({
 export const CONTENT_CHECK_TYPE_LABELS = Object.freeze({
   [CONTENT_CHECK_TYPES.AI_DETECTION]: "AI Detection",
   [CONTENT_CHECK_TYPES.PLAGIARISM]: "Plagiarism Check",
-  [CONTENT_CHECK_TYPES.BOTH]: "Both (AI Detection + Plagiarism)",
+  [CONTENT_CHECK_TYPES.BOTH]: "Both (AI & Plagiarism)",
 });
 
 export function isValidContentCheckType(value) {
@@ -244,6 +244,62 @@ export function filterEvaluationHistory({
     }
     return true;
   });
+}
+
+/**
+ * Latest real AI / plagiarism percentages for an assignment (never invented).
+ */
+export function summarizeAssignmentDetectionScores(assignmentId, {
+  plagiarismChecks = [],
+  aiDetectionChecks = [],
+} = {}) {
+  const target = String(assignmentId || "").trim();
+  if (!target) {
+    return {
+      aiProbability: null,
+      similarityPercent: null,
+      aiStatus: null,
+      plagiarismStatus: null,
+      latestAiRow: null,
+      latestPlagiarismRow: null,
+    };
+  }
+
+  const sortNewest = (a, b) => {
+    const aMs = new Date(a?.requestedAt || a?.createdAt || 0).getTime();
+    const bMs = new Date(b?.requestedAt || b?.createdAt || 0).getTime();
+    return (Number.isFinite(bMs) ? bMs : 0) - (Number.isFinite(aMs) ? aMs : 0);
+  };
+
+  const matchAssignment = (row) =>
+    String(row?.assignment?._id || row?.assignment || row?.assignmentId || "") ===
+    target;
+
+  const latestAi = (Array.isArray(aiDetectionChecks) ? aiDetectionChecks : [])
+    .filter(matchAssignment)
+    .sort(sortNewest)[0] || null;
+  const latestPlag = (Array.isArray(plagiarismChecks) ? plagiarismChecks : [])
+    .filter(matchAssignment)
+    .sort(sortNewest)[0] || null;
+
+  return {
+    aiProbability:
+      latestAi?.status === "completed" &&
+      latestAi?.aiProbability != null &&
+      Number.isFinite(Number(latestAi.aiProbability))
+        ? Number(latestAi.aiProbability)
+        : null,
+    similarityPercent:
+      latestPlag?.status === "completed" &&
+      latestPlag?.similarityPercent != null &&
+      Number.isFinite(Number(latestPlag.similarityPercent))
+        ? Number(latestPlag.similarityPercent)
+        : null,
+    aiStatus: latestAi?.status || null,
+    plagiarismStatus: latestPlag?.status || null,
+    latestAiRow: latestAi,
+    latestPlagiarismRow: latestPlag,
+  };
 }
 
 export function deriveAssignmentContentCheckStatus(assignmentId, {
