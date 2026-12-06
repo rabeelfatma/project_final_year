@@ -20,6 +20,16 @@ const PROFILE_PICTURE_MIME_TYPES = Object.freeze([
   "image/webp",
 ]);
 
+/** Normalize browser/OS aliases (e.g. image/jpg) to canonical MIME types. */
+function normalizeProfilePictureMime(mimetype) {
+  const type = String(mimetype || "")
+    .split(";")[0]
+    .trim()
+    .toLowerCase();
+  if (type === "image/jpg") return "image/jpeg";
+  return type;
+}
+
 function startsWith(buffer, bytes) {
   if (!buffer || buffer.length < bytes.length) return false;
   for (let i = 0; i < bytes.length; i += 1) {
@@ -46,10 +56,7 @@ function detectImageKind(buffer) {
 }
 
 function mimeMatchesKind(mime, kind) {
-  const type = String(mime || "")
-    .split(";")[0]
-    .trim()
-    .toLowerCase();
+  const type = normalizeProfilePictureMime(mime);
   if (!PROFILE_PICTURE_MIME_TYPES.includes(type)) return false;
   if (kind === "jpeg") return type === "image/jpeg";
   if (kind === "png") return type === "image/png";
@@ -113,7 +120,41 @@ function validateProfilePictureBytes(buffer, { originalname = "", mimetype = "" 
 }
 
 /**
- * Validate a multer file (disk path or in-memory buffer).
+ * Load bytes from a multer file whether it is in-memory, on local disk, or
+ * already persisted to object storage under a relative uploads/ key.
+ */
+async function readProfilePictureBuffer(file) {
+  if (file?.buffer && file.buffer.length) {
+    return file.buffer;
+  }
+
+  const candidate = String(file?.path || file?.storedPath || "").trim();
+  if (!candidate) return null;
+
+  // Absolute / relative local disk paths (classic multer.diskStorage).
+  try {
+    if (fs.existsSync(candidate)) {
+      return await fs.promises.readFile(candidate);
+    }
+  } catch {
+    /* fall through to storedFiles */
+  }
+
+  // Relative keys like uploads/profilePictures/<file> (R2 or local root).
+  if (candidate.includes("uploads/") || candidate.startsWith("uploads\\")) {
+    try {
+      const storedFiles = require("./storedFiles");
+      return await storedFiles.readBuffer(candidate.replace(/\\/g, "/"));
+    } catch {
+      return null;
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Validate a multer file (memory buffer, disk path, or stored uploads/ key).
  */
 async function validateProfilePictureUpload(file) {
   if (!file) return { ok: true, file: null };
@@ -134,22 +175,18 @@ async function validateProfilePictureUpload(file) {
     };
   }
 
-  let buffer = file.buffer;
-  if ((!buffer || !buffer.length) && file.path) {
-    try {
-      buffer = await fs.promises.readFile(file.path);
-    } catch {
-      return {
-        ok: false,
-        code: "PROFILE_PICTURE_CORRUPT",
-        message: "The uploaded image is invalid or corrupted.",
-      };
-    }
+  const buffer = await readProfilePictureBuffer(file);
+  if (!buffer || !buffer.length) {
+    return {
+      ok: false,
+      code: "PROFILE_PICTURE_CORRUPT",
+      message: "The uploaded image is invalid or corrupted.",
+    };
   }
 
   return validateProfilePictureBytes(buffer, {
     originalname: file.originalname || file.filename || "",
-    mimetype: file.mimetype || "",
+    mimetype: normalizeProfilePictureMime(file.mimetype) || file.mimetype || "",
   });
 }
 
@@ -158,11 +195,7 @@ function isAllowedProfilePictureExtension(filename) {
 }
 
 function isAllowedProfilePictureMime(mimetype) {
-  const type = String(mimetype || "")
-    .split(";")[0]
-    .trim()
-    .toLowerCase();
-  return PROFILE_PICTURE_MIME_TYPES.includes(type);
+  return PROFILE_PICTURE_MIME_TYPES.includes(normalizeProfilePictureMime(mimetype));
 }
 
 /** Unique server-side name; extension taken from allowlisted original only. */
@@ -180,9 +213,11 @@ module.exports = {
   PROFILE_PICTURE_EXTENSIONS,
   PROFILE_PICTURE_MIME_TYPES,
   detectImageKind,
+  normalizeProfilePictureMime,
   validateProfilePictureBytes,
   validateProfilePictureUpload,
   isAllowedProfilePictureExtension,
   isAllowedProfilePictureMime,
   makeSafeProfileFilename,
+  readProfilePictureBuffer,
 };

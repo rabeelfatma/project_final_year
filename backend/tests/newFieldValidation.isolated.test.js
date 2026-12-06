@@ -23,6 +23,8 @@ const {
   MAX_PROFILE_PICTURE_BYTES,
   PROFILE_PICTURE_EXTENSIONS,
   validateProfilePictureBytes,
+  validateProfilePictureUpload,
+  isAllowedProfilePictureMime,
   makeSafeProfileFilename,
 } = require("../utils/profilePictureValidation");
 const {
@@ -456,6 +458,59 @@ describe("Profile picture validation", () => {
     );
     assert.equal(oversized.ok, false);
     assert.equal(oversized.message, "Profile picture must not exceed 5 MB.");
+  });
+
+  it("accepts image/jpg MIME alias and in-memory multer buffers after R2 persist", async () => {
+    assert.equal(isAllowedProfilePictureMime("image/jpg"), true);
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46]);
+    const alias = validateProfilePictureBytes(jpeg, {
+      originalname: "avatar.jpg",
+      mimetype: "image/jpg",
+    });
+    assert.equal(alias.ok, true);
+
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const webp = Buffer.from([
+      0x52, 0x49, 0x46, 0x46, 0x00, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50,
+    ]);
+
+    for (const sample of [
+      {
+        buffer: jpeg,
+        originalname: "a.jpeg",
+        mimetype: "image/jpeg",
+      },
+      {
+        buffer: png,
+        originalname: "a.png",
+        mimetype: "image/png",
+      },
+      {
+        buffer: webp,
+        originalname: "a.webp",
+        mimetype: "image/webp",
+      },
+    ]) {
+      const ok = await validateProfilePictureUpload({
+        ...sample,
+        size: sample.buffer.length,
+        // Simulate R2 multer settle: relative key path, bytes retained on file.
+        path: `uploads/profilePictures/${sample.originalname}`,
+        storage: "r2",
+      });
+      assert.equal(ok.ok, true, sample.originalname);
+    }
+
+    const spoof = await validateProfilePictureUpload({
+      buffer: Buffer.from("not-an-image"),
+      size: 12,
+      originalname: "fake.jpg",
+      mimetype: "image/jpeg",
+      path: "uploads/profilePictures/fake.jpg",
+      storage: "r2",
+    });
+    assert.equal(spoof.ok, false);
+    assert.match(spoof.message, /invalid or corrupted/i);
   });
 
   it("generates safe unique filenames without trusting original path", () => {

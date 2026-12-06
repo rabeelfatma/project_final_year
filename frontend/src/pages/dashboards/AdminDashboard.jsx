@@ -28,10 +28,22 @@ import {
   submissionPageMeta,
   submissionsTotalPages,
 } from '../../utils/submissionsPagination';
+import {
+  downloadStudentRegistrationProfile,
+  printStudentRegistrationProfile,
+  shareOrDownloadStudentRegistrationProfile,
+} from '../../utils/studentRegistrationProfile';
+import {
+  downloadTeacherRegistrationProfile,
+  printTeacherRegistrationProfile,
+  shareOrDownloadTeacherRegistrationProfile,
+} from '../../utils/teacherRegistrationProfile';
 
 const API_ORIGIN = getApiOrigin();
 const DIRECTORY_PAGE_SIZE = 8;
 const SEARCH_DEBOUNCE_MS = 300;
+/** Department Distribution is fixed to Vehari (matches backend campus key). */
+const VEHARI_DEPT_CAMPUS = 'Vehari';
 
 const DEPT_CHART_COLORS = [
   'var(--chart-primary)',
@@ -80,8 +92,6 @@ export default function AdminDashboard() {
     totalUsers: 0, totalTeachers: 0, totalStudents: 0, totalAssignments: 0, 
     chartData: [], assignmentBarData: [], pieData: [] 
   });
-  const [deptCampus, setDeptCampus] = useState('all');
-  const [deptCampuses, setDeptCampuses] = useState([]);
   const [deptDistribution, setDeptDistribution] = useState([]);
   const [deptTotalStudents, setDeptTotalStudents] = useState(0);
   const [deptLoading, setDeptLoading] = useState(false);
@@ -120,12 +130,12 @@ export default function AdminDashboard() {
 
   const COLORS = DEPT_CHART_COLORS;
 
-  const fetchDepartmentDistribution = async (campus = deptCampus) => {
+  const fetchDepartmentDistribution = async () => {
     const requestId = ++deptRequestId.current;
     setDeptLoading(true);
     setDeptError('');
     try {
-      const res = await adminService.getDepartmentDistribution(campus);
+      const res = await adminService.getDepartmentDistribution(VEHARI_DEPT_CAMPUS);
       if (requestId !== deptRequestId.current) return;
       const departments = Array.isArray(res?.departments)
         ? res.departments
@@ -134,9 +144,6 @@ export default function AdminDashboard() {
           : [];
       setDeptDistribution(departments);
       setDeptTotalStudents(Number(res?.totalStudents) || 0);
-      if (Array.isArray(res?.campuses) && res.campuses.length) {
-        setDeptCampuses(res.campuses);
-      }
     } catch (err) {
       if (requestId !== deptRequestId.current) return;
       setDeptDistribution([]);
@@ -177,8 +184,8 @@ export default function AdminDashboard() {
 
   useEffect(() => {
     if (activeTab !== 'Dashboard') return;
-    fetchDepartmentDistribution(deptCampus);
-  }, [activeTab, deptCampus]);
+    fetchDepartmentDistribution();
+  }, [activeTab]);
 
   const buildDirectoryParams = () => {
     const params = {
@@ -306,6 +313,17 @@ export default function AdminDashboard() {
     });
   };
 
+  const describeDeleteError = (err) => {
+    const status = err?.response?.status;
+    if (!err?.response) {
+      return "Server unavailable. Nothing was deleted. Connect the API/database and try again.";
+    }
+    if (status === 401 || status === 403) {
+      return err.response?.data?.message || "Not authorized to delete this record.";
+    }
+    return err.response?.data?.message || "Delete failed";
+  };
+
   const handleDelete = async (id) => {
     if (window.confirm("Are you sure you want to delete this?")) {
       try {
@@ -313,16 +331,30 @@ export default function AdminDashboard() {
         else await adminService.deleteUser(id);
         fetchContent();
       } catch (err) {
-        const status = err?.response?.status;
-        if (!err?.response) {
-          alert("Server unavailable. Nothing was deleted. Connect the API/database and try again.");
-        } else if (status === 401 || status === 403) {
-          alert(err.response?.data?.message || "Not authorized to delete this record.");
-        } else {
-          alert(err.response?.data?.message || "Delete failed");
+        alert(describeDeleteError(err));
+      }
+    }
+  };
+
+  /** Bulk delete for Students/Teachers directory (confirmation already shown by panel). */
+  const handleBulkDeleteUsers = async (ids) => {
+    const list = Array.isArray(ids) ? ids.map((id) => String(id)).filter(Boolean) : [];
+    if (!list.length) return { deleted: 0, failed: 0 };
+    let deleted = 0;
+    let failed = 0;
+    for (const id of list) {
+      try {
+        await adminService.deleteUser(id);
+        deleted += 1;
+      } catch (err) {
+        failed += 1;
+        if (failed === 1) {
+          console.error('Bulk delete error:', describeDeleteError(err));
         }
       }
     }
+    await fetchContent();
+    return { deleted, failed };
   };
 
   const handleLogout = () => {
@@ -492,30 +524,11 @@ export default function AdminDashboard() {
               </div>
 
               <div className="qc-card qc-overview__panel">
-                <div className="flex flex-wrap items-start justify-between gap-2 mb-2">
-                  <div>
-                    <h3 className="qc-section-title">Department Distribution</h3>
-                    <p className="text-xs theme-muted mt-0.5">
-                      Approved students by department
-                    </p>
-                  </div>
-                  <label className="sr-only" htmlFor="dept-campus-filter">
-                    Campus
-                  </label>
-                  <select
-                    id="dept-campus-filter"
-                    className="qc-toolbar-select max-w-[11rem]"
-                    value={deptCampus}
-                    onChange={(e) => setDeptCampus(e.target.value)}
-                    disabled={deptLoading && deptCampuses.length === 0}
-                  >
-                    <option value="all">All Campuses</option>
-                    {deptCampuses.map((campus) => (
-                      <option key={campus} value={campus}>
-                        {campus} Campus
-                      </option>
-                    ))}
-                  </select>
+                <div className="mb-2">
+                  <h3 className="qc-section-title">Department Distribution</h3>
+                  <p className="text-xs theme-muted mt-0.5">
+                    Approved students at Vehari Campus by department
+                  </p>
                 </div>
                 <div className="qc-overview__plot">
                   {deptLoading ? (
@@ -528,7 +541,7 @@ export default function AdminDashboard() {
                     </div>
                   ) : deptTotalStudents === 0 || deptDistribution.length === 0 ? (
                     <div className="absolute inset-0 flex items-center justify-center px-4 text-center text-sm theme-muted">
-                      No registered students found
+                      No approved students at Vehari Campus yet
                     </div>
                   ) : (
                     <>
@@ -640,6 +653,7 @@ export default function AdminDashboard() {
             onQueryChange={setDirectoryQuery}
             onPageChange={setDirectoryPage}
             onDelete={handleDelete}
+            onBulkDelete={handleBulkDeleteUsers}
             onViewDetails={(item) =>
               setRecordDetailModal({
                 ...item,
@@ -892,12 +906,259 @@ function accountStatusLabel(user) {
   return 'Approved';
 }
 
+function DetailSection({ title, children }) {
+  return (
+    <section className="qc-detail-section mb-4">
+      <h3 className="qc-stat-label mb-2">{title}</h3>
+      <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">{children}</dl>
+    </section>
+  );
+}
+
+function DetailField({ label, value, emphasize = false, wide = false }) {
+  return (
+    <div className={wide ? 'sm:col-span-2' : undefined}>
+      <dt className="qc-stat-label">{label}</dt>
+      <dd className={emphasize ? 'font-semibold' : undefined}>{value}</dd>
+    </div>
+  );
+}
+
+function DirectoryToast({ toast, onDismiss }) {
+  useEffect(() => {
+    if (!toast) return undefined;
+    const timer = window.setTimeout(() => onDismiss?.(), 3200);
+    return () => window.clearTimeout(timer);
+  }, [toast, onDismiss]);
+
+  if (!toast?.message) return null;
+  return (
+    <div
+      className={`qc-directory-toast qc-directory-toast--${toast.variant || 'info'}`}
+      role="status"
+      aria-live="polite"
+    >
+      <span>{toast.message}</span>
+      <button
+        type="button"
+        className="qc-directory-toast__close"
+        onClick={() => onDismiss?.()}
+        aria-label="Dismiss notification"
+      >
+        <X size={14} aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
+
+function applyShareResultToast(result, showToast) {
+  if (!result || typeof showToast !== 'function') return;
+  if (result.mode === 'cancelled' || result.toast === 'none') return;
+  if (result.mode === 'shared') {
+    showToast('Share completed', 'success');
+    return;
+  }
+  if (!result.message) return;
+  const variant =
+    result.toast === 'error' || result.ok === false
+      ? 'error'
+      : result.toast === 'success'
+        ? 'success'
+        : 'info';
+  showToast(result.message, variant);
+}
+
 function RegistrationProfileDetails({ user }) {
   if (!user) return null;
   const isStudent = user.role === 'student';
   const isTeacher = user.role === 'teacher';
   const teaching = Array.isArray(user.teachingInformation) ? user.teachingInformation : [];
   const picture = profilePictureUrl(user.profilePicture);
+
+  if (isStudent) {
+    return (
+      <div className="mb-2">
+        <DetailSection title="Personal Information">
+          <DetailField label="Full Name" value={displayOrNA(user.name)} emphasize />
+          <DetailField
+            label="Email"
+            value={<span className="break-all">{displayOrNA(user.email)}</span>}
+          />
+          <DetailField label="Account Status" value={accountStatusLabel(user)} emphasize />
+          <DetailField
+            label="Email Verification Status"
+            value={user.emailVerified === true ? 'Verified' : 'Unverified'}
+          />
+          <div className="sm:col-span-2">
+            <dt className="qc-stat-label mb-1">Profile Picture</dt>
+            <dd>
+              {picture ? (
+                <img
+                  src={picture}
+                  alt=""
+                  className="w-16 h-16 rounded-qc object-cover border"
+                  style={{ borderColor: 'var(--border)' }}
+                />
+              ) : (
+                <span className="theme-muted">N/A</span>
+              )}
+            </dd>
+          </div>
+        </DetailSection>
+        <DetailSection title="Registration Information">
+          <DetailField
+            label="Registration Number"
+            value={displayOrNA(user.registrationNumber)}
+            emphasize
+          />
+          <DetailField label="Campus" value={displayOrNA(user.campus)} />
+          <DetailField label="Department" value={displayOrNA(user.department)} />
+        </DetailSection>
+        <DetailSection title="Academic Information">
+          <DetailField
+            label="Program"
+            value={displayOrNA(user.program || user.degreeProgram)}
+          />
+          <DetailField
+            label="Degree Program"
+            value={displayOrNA(user.degreeProgram || user.program)}
+          />
+          <DetailField
+            label="Academic Session"
+            value={displayOrNA(user.academicSession)}
+          />
+          <DetailField label="Batch" value={displayOrNA(user.batch)} />
+          <DetailField
+            label="Current Semester"
+            value={displayOrNA(user.currentSemester)}
+          />
+          <DetailField label="Section" value={displayOrNA(user.section)} />
+        </DetailSection>
+      </div>
+    );
+  }
+
+  if (isTeacher) {
+    return (
+      <div className="mb-2">
+        <DetailSection title="Personal Information">
+          <DetailField label="Full Name" value={displayOrNA(user.name)} emphasize />
+          <DetailField
+            label="Email"
+            value={<span className="break-all">{displayOrNA(user.email)}</span>}
+          />
+          <DetailField
+            label="Contact Number"
+            value={displayOrNA(user.contactNumber)}
+            wide
+          />
+          <DetailField label="Account Status" value={accountStatusLabel(user)} emphasize />
+          <DetailField
+            label="Email Verification Status"
+            value={user.emailVerified === true ? 'Verified' : 'Unverified'}
+          />
+          <div className="sm:col-span-2">
+            <dt className="qc-stat-label mb-1">Profile Picture</dt>
+            <dd>
+              {picture ? (
+                <img
+                  src={picture}
+                  alt=""
+                  className="w-16 h-16 rounded-qc object-cover border"
+                  style={{ borderColor: 'var(--border)' }}
+                />
+              ) : (
+                <span className="theme-muted">N/A</span>
+              )}
+            </dd>
+          </div>
+        </DetailSection>
+        <DetailSection title="Employment Information">
+          <DetailField
+            label="Faculty / Employee ID"
+            value={displayOrNA(user.facultyEmployeeId)}
+            emphasize
+          />
+          <DetailField label="Campus" value={displayOrNA(user.campus)} />
+          <DetailField label="Department" value={displayOrNA(user.department)} />
+          <DetailField label="Designation" value={displayOrNA(user.designation)} />
+        </DetailSection>
+        <DetailSection title="Teaching Information">
+          <div className="sm:col-span-2">
+            <p className="text-xs theme-muted mb-2">
+              Each entry is independent and may target a different department or section
+              within the same campus.
+            </p>
+            {teaching.length > 0 ? (
+              <ul className="space-y-3 max-h-72 overflow-y-auto text-sm pr-1">
+                {teaching.map((entry, idx) => {
+                  const courseCode =
+                    entry.courseCode || entry.code || entry.course_code || '';
+                  return (
+                    <li
+                      key={`${courseCode || 'course'}-${entry.department || 'dept'}-${entry.section || 'sec'}-${idx}`}
+                      className="rounded-lg border border-[var(--border)] px-3 py-2.5"
+                    >
+                      <p className="font-semibold mb-2">Entry {idx + 1}</p>
+                      <dl className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                        <div>
+                          <dt className="qc-stat-label">Department</dt>
+                          <dd>{displayOrNA(entry.department)}</dd>
+                        </div>
+                        <div>
+                          <dt className="qc-stat-label">Degree Program</dt>
+                          <dd>{displayOrNA(entry.degreeProgram)}</dd>
+                        </div>
+                        <div>
+                          <dt className="qc-stat-label">Semester</dt>
+                          <dd>{displayOrNA(entry.semester)}</dd>
+                        </div>
+                        <div>
+                          <dt className="qc-stat-label">Subject Name</dt>
+                          <dd className="font-semibold">
+                            {displayOrNA(entry.subjectName)}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt className="qc-stat-label">Course Code</dt>
+                          <dd className="font-semibold">{displayOrNA(courseCode)}</dd>
+                        </div>
+                        <div>
+                          <dt className="qc-stat-label">Credit Hours</dt>
+                          <dd>{displayOrNA(entry.creditHours)}</dd>
+                        </div>
+                        <div>
+                          <dt className="qc-stat-label">Course Type</dt>
+                          <dd>
+                            {displayOrNA(
+                              entry.courseTypeLabel ||
+                                (Array.isArray(entry.courseType)
+                                  ? entry.courseType.join(', ')
+                                  : entry.courseType)
+                            )}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt className="qc-stat-label">Section</dt>
+                          <dd>{displayOrNA(entry.section)}</dd>
+                        </div>
+                        <div className="sm:col-span-2">
+                          <dt className="qc-stat-label">Academic Year</dt>
+                          <dd>{displayOrNA(entry.academicYear)}</dd>
+                        </div>
+                      </dl>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="text-sm theme-muted">No teaching entries recorded.</p>
+            )}
+          </div>
+        </DetailSection>
+      </div>
+    );
+  }
 
   return (
     <div className="mb-4">
@@ -911,66 +1172,6 @@ function RegistrationProfileDetails({ user }) {
           <dt className="qc-stat-label">Email Address</dt>
           <dd className="break-all">{displayOrNA(user.email)}</dd>
         </div>
-        {isStudent ? (
-          <>
-            <div>
-              <dt className="qc-stat-label">Registration Number</dt>
-              <dd className="font-semibold">{displayOrNA(user.registrationNumber)}</dd>
-            </div>
-            <div>
-              <dt className="qc-stat-label">Campus</dt>
-              <dd>{displayOrNA(user.campus)}</dd>
-            </div>
-            <div>
-              <dt className="qc-stat-label">Department</dt>
-              <dd>{displayOrNA(user.department)}</dd>
-            </div>
-            <div>
-              <dt className="qc-stat-label">Degree Program</dt>
-              <dd>{displayOrNA(user.degreeProgram || user.program)}</dd>
-            </div>
-            <div>
-              <dt className="qc-stat-label">Academic Session</dt>
-              <dd>{displayOrNA(user.academicSession)}</dd>
-            </div>
-            <div>
-              <dt className="qc-stat-label">Batch</dt>
-              <dd>{displayOrNA(user.batch)}</dd>
-            </div>
-            <div>
-              <dt className="qc-stat-label">Current Semester</dt>
-              <dd>{displayOrNA(user.currentSemester)}</dd>
-            </div>
-            <div>
-              <dt className="qc-stat-label">Section</dt>
-              <dd>{displayOrNA(user.section)}</dd>
-            </div>
-          </>
-        ) : null}
-        {isTeacher ? (
-          <>
-            <div>
-              <dt className="qc-stat-label">Faculty / Employee ID</dt>
-              <dd className="font-semibold">{displayOrNA(user.facultyEmployeeId)}</dd>
-            </div>
-            <div>
-              <dt className="qc-stat-label">Campus</dt>
-              <dd>{displayOrNA(user.campus)}</dd>
-            </div>
-            <div>
-              <dt className="qc-stat-label">Primary Department</dt>
-              <dd>{displayOrNA(user.department)}</dd>
-            </div>
-            <div>
-              <dt className="qc-stat-label">Designation</dt>
-              <dd>{displayOrNA(user.designation)}</dd>
-            </div>
-            <div className="sm:col-span-2">
-              <dt className="qc-stat-label">Contact Number</dt>
-              <dd>{displayOrNA(user.contactNumber)}</dd>
-            </div>
-          </>
-        ) : null}
         <div>
           <dt className="qc-stat-label">Account Status</dt>
           <dd className="font-semibold">{accountStatusLabel(user)}</dd>
@@ -995,80 +1196,15 @@ function RegistrationProfileDetails({ user }) {
           </dd>
         </div>
       </dl>
-      {isTeacher ? (
-        <div className="mt-4">
-          <p className="qc-stat-label mb-2">Teaching Information</p>
-          <p className="text-xs theme-muted mb-2">
-            Each entry is independent and may target a different department or section
-            within the same campus.
-          </p>
-          {teaching.length > 0 ? (
-            <ul className="space-y-3 max-h-72 overflow-y-auto text-sm pr-1">
-              {teaching.map((entry, idx) => {
-                const courseCode = entry.courseCode || entry.code || entry.course_code || "";
-                return (
-                <li
-                  key={`${courseCode || 'course'}-${entry.department || 'dept'}-${entry.section || 'sec'}-${idx}`}
-                  className="rounded-lg border border-[var(--border)] px-3 py-2.5"
-                >
-                  <p className="font-semibold mb-2">
-                    Entry {idx + 1}
-                  </p>
-                  <dl className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                    <div>
-                      <dt className="qc-stat-label">Department</dt>
-                      <dd>{displayOrNA(entry.department)}</dd>
-                    </div>
-                    <div>
-                      <dt className="qc-stat-label">Degree Program</dt>
-                      <dd>{displayOrNA(entry.degreeProgram)}</dd>
-                    </div>
-                    <div>
-                      <dt className="qc-stat-label">Semester</dt>
-                      <dd>{displayOrNA(entry.semester)}</dd>
-                    </div>
-                    <div>
-                      <dt className="qc-stat-label">Subject Name</dt>
-                      <dd className="font-semibold">{displayOrNA(entry.subjectName)}</dd>
-                    </div>
-                    <div>
-                      <dt className="qc-stat-label">Course Code</dt>
-                      <dd className="font-semibold">{displayOrNA(courseCode)}</dd>
-                    </div>
-                    <div>
-                      <dt className="qc-stat-label">Credit Hours</dt>
-                      <dd>{displayOrNA(entry.creditHours)}</dd>
-                    </div>
-                    <div>
-                      <dt className="qc-stat-label">Course Type</dt>
-                      <dd>
-                        {displayOrNA(
-                          entry.courseTypeLabel ||
-                            (Array.isArray(entry.courseType)
-                              ? entry.courseType.join(", ")
-                              : entry.courseType)
-                        )}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="qc-stat-label">Section</dt>
-                      <dd>{displayOrNA(entry.section)}</dd>
-                    </div>
-                    <div className="sm:col-span-2">
-                      <dt className="qc-stat-label">Academic Year</dt>
-                      <dd>{displayOrNA(entry.academicYear)}</dd>
-                    </div>
-                  </dl>
-                </li>
-              );
-              })}
-            </ul>
-          ) : (
-            <p className="text-sm theme-muted">No teaching entries recorded.</p>
-          )}
-        </div>
-      ) : null}
     </div>
+  );
+}
+
+function isDirectoryInteractiveTarget(target) {
+  return Boolean(
+    target?.closest?.(
+      'button, a, input, select, textarea, label, summary, [role="button"], [role="menuitem"], [role="menu"], [role="option"], .qc-directory-teaching, .qc-overflow-menu'
+    )
   );
 }
 
@@ -1084,14 +1220,110 @@ function DirectoryManagementPanel({
   onQueryChange,
   onPageChange,
   onDelete,
+  onBulkDelete,
   onViewDetails,
 }) {
   const isStudent = type === 'Students';
+  const noun = isStudent ? 'student' : 'teacher';
   const hasSearch = Boolean(String(query || '').trim());
   const showPagination = total > 0 && totalPages > 1;
+  const rows = Array.isArray(data) ? data : [];
+
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState(() => new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [toast, setToast] = useState(null);
+
+  const showToast = (message, variant = 'info') => {
+    if (!message) return;
+    setToast({ message, variant, id: Date.now() });
+  };
+
+  useEffect(() => {
+    setSelectionMode(false);
+    setSelectedIds(new Set());
+  }, [type]);
+
+  useEffect(() => {
+    setSelectedIds(new Set());
+  }, [page, query, data]);
+
+  const exitSelectionMode = () => {
+    setSelectionMode(false);
+    setSelectedIds(new Set());
+  };
+
+  const activateSelectionMode = (event) => {
+    if (isDirectoryInteractiveTarget(event.target)) return;
+    setSelectionMode(true);
+  };
+
+  const pageIds = rows.map((row) => String(row._id));
+  const selectedCount = pageIds.filter((id) => selectedIds.has(id)).length;
+  const allPageSelected =
+    pageIds.length > 0 && pageIds.every((id) => selectedIds.has(id));
+
+  const toggleSelectAllPage = () => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (allPageSelected) {
+        pageIds.forEach((id) => next.delete(id));
+      } else {
+        pageIds.forEach((id) => next.add(id));
+      }
+      return next;
+    });
+  };
+
+  const toggleRowSelected = (id) => {
+    const key = String(id);
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  const runBulkDelete = async (ids, confirmMessage) => {
+    if (!ids.length || bulkBusy || typeof onBulkDelete !== 'function') return;
+    if (!window.confirm(confirmMessage)) return;
+    setBulkBusy(true);
+    try {
+      const result = await onBulkDelete(ids);
+      const failed = Number(result?.failed) || 0;
+      const deleted = Number(result?.deleted) || 0;
+      if (failed > 0) {
+        alert(
+          `Deleted ${deleted} ${noun}${deleted === 1 ? '' : 's'}. ${failed} could not be deleted.`
+        );
+      }
+      exitSelectionMode();
+    } catch (err) {
+      alert(err?.message || 'Bulk delete failed.');
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const handleDeleteSelected = () => {
+    const ids = pageIds.filter((id) => selectedIds.has(id));
+    runBulkDelete(
+      ids,
+      `Delete ${ids.length} selected ${noun}${ids.length === 1 ? '' : 's'} on this page? This cannot be undone.`
+    );
+  };
+
+  const handleDeleteAllOnPage = () => {
+    runBulkDelete(
+      pageIds,
+      `Delete all ${pageIds.length} ${noun}${pageIds.length === 1 ? '' : 's'} on this page (page ${page} of the current filtered results)? This cannot be undone.`
+    );
+  };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
+      <DirectoryToast toast={toast} onDismiss={() => setToast(null)} />
       <SearchField
         value={query}
         onChange={onQueryChange}
@@ -1102,17 +1334,64 @@ function DirectoryManagementPanel({
       <p className="text-sm theme-muted">
         {loading
           ? 'Loading…'
-          : `${total} ${isStudent ? 'student' : 'teacher'}${total === 1 ? '' : 's'}`}
+          : `${total} ${noun}${total === 1 ? '' : 's'}`}
+        {!selectionMode ? (
+          <span className="block text-xs mt-0.5">
+            Double-click the table header or empty table area to select records.
+          </span>
+        ) : null}
       </p>
+
+      {selectionMode ? (
+        <div className="qc-directory-selection-bar" role="toolbar" aria-label="Bulk selection">
+          <p className="text-sm font-semibold">
+            {selectedCount} selected on this page
+          </p>
+          <div className="qc-directory-selection-bar__actions">
+            <button
+              type="button"
+              className="qc-btn qc-btn-danger !min-h-8 !px-3 !text-xs"
+              disabled={bulkBusy || selectedCount === 0}
+              onClick={handleDeleteSelected}
+            >
+              Delete Selected
+            </button>
+            <button
+              type="button"
+              className="qc-btn qc-btn-danger !min-h-8 !px-3 !text-xs"
+              disabled={bulkBusy || pageIds.length === 0}
+              onClick={handleDeleteAllOnPage}
+              title="Deletes every record on the current filtered page only"
+            >
+              Delete All
+            </button>
+            <button
+              type="button"
+              className="qc-btn qc-btn-ghost !min-h-8 !px-3 !text-xs"
+              disabled={bulkBusy}
+              onClick={exitSelectionMode}
+            >
+              Exit selection
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       <DirectoryTable
         type={type}
-        data={data}
+        data={rows}
         loading={loading}
         total={total}
         hasSearch={hasSearch}
+        selectionMode={selectionMode}
+        selectedIds={selectedIds}
+        allPageSelected={allPageSelected}
+        onActivateSelection={activateSelectionMode}
+        onToggleSelectAll={toggleSelectAllPage}
+        onToggleRow={toggleRowSelected}
         onDelete={onDelete}
         onViewDetails={onViewDetails}
+        onToast={showToast}
       />
 
       {showPagination ? (
@@ -1124,7 +1403,7 @@ function DirectoryManagementPanel({
             <button
               type="button"
               className="qc-btn qc-btn-ghost"
-              disabled={page <= 1 || loading}
+              disabled={page <= 1 || loading || bulkBusy}
               onClick={() =>
                 onPageChange((current) =>
                   goToPreviousSubmissionPage(current, totalPages)
@@ -1140,7 +1419,7 @@ function DirectoryManagementPanel({
             <button
               type="button"
               className="qc-btn qc-btn-ghost"
-              disabled={page >= totalPages || loading}
+              disabled={page >= totalPages || loading || bulkBusy}
               onClick={() =>
                 onPageChange((current) =>
                   goToNextSubmissionPage(current, totalPages)
@@ -1157,81 +1436,295 @@ function DirectoryManagementPanel({
   );
 }
 
-function DirectoryTable({ type, data, loading, total, hasSearch, onDelete, onViewDetails }) {
+function DirectoryTable({
+  type,
+  data,
+  loading,
+  total,
+  hasSearch,
+  selectionMode,
+  selectedIds,
+  allPageSelected,
+  onActivateSelection,
+  onToggleSelectAll,
+  onToggleRow,
+  onDelete,
+  onViewDetails,
+  onToast,
+}) {
   const isStudent = type === 'Students';
-  const colSpan = isStudent ? 9 : 8;
+  const baseCols = isStudent ? 6 : 6;
+  const colSpan = baseCols + (selectionMode ? 1 : 0);
+
+  const studentMenuItems = (item, id) => [
+    {
+      id: `view-${id}`,
+      label: 'View details',
+      onSelect: () => onViewDetails(item),
+    },
+    {
+      id: `print-${id}`,
+      label: 'Print',
+      onSelect: () => {
+        try {
+          printStudentRegistrationProfile(
+            { ...item, role: 'student' },
+            { pictureUrl: profilePictureUrl(item.profilePicture) }
+          );
+        } catch (err) {
+          onToast?.(err?.message || 'Unable to open print dialog.', 'error');
+        }
+      },
+    },
+    {
+      id: `download-${id}`,
+      label: 'Download PDF',
+      onSelect: async () => {
+        try {
+          const result = await downloadStudentRegistrationProfile(
+            { ...item, role: 'student' },
+            { pictureUrl: profilePictureUrl(item.profilePicture) }
+          );
+          applyShareResultToast(result, onToast);
+        } catch (err) {
+          onToast?.(err?.message || 'Unable to download PDF.', 'error');
+        }
+      },
+    },
+    {
+      id: `share-${id}`,
+      label: 'Share',
+      onSelect: async () => {
+        try {
+          const result = await shareOrDownloadStudentRegistrationProfile(
+            { ...item, role: 'student' },
+            { pictureUrl: profilePictureUrl(item.profilePicture) }
+          );
+          applyShareResultToast(result, onToast);
+        } catch (err) {
+          onToast?.(err?.message || 'Unable to create PDF for sharing.', 'error');
+        }
+      },
+    },
+    {
+      id: `delete-${id}`,
+      label: 'Delete record',
+      danger: true,
+      icon: <Trash2 size={14} />,
+      onSelect: () => onDelete(item._id),
+    },
+  ];
+
+  const teacherMenuItems = (item, id) => [
+    {
+      id: `view-${id}`,
+      label: 'View details',
+      onSelect: () => onViewDetails(item),
+    },
+    {
+      id: `print-${id}`,
+      label: 'Print',
+      onSelect: () => {
+        try {
+          printTeacherRegistrationProfile(
+            { ...item, role: 'teacher' },
+            { pictureUrl: profilePictureUrl(item.profilePicture) }
+          );
+        } catch (err) {
+          onToast?.(err?.message || 'Unable to open print dialog.', 'error');
+        }
+      },
+    },
+    {
+      id: `download-${id}`,
+      label: 'Download PDF',
+      onSelect: async () => {
+        try {
+          const result = await downloadTeacherRegistrationProfile(
+            { ...item, role: 'teacher' },
+            { pictureUrl: profilePictureUrl(item.profilePicture) }
+          );
+          applyShareResultToast(result, onToast);
+        } catch (err) {
+          onToast?.(err?.message || 'Unable to download PDF.', 'error');
+        }
+      },
+    },
+    {
+      id: `share-${id}`,
+      label: 'Share',
+      onSelect: async () => {
+        try {
+          const result = await shareOrDownloadTeacherRegistrationProfile(
+            { ...item, role: 'teacher' },
+            { pictureUrl: profilePictureUrl(item.profilePicture) }
+          );
+          applyShareResultToast(result, onToast);
+        } catch (err) {
+          onToast?.(err?.message || 'Unable to create PDF for sharing.', 'error');
+        }
+      },
+    },
+    {
+      id: `delete-${id}`,
+      label: 'Delete record',
+      danger: true,
+      icon: <Trash2 size={14} />,
+      onSelect: () => onDelete(item._id),
+    },
+  ];
 
   return (
-    <div className="qc-table-wrap">
-      <table className={`qc-table ${isStudent ? 'min-w-[980px]' : 'min-w-[920px]'}`}>
-        <thead>
+    <div
+      className="qc-table-wrap qc-table-wrap--directory"
+      onDoubleClick={onActivateSelection}
+      role="region"
+      aria-label={`${type} directory table`}
+    >
+      <table
+        className={`qc-table qc-table--directory ${
+          isStudent ? 'qc-table--directory-student' : 'qc-table--directory-teacher'
+        }`}
+      >
+        {isStudent ? (
+          <colgroup>
+            {selectionMode ? <col className="qc-col-check" /> : null}
+            <col className="qc-col-name" />
+            <col className="qc-col-email" />
+            <col className="qc-col-reg" />
+            <col className="qc-col-dept" />
+            <col className="qc-col-program" />
+            <col className="qc-col-actions" />
+          </colgroup>
+        ) : (
+          <colgroup>
+            {selectionMode ? <col className="qc-col-check" /> : null}
+            <col className="qc-col-name" />
+            <col className="qc-col-email" />
+            <col className="qc-col-faculty" />
+            <col className="qc-col-dept" />
+            <col className="qc-col-designation" />
+            <col className="qc-col-actions" />
+          </colgroup>
+        )}
+        <thead
+          onDoubleClick={onActivateSelection}
+          title="Double-click to enable selection mode"
+        >
           <tr>
-            <th>Full Name</th>
-            <th>{isStudent ? 'Registration Number' : 'Faculty/Employee ID'}</th>
-            <th>Campus</th>
-            <th>{isStudent ? 'Department' : 'Primary Department'}</th>
-            <th>{isStudent ? 'Degree Program' : 'Designation'}</th>
-            <th>{isStudent ? 'Batch' : 'Contact Number'}</th>
-            <th>{isStudent ? 'Current Semester' : 'Teaching Subjects'}</th>
-            {isStudent ? <th>Section</th> : null}
-            <th className="text-center">Actions</th>
+            {selectionMode ? (
+              <th scope="col" className="qc-directory-check-col">
+                <label className="qc-directory-check">
+                  <input
+                    type="checkbox"
+                    className="qc-check"
+                    checked={allPageSelected}
+                    onChange={onToggleSelectAll}
+                    aria-label="Select all on this page"
+                  />
+                  <span className="sr-only">Select all on this page</span>
+                </label>
+                <span className="qc-directory-check-hint">Page</span>
+              </th>
+            ) : null}
+            <th scope="col">Full Name</th>
+            <th scope="col">Email</th>
+            {isStudent ? (
+              <>
+                <th scope="col">Registration Number</th>
+                <th scope="col">Department</th>
+                <th scope="col">Program / Degree Program</th>
+              </>
+            ) : (
+              <>
+                <th scope="col">Faculty/Employee ID</th>
+                <th scope="col">Department</th>
+                <th scope="col">Designation</th>
+              </>
+            )}
+            <th scope="col" className="text-center">
+              Actions
+            </th>
           </tr>
         </thead>
         <tbody>
-          {data.length > 0 ? data.map((item) => (
-            <tr key={item._id}>
-              <td className="font-semibold">
-                {item.name || 'N/A'}
-                <div className="text-xs theme-muted font-normal break-all mt-0.5">{item.email || ''}</div>
-              </td>
-              <td className="theme-muted whitespace-nowrap">
-                {isStudent
-                  ? displayOrNA(item.registrationNumber)
-                  : displayOrNA(item.facultyEmployeeId)}
-              </td>
-              <td className="theme-muted text-xs whitespace-nowrap">{displayOrNA(item.campus)}</td>
-              <td className="theme-muted text-xs whitespace-nowrap">{displayOrNA(item.department)}</td>
-              <td className="theme-muted text-xs">
-                {isStudent
+          {data.length > 0 ? (
+            data.map((item) => {
+              const id = String(item._id);
+              const selected = selectionMode && selectedIds.has(id);
+              const programLabel =
+                item.degreeProgram || item.program
                   ? displayOrNA(item.degreeProgram || item.program)
-                  : displayOrNA(item.designation)}
-              </td>
-              <td className="theme-muted text-xs whitespace-nowrap">
-                {isStudent ? displayOrNA(item.batch) : displayOrNA(item.contactNumber)}
-              </td>
-              <td className="theme-muted text-xs">
-                {isStudent
-                  ? displayOrNA(item.currentSemester)
-                  : (Array.isArray(item.teachingSubjects) && item.teachingSubjects.length
-                      ? item.teachingSubjects.join(', ')
-                      : displayOrNA(item.subject))}
-              </td>
-              {isStudent ? (
-                <td className="theme-muted text-xs whitespace-nowrap">{displayOrNA(item.section)}</td>
-              ) : null}
-              <td className="text-center whitespace-nowrap">
-                <div className="inline-flex items-center justify-center">
-                  <OverflowMenu
-                    label={`More actions for ${item.name || 'record'}`}
-                    items={[
-                      {
-                        id: `view-${item._id}`,
-                        label: 'View details',
-                        onSelect: () => onViewDetails(item),
-                      },
-                      {
-                        id: `delete-${item._id}`,
-                        label: 'Delete record',
-                        danger: true,
-                        icon: <Trash2 size={14} />,
-                        onSelect: () => onDelete(item._id),
-                      },
-                    ]}
-                  />
-                </div>
-              </td>
-            </tr>
-          )) : (
+                  : 'N/A';
+
+              return (
+                <tr
+                  key={id}
+                  className={selected ? 'qc-directory-row-selected' : undefined}
+                >
+                  {selectionMode ? (
+                    <td className="qc-directory-check-col">
+                      <label className="qc-directory-check">
+                        <input
+                          type="checkbox"
+                          className="qc-check"
+                          checked={selected}
+                          onChange={() => onToggleRow(id)}
+                          aria-label={`Select ${item.name || 'record'}`}
+                        />
+                      </label>
+                    </td>
+                  ) : null}
+                  <td className="font-semibold qc-directory-cell">
+                    {displayOrNA(item.name)}
+                  </td>
+                  <td className="theme-muted qc-directory-cell qc-directory-cell--email">
+                    {displayOrNA(item.email)}
+                  </td>
+                  {isStudent ? (
+                    <>
+                      <td className="theme-muted qc-directory-cell">
+                        {displayOrNA(item.registrationNumber)}
+                      </td>
+                      <td className="theme-muted qc-directory-cell">
+                        {displayOrNA(item.department)}
+                      </td>
+                      <td className="theme-muted qc-directory-cell">
+                        {programLabel}
+                      </td>
+                    </>
+                  ) : (
+                    <>
+                      <td className="theme-muted qc-directory-cell">
+                        {displayOrNA(item.facultyEmployeeId)}
+                      </td>
+                      <td className="theme-muted qc-directory-cell">
+                        {displayOrNA(item.department)}
+                      </td>
+                      <td className="theme-muted qc-directory-cell">
+                        {displayOrNA(item.designation)}
+                      </td>
+                    </>
+                  )}
+                  <td className="text-center whitespace-nowrap qc-directory-actions">
+                    <div
+                      className="inline-flex items-center justify-center"
+                      onDoubleClick={(e) => e.stopPropagation()}
+                    >
+                      <OverflowMenu
+                        label={`More actions for ${item.name || 'record'}`}
+                        items={
+                          isStudent
+                            ? studentMenuItems(item, id)
+                            : teacherMenuItems(item, id)
+                        }
+                      />
+                    </div>
+                  </td>
+                </tr>
+              );
+            })
+          ) : (
             <tr className="qc-table-empty">
               <td colSpan={colSpan} className="qc-empty">
                 {loading

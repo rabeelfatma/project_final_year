@@ -327,6 +327,16 @@ exports.updateUser = async (req, res) => {
 ========================================================= */
 exports.deleteUser = async (req, res) => {
     try {
+        const existing = await User.findById(req.params.id).select("role");
+        if (!existing) {
+            return res.status(404).json({ message: "User not found" });
+        }
+        // Protect administrator accounts from directory / bulk deletion.
+        if (existing.role === "admin") {
+            return res.status(403).json({
+                message: "Administrator accounts cannot be deleted here.",
+            });
+        }
         await User.findByIdAndDelete(req.params.id);
         res.json({ message: "Deleted successfully" });
     } catch (err) {

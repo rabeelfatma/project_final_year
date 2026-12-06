@@ -212,6 +212,8 @@ const r2AwareStorage = {
           size: buffer.length,
           storage: "r2",
           storedPath: stored,
+          // Keep bytes for profileController's shared validator (path is an R2 key, not local FS).
+          ...(folder === "profilePictures" ? { buffer } : {}),
         });
       } catch (error) {
         return settle(error);

@@ -421,7 +421,7 @@ describe("adminController directory endpoints (mocked User)", () => {
 });
 
 describe("frontend directory contracts", () => {
-  it("AdminDashboard uses compact search and Assignments-style 8-record pagination", () => {
+  it("AdminDashboard uses compact directory tables with page-scoped selection", () => {
     const src = fs.readFileSync(adminDashPath, "utf8");
     assert.match(src, /DirectoryManagementPanel/);
     assert.match(src, /SearchField/);
@@ -434,11 +434,40 @@ describe("frontend directory contracts", () => {
     assert.match(src, /goToNextSubmissionPage/);
     assert.match(src, /Registration Number/);
     assert.match(src, /Faculty\/Employee ID/);
-    assert.match(src, /Teaching Subjects/);
-    assert.match(src, />Course Code</);
+    assert.match(src, /Program \/ Degree Program/);
+    assert.match(src, /Personal Information/);
+    assert.match(src, /Registration Information/);
+    assert.match(src, /Academic Information/);
+    assert.match(src, /printStudentRegistrationProfile/);
+    assert.match(src, /shareOrDownloadStudentRegistrationProfile/);
+    assert.match(src, /downloadStudentRegistrationProfile/);
+    assert.match(src, /printTeacherRegistrationProfile/);
+    assert.match(src, /shareOrDownloadTeacherRegistrationProfile/);
+    assert.match(src, /downloadTeacherRegistrationProfile/);
+    assert.match(src, /label: 'Print'/);
+    assert.match(src, /label: 'Download PDF'/);
+    assert.match(src, /label: 'Share'/);
+    assert.doesNotMatch(src, /Share sheet opened/);
+    assert.doesNotMatch(src, /Share \/ Download PDF/);
+    assert.doesNotMatch(src, /Primary Degree Program/);
+    assert.doesNotMatch(src, /Primary Semester/);
+    assert.doesNotMatch(src, /Primary Subject/);
+    assert.doesNotMatch(src, /qc-directory-teaching__scroll/);
+    assert.doesNotMatch(src, /Show \$\{teaching\.length/);
+    assert.match(src, /Teaching Information/);
+    assert.match(src, /Course Code/);
+    assert.match(src, /Employment Information/);
+    assert.match(src, /qc-directory-toast/);
+    assert.match(src, /selectionMode/);
+    assert.match(src, /Select all on this page/);
+    assert.match(src, /Delete Selected/);
+    assert.match(src, /Delete All/);
+    assert.match(src, /Exit selection/);
+    assert.match(src, /onBulkDelete/);
+    assert.match(src, /qc-directory-row-selected/);
     assert.doesNotMatch(src, /Clear filters/);
-    // Directory search must not use a campus filter placeholder; Department
-    // Distribution chart may still expose an "All Campuses" dropdown.
+    assert.doesNotMatch(src, /min-w-\[980px\]/);
+    assert.doesNotMatch(src, /Teaching Subjects/);
     assert.doesNotMatch(src, /Search students\.\.\.[^`]{0,120}All campuses/i);
     assert.doesNotMatch(src, /faculty ID, campus, department, designation/);
   });

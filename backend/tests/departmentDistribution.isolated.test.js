@@ -240,13 +240,16 @@ describe("frontend department distribution contracts", () => {
     assert.match(service, /insights\/department-distribution/);
   });
 
-  it("AdminDashboard wires campus dropdown and dynamic donut states", () => {
+  it("AdminDashboard locks Department Distribution to Vehari Campus", () => {
     const src = fs.readFileSync(adminDashPath, "utf8");
     assert.match(src, /Department Distribution/);
-    assert.match(src, /All Campuses/);
-    assert.match(src, /getDepartmentDistribution/);
-    assert.match(src, /No registered students found/);
+    assert.match(src, /Approved students at Vehari Campus by department/);
+    assert.match(src, /VEHARI_DEPT_CAMPUS/);
+    assert.match(src, /getDepartmentDistribution\(VEHARI_DEPT_CAMPUS\)/);
+    assert.match(src, /No approved students at Vehari Campus yet/);
     assert.match(src, /deptDistribution/);
+    assert.doesNotMatch(src, /All Campuses/);
+    assert.doesNotMatch(src, /dept-campus-filter/);
     assert.doesNotMatch(src, /CS Dept/);
     assert.doesNotMatch(src, /SE Dept/);
   });

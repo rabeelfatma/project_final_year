@@ -3,11 +3,31 @@ const storedFiles = require("../utils/storedFiles");
 const {
   validateProfilePictureUpload,
 } = require("../utils/profilePictureValidation");
+const {
+  buildSelfProfileUpdate,
+  applyUnsetPaths,
+} = require("../utils/profileSelfUpdate");
+
+function toPublicProfile(user) {
+  if (!user) return null;
+  const obj = typeof user.toObject === "function" ? user.toObject() : { ...user };
+  delete obj.password;
+  delete obj.passwordChangedAt;
+  // Never expose secrets / reset material.
+  delete obj.__v;
+  return {
+    ...obj,
+    regNo: obj.registrationNumber || "N/A",
+  };
+}
 
 exports.getProfile = async (req, res) => {
   try {
-    const user = await User.findById(req.user._id).select("-password");
-    res.json(user);
+    const user = await User.findById(req.user._id).select("-password -passwordChangedAt");
+    if (!user) {
+      return res.status(404).json({ message: "Profile not found." });
+    }
+    res.json(toPublicProfile(user));
   } catch (error) {
     res.status(500).json({ message: "Unable to load profile", error: error.message });
   }
@@ -15,21 +35,37 @@ exports.getProfile = async (req, res) => {
 
 exports.updateProfile = async (req, res) => {
   try {
-    const update = {
-      name: String(req.body.name || "").trim(),
-      email: String(req.body.email || "").trim().toLowerCase(),
-    };
-    if (!update.name || !update.email) return res.status(400).json({ message: "Name and email are required." });
+    // Always operate on the authenticated subject — never accept a target user id.
+    const currentUser = await User.findById(req.user._id);
+    if (!currentUser) {
+      return res.status(404).json({ message: "Profile not found." });
+    }
 
-    const emailOwner = await User.findOne({ email: update.email, _id: { $ne: req.user._id } });
-    if (emailOwner) return res.status(409).json({ message: "This email is already used by another account." });
+    const built = buildSelfProfileUpdate(currentUser, req.body || {});
+    if (!built.ok) {
+      return res.status(400).json({
+        message: built.message,
+        code: built.code,
+      });
+    }
 
-    const currentUser = await User.findById(req.user._id).select("profilePicture");
+    const update = { ...built.update };
+
+    const emailOwner = await User.findOne({
+      email: update.email,
+      _id: { $ne: req.user._id },
+    }).select("_id");
+    if (emailOwner) {
+      return res.status(409).json({ message: "This email is already used by another account." });
+    }
+
     if (req.file) {
       const picture = await validateProfilePictureUpload(req.file);
       if (!picture.ok) {
         try {
-          if (req.file.path) await storedFiles.remove(`uploads/profilePictures/${req.file.filename}`);
+          if (req.file.path) {
+            await storedFiles.remove(`uploads/profilePictures/${req.file.filename}`);
+          }
         } catch (_) {
           /* ignore cleanup failures */
         }
@@ -39,7 +75,7 @@ exports.updateProfile = async (req, res) => {
         });
       }
       update.profilePicture = `uploads/profilePictures/${req.file.filename}`;
-      if (currentUser?.profilePicture) {
+      if (currentUser.profilePicture) {
         try {
           await storedFiles.remove(currentUser.profilePicture);
         } catch (_) {
@@ -47,11 +83,25 @@ exports.updateProfile = async (req, res) => {
         }
       }
     }
-    const user = await User.findByIdAndUpdate(req.user._id, { $set: update }, { new: true, runValidators: true }).select("-password");
-    res.json({ ...user.toObject(), regNo: user.registrationNumber || "N/A" });
+
+    let mongoUpdate = { $set: update };
+    mongoUpdate = applyUnsetPaths(mongoUpdate, built.unset || []);
+
+    const user = await User.findByIdAndUpdate(req.user._id, mongoUpdate, {
+      new: true,
+      runValidators: true,
+    }).select("-password -passwordChangedAt");
+
+    res.json(toPublicProfile(user));
   } catch (error) {
     if (error.code === "R2_NOT_CONFIGURED") {
       return res.status(503).json({ message: error.message });
+    }
+    if (error.name === "ValidationError") {
+      return res.status(400).json({
+        message: error.message || "Profile validation failed.",
+        code: "PROFILE_VALIDATION",
+      });
     }
     res.status(500).json({ message: "Profile update failed", error: error.message });
   }

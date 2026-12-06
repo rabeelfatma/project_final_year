@@ -9,7 +9,7 @@ const STORE = "profilePictures";
 const DB_VERSION = 1;
 const PENDING_EMAIL_KEY = "qc_pending_profile_picture_email";
 
-export const PROFILE_PICTURE_ACCEPT = "image/png,image/jpeg,image/webp";
+export const PROFILE_PICTURE_ACCEPT = "image/png,image/jpeg,image/jpg,image/webp";
 export const PROFILE_PICTURE_MAX_BYTES = 5 * 1024 * 1024; // 5 MB
 export const PROFILE_PICTURE_ALLOWED_TYPES = Object.freeze([
   "image/png",
@@ -22,6 +22,15 @@ export const PROFILE_PICTURE_ALLOWED_EXTENSIONS = Object.freeze([
   ".jpeg",
   ".webp",
 ]);
+
+function normalizeProfilePictureMime(mime) {
+  const type = String(mime || "")
+    .split(";")[0]
+    .trim()
+    .toLowerCase();
+  if (type === "image/jpg") return "image/jpeg";
+  return type;
+}
 
 function extensionOf(name) {
   const match = String(name || "")
@@ -56,10 +65,7 @@ function detectImageKind(bytes) {
 }
 
 function mimeMatchesKind(mime, kind) {
-  const type = String(mime || "")
-    .split(";")[0]
-    .trim()
-    .toLowerCase();
+  const type = normalizeProfilePictureMime(mime);
   if (!PROFILE_PICTURE_ALLOWED_TYPES.includes(type)) return false;
   if (kind === "jpeg") return type === "image/jpeg";
   if (kind === "png") return type === "image/png";
@@ -98,10 +104,7 @@ export function validateProfilePictureFile(file) {
   }
 
   const ext = extensionOf(name);
-  const type = String(file.type || "")
-    .split(";")[0]
-    .trim()
-    .toLowerCase();
+  const type = normalizeProfilePictureMime(file.type);
   if (
     !PROFILE_PICTURE_ALLOWED_TYPES.includes(type) ||
     (ext && !PROFILE_PICTURE_ALLOWED_EXTENSIONS.includes(ext))
