@@ -19,6 +19,7 @@ const {
 const {
   resolvePublicApiUrl,
   resolvePublicApiRoot,
+  isUsablePublicApiUrl,
 } = require("../utils/publicApiUrl");
 const { getSmtpConfig, sendSmtpEmail } = require("./smtpTransport");
 
@@ -28,7 +29,11 @@ function getEmailConfig(env = process.env) {
   const smtp = getSmtpConfig(env);
   const resolved = resolvePublicAppUrl(env);
   const publicAppUrl = isUsablePublicAppUrl(resolved, env) ? resolved : "";
-  const publicApiUrl = resolvePublicApiUrl(env);
+  const resolvedApi = resolvePublicApiUrl(env);
+  // Production rejects loopback/LAN API origins so verification emails never
+  // embed http://127.0.0.1 — resolvePublicApiUrl already substitutes the stable
+  // Production host when VERCEL_ENV/NODE_ENV indicate production.
+  const publicApiUrl = isUsablePublicApiUrl(resolvedApi, env) ? resolvedApi : "";
   const urlsReady = Boolean(publicAppUrl && publicApiUrl);
 
   const smtpReady = Boolean(smtp.configured && urlsReady);

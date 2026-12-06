@@ -541,7 +541,7 @@ export default function StudentDashboard() {
 
       mobileTitle="QuickCheck Hub"
       pageTitle={
-        shellView === 'profile' ? 'My Profile'
+        shellView === 'profile' ? 'Personal Details'
           : shellView === 'settings' ? 'Settings'
           : (activeTab === 'Analytics' ? 'Performance' : activeTab)
       }

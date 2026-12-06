@@ -1,5 +1,5 @@
 /**
- * Isolated My Profile self-update validation — no live DB.
+ * Isolated Personal Details self-update validation — no live DB.
  */
 const assert = require("node:assert/strict");
 const { describe, it } = require("node:test");
@@ -14,9 +14,6 @@ const {
   validStudentProfile,
   validTeacherProfile,
 } = require("./fixtures/registrationProfiles");
-const {
-  COMSATS_VEHARI_UNIVERSITY,
-} = require("../utils/registrationCatalog");
 
 const profileControllerSrc = fs.readFileSync(
   path.resolve(__dirname, "../controllers/profileController.js"),
@@ -33,6 +30,13 @@ const settingsSrc = fs.readFileSync(
   path.resolve(
     __dirname,
     "../../frontend/src/pages/account/SettingsPage.jsx"
+  ),
+  "utf8"
+);
+const topBarSrc = fs.readFileSync(
+  path.resolve(
+    __dirname,
+    "../../frontend/src/components/common/DashboardTopBar.jsx"
   ),
   "utf8"
 );
@@ -58,135 +62,96 @@ describe("profileSelfUpdate permitted fields", () => {
     assert.equal(result.update.role, undefined);
   });
 
-  it("applies validated student registration fields and locks registration number", () => {
+  it("rejects student registration field edits and name/email changes", () => {
     const student = {
       _id: "s1",
       role: "student",
-      registrationNumber: "FA22-BSE-001",
-    };
-    const body = {
       name: "Ada Student",
       email: "ada@example.com",
-      ...validStudentProfile({
-        registrationNumber: "FA22-BSE-999",
-        currentSemester: 6,
-        section: "B",
-      }),
-    };
-    const locked = buildSelfProfileUpdate(student, body);
-    assert.equal(locked.ok, false);
-    assert.equal(locked.code, "REGISTRATION_NUMBER_LOCKED");
-
-    const ok = buildSelfProfileUpdate(student, {
-      ...body,
       registrationNumber: "FA22-BSE-001",
+    };
+
+    const withFields = buildSelfProfileUpdate(student, {
+      name: "Ada Student",
+      email: "ada@example.com",
+      ...validStudentProfile({ currentSemester: 6 }),
     });
-    assert.equal(ok.ok, true);
-    assert.equal(ok.update.registrationNumber, "FA22-BSE-001");
-    assert.equal(ok.update.currentSemester, 6);
-    assert.equal(ok.update.section, "B");
-    assert.equal(ok.update.batch, "2022");
-    assert.equal(ok.update.campus, COMSATS_VEHARI_UNIVERSITY);
-    assert.deepEqual(ok.update.teachingInformation, []);
+    assert.equal(withFields.ok, false);
+    assert.equal(withFields.code, "PROFILE_FIELDS_READONLY");
+
+    const rename = buildSelfProfileUpdate(student, {
+      name: "Someone Else",
+      email: "ada@example.com",
+    });
+    assert.equal(rename.ok, false);
+    assert.equal(rename.code, "PROFILE_FIELDS_READONLY");
+
+    const pictureOnly = buildSelfProfileUpdate(student, {
+      name: "Ada Student",
+      email: "ada@example.com",
+    });
+    assert.equal(pictureOnly.ok, true);
+    assert.equal(pictureOnly.pictureOnly, true);
+    assert.deepEqual(pictureOnly.update, {
+      name: "Ada Student",
+      email: "ada@example.com",
+    });
     assert.ok(FORBIDDEN_BODY_KEYS.includes("password"));
   });
 
-  it("applies teacher teaching entries and locks faculty id", () => {
+  it("rejects teacher employment/teaching edits and preserves identity on picture-only", () => {
     const teacher = {
       _id: "t1",
       role: "teacher",
+      name: "Dr Teacher",
+      email: "teacher@example.com",
       facultyEmployeeId: "FAC-VEH-1001",
-      teachingInformation: [
-        {
-          department: "Department of Computer Science",
-          degreeProgram: "Bachelor of Computer Science",
-          semester: 3,
-          subjectName: "Data Structures",
-          courseCode: "CSC301",
-          creditHours: 3,
-          courseType: ["Theory"],
-          section: "B",
-          academicYear: "2024",
-        },
-      ],
     };
 
-    const mismatch = buildSelfProfileUpdate(teacher, {
+    const withFields = buildSelfProfileUpdate(teacher, {
       name: "Dr Teacher",
       email: "teacher@example.com",
-      ...validTeacherProfile({ facultyEmployeeId: "FAC-OTHER" }),
+      ...validTeacherProfile({ facultyEmployeeId: "FAC-VEH-1001" }),
     });
-    assert.equal(mismatch.ok, false);
-    assert.equal(mismatch.code, "FACULTY_ID_LOCKED");
+    assert.equal(withFields.ok, false);
+    assert.equal(withFields.code, "PROFILE_FIELDS_READONLY");
 
-    const ok = buildSelfProfileUpdate(teacher, {
+    const pictureOnly = buildSelfProfileUpdate(teacher, {
       name: "Dr Teacher",
       email: "teacher@example.com",
-      ...validTeacherProfile({
-        facultyEmployeeId: "FAC-VEH-1001",
-        teachingInformation: [
-          {
-            department: "Department of Computer Science",
-            degreeProgram: "Bachelor of Computer Science",
-            semester: 4,
-            subjectName: "Algorithms",
-            courseCode: "CSC401",
-            creditHours: 3,
-            courseType: ["Theory", "Lab"],
-            section: "A",
-            academicYear: "2024",
-          },
-        ],
-      }),
     });
-    assert.equal(ok.ok, true);
-    assert.equal(ok.update.facultyEmployeeId, "FAC-VEH-1001");
-    assert.equal(ok.update.teachingInformation.length, 1);
-    assert.equal(ok.update.teachingInformation[0].subjectName, "Algorithms");
-    assert.equal(ok.update.teachingInformation[0].academicYear, "2024");
-    assert.equal(ok.update.contactNumber, "+923001234567");
-  });
-
-  it("parses teachingInformation JSON strings from multipart bodies", () => {
-    const teacher = {
-      _id: "t2",
-      role: "teacher",
-      facultyEmployeeId: "FAC-VEH-1001",
-      teachingInformation: [],
-    };
-    const profile = validTeacherProfile({ facultyEmployeeId: "FAC-VEH-1001" });
-    const result = buildSelfProfileUpdate(teacher, {
-      name: "Dr Teacher",
-      email: "teacher@example.com",
-      campus: profile.campus,
-      department: profile.department,
-      designation: profile.designation,
-      contactNumber: profile.contactNumber,
-      facultyEmployeeId: profile.facultyEmployeeId,
-      teachingInformation: JSON.stringify(profile.teachingInformation),
-    });
-    assert.equal(result.ok, true);
-    assert.equal(result.update.teachingInformation.length, 1);
+    assert.equal(pictureOnly.ok, true);
+    assert.equal(pictureOnly.pictureOnly, true);
+    assert.equal(pictureOnly.update.name, "Dr Teacher");
+    assert.equal(pictureOnly.update.email, "teacher@example.com");
+    assert.equal(pictureOnly.update.teachingInformation, undefined);
   });
 });
 
-describe("My Profile security contracts", () => {
+describe("Personal Details security contracts", () => {
   it("profile controller never returns password and always updates req.user._id", () => {
     assert.match(profileControllerSrc, /req\.user\._id/);
     assert.match(profileControllerSrc, /select\("-password/);
     assert.match(profileControllerSrc, /delete obj\.password/);
+    assert.match(profileControllerSrc, /pictureOnly/);
     assert.doesNotMatch(profileControllerSrc, /req\.params\.id/);
     assert.doesNotMatch(profileControllerSrc, /findByIdAndUpdate\(req\.body\.userId/);
   });
 
-  it("Student/Teacher My Profile exposes print/pdf/share and keeps password in Settings", () => {
+  it("Personal Details is read-only for student/teacher fields; password stays in Settings", () => {
+    assert.match(profilePageSrc, /Personal Details/);
     assert.match(profilePageSrc, /printStudentRegistrationProfile/);
     assert.match(profilePageSrc, /printTeacherRegistrationProfile/);
     assert.match(profilePageSrc, /Download PDF/);
     assert.match(profilePageSrc, /shareOrDownloadStudentRegistrationProfile/);
     assert.match(profilePageSrc, /shareOrDownloadTeacherRegistrationProfile/);
+    assert.match(profilePageSrc, /Save Picture/);
+    assert.match(profilePageSrc, /read-only|Only the profile picture can be changed/i);
     assert.doesNotMatch(profilePageSrc, /Change Password|Reset Password|forgot-password/i);
+    assert.doesNotMatch(profilePageSrc, /buildStudentPayload|buildTeacherPayload|validateStudentProfileFields/);
     assert.match(settingsSrc, /forgot-password/);
     assert.match(settingsSrc, /Change or reset password/);
+    assert.match(topBarSrc, /Personal Details/);
+    assert.doesNotMatch(topBarSrc, /My Profile/);
   });
 });

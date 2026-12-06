@@ -1910,7 +1910,7 @@ export default function TeacherDashboard() {
       : 'Students';
 
   const pageTitle =
-    shellView === 'profile' ? 'My Profile'
+    shellView === 'profile' ? 'Personal Details'
       : shellView === 'settings' ? 'Settings'
       : mainPageTitle;
 

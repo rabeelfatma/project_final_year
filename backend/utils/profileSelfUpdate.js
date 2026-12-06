@@ -2,12 +2,10 @@
  * Role-aware self-profile updates for Student / Teacher / Admin.
  * Ownership is enforced by the controller (JWT subject only).
  * Never accepts password, role, or approval fields.
+ *
+ * Student / Teacher: picture-only (identity and registration fields are read-only).
+ * Admin: name, email, and picture.
  */
-
-const {
-  validateStudentRegistrationProfile,
-  validateTeacherRegistrationProfile,
-} = require("./registrationProfileValidation");
 
 const FORBIDDEN_BODY_KEYS = Object.freeze([
   "password",
@@ -68,7 +66,8 @@ function hasStudentProfilePayload(body) {
     body.program != null ||
     body.academicSession != null ||
     body.currentSemester != null ||
-    body.section != null
+    body.section != null ||
+    body.batch != null
   );
 }
 
@@ -79,14 +78,22 @@ function hasTeacherProfilePayload(body) {
     body.department != null ||
     body.designation != null ||
     body.contactNumber != null ||
-    body.teachingInformation != null
+    body.teachingInformation != null ||
+    body.subject != null
   );
 }
 
+function normalizeComparableEmail(value) {
+  return String(value || "").trim().toLowerCase();
+}
+
+function normalizeComparableName(value) {
+  return String(value || "").trim();
+}
+
 /**
- * Build a safe Mongo $set / document patch for the authenticated user.
- * Identity keys (registrationNumber / facultyEmployeeId) stay locked to the
- * existing approved record — clients may view them but cannot change them.
+ * Build a safe Mongo $set patch for the authenticated user.
+ * Student/Teacher cannot change personal, registration, employment, or teaching fields.
  */
 function buildSelfProfileUpdate(user, rawBody = {}) {
   if (!user || !user.role) {
@@ -96,130 +103,66 @@ function buildSelfProfileUpdate(user, rawBody = {}) {
   const body = stripForbiddenKeys(rawBody);
   body.teachingInformation = parseMaybeJson(body.teachingInformation);
 
-  const name = String(body.name || "").trim();
-  const email = String(body.email || "").trim().toLowerCase();
-  if (!name || !email) {
-    return {
-      ok: false,
-      message: "Name and email are required.",
-      code: "PROFILE_NAME_EMAIL_REQUIRED",
-    };
-  }
-
-  const update = { name, email };
   const role = user.role;
+  const storedName = normalizeComparableName(user.name);
+  const storedEmail = normalizeComparableEmail(user.email);
 
   if (role === "admin") {
-    // Admin My Profile stays name / email / picture only.
-    return { ok: true, update, role };
+    const name = normalizeComparableName(body.name);
+    const email = normalizeComparableEmail(body.email);
+    if (!name || !email) {
+      return {
+        ok: false,
+        message: "Name and email are required.",
+        code: "PROFILE_NAME_EMAIL_REQUIRED",
+      };
+    }
+    return { ok: true, update: { name, email }, role };
   }
 
-  if (role === "student") {
-    if (!hasStudentProfilePayload(body)) {
-      return { ok: true, update, role };
-    }
-
-    const lockedRegistrationNumber = user.registrationNumber;
-    const studentBody = {
-      registrationNumber: lockedRegistrationNumber || body.registrationNumber,
-      campus: body.campus,
-      department: body.department,
-      degreeProgram: body.degreeProgram ?? body.program,
-      program: body.program ?? body.degreeProgram,
-      academicSession: body.academicSession,
-      currentSemester: body.currentSemester,
-      section: body.section,
-    };
-
-    const validated = validateStudentRegistrationProfile(studentBody);
-    if (!validated.ok) return validated;
-
-    // Reject attempts to change registration number via body mismatch.
+  if (role === "student" || role === "teacher") {
     if (
-      lockedRegistrationNumber &&
-      body.registrationNumber &&
-      String(body.registrationNumber).trim().toUpperCase() !==
-        String(lockedRegistrationNumber).toUpperCase()
+      (role === "student" && hasStudentProfilePayload(body)) ||
+      (role === "teacher" && hasTeacherProfilePayload(body)) ||
+      (role === "student" && hasTeacherProfilePayload(body)) ||
+      (role === "teacher" && hasStudentProfilePayload(body))
     ) {
       return {
         ok: false,
-        message: "Registration Number cannot be changed from My Profile.",
-        code: "REGISTRATION_NUMBER_LOCKED",
+        message: "Personal details are read-only. Only the profile picture can be changed.",
+        code: "PROFILE_FIELDS_READONLY",
       };
     }
 
-    Object.assign(update, validated.profile);
-    // Keep opposite-role fields cleared without touching unique sparse teacher id via $set null.
-    update.designation = null;
-    update.contactNumber = null;
-    update.teachingInformation = [];
-    update.subject = null;
-    return { ok: true, update, role, unset: ["facultyEmployeeId"] };
-  }
+    const requestedName = normalizeComparableName(body.name);
+    const requestedEmail = normalizeComparableEmail(body.email);
 
-  if (role === "teacher") {
-    if (!hasTeacherProfilePayload(body)) {
-      return { ok: true, update, role };
-    }
-
-    const lockedFacultyId = user.facultyEmployeeId;
-    const teacherBody = {
-      facultyEmployeeId: lockedFacultyId || body.facultyEmployeeId,
-      campus: body.campus,
-      department: body.department,
-      designation: body.designation,
-      contactNumber: body.contactNumber,
-      teachingInformation: body.teachingInformation,
-    };
-
-    const validated = validateTeacherRegistrationProfile(teacherBody);
-    if (!validated.ok) return validated;
-
-    if (
-      lockedFacultyId &&
-      body.facultyEmployeeId &&
-      String(body.facultyEmployeeId).trim().toUpperCase() !==
-        String(lockedFacultyId).toUpperCase()
-    ) {
+    // Clients may omit name/email on picture-only uploads; when provided they must match.
+    if (requestedName && requestedName !== storedName) {
       return {
         ok: false,
-        message: "Faculty/Employee ID cannot be changed from My Profile.",
-        code: "FACULTY_ID_LOCKED",
+        message: "Personal details are read-only. Only the profile picture can be changed.",
+        code: "PROFILE_FIELDS_READONLY",
+      };
+    }
+    if (requestedEmail && requestedEmail !== storedEmail) {
+      return {
+        ok: false,
+        message: "Personal details are read-only. Only the profile picture can be changed.",
+        code: "PROFILE_FIELDS_READONLY",
       };
     }
 
-    // Preserve academicYear on existing teaching entries when the client sends it.
-    const incoming = Array.isArray(body.teachingInformation)
-      ? body.teachingInformation
-      : [];
-    const mergedTeaching = validated.profile.teachingInformation.map((entry, index) => {
-      const priorYear = String(incoming[index]?.academicYear || "").trim();
-      if (/^\d{4}$/.test(priorYear)) {
-        return { ...entry, academicYear: priorYear };
-      }
-      const existingYear = String(
-        (Array.isArray(user.teachingInformation)
-          ? user.teachingInformation[index]?.academicYear
-          : "") || ""
-      ).trim();
-      if (/^\d{4}$/.test(existingYear)) {
-        return { ...entry, academicYear: existingYear };
-      }
-      return entry;
-    });
-
-    Object.assign(update, {
-      ...validated.profile,
-      teachingInformation: mergedTeaching,
-      subject: mergedTeaching[0]?.subjectName || null,
-      program: null,
-      degreeProgram: null,
-      academicSession: null,
-      batch: null,
-      currentSemester: null,
-      section: null,
-    });
-    return { ok: true, update, role, unset: ["registrationNumber"] };
+    // Preserve identity fields from the authenticated record — never trust client overrides.
+    return {
+      ok: true,
+      update: {
+        name: user.name,
+        email: user.email,
+      },
+      role,
+      pictureOnly: true,
+    };
   }
 
   return {

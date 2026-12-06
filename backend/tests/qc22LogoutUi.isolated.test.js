@@ -55,7 +55,7 @@ describe("QC-22 logout UI contracts", () => {
     const topBar = read(topBarPath);
     assert.match(topBar, /DashboardLogoutButton/);
     assert.match(topBar, /compact/);
-    assert.match(topBar, /My Profile/);
+    assert.match(topBar, /Personal Details/);
     assert.match(topBar, /Settings/);
     assert.match(topBar, /Account menu/);
     // Logout is a direct header control (not buried only in the account menu).

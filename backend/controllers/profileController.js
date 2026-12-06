@@ -51,6 +51,14 @@ exports.updateProfile = async (req, res) => {
 
     const update = { ...built.update };
 
+    // Student/Teacher Personal Details: picture-only updates.
+    if (built.pictureOnly && !req.file) {
+      return res.status(400).json({
+        message: "Personal details are read-only. Only the profile picture can be changed.",
+        code: "PROFILE_PICTURE_REQUIRED",
+      });
+    }
+
     const emailOwner = await User.findOne({
       email: update.email,
       _id: { $ne: req.user._id },

@@ -67,8 +67,8 @@ export default function ProfileModal({ onClose, onSaved }) {
         <button type="button" onClick={onClose} className="absolute top-3 right-3 theme-muted hover:text-[var(--text)] p-2" aria-label="Close profile">
           <X size={18} />
         </button>
-        <h2 className="qc-page-title mb-1">My Profile</h2>
-        <p className="theme-muted text-sm mb-6">Update only your profile picture, name and email.</p>
+        <h2 className="qc-page-title mb-1">Personal Details</h2>
+        <p className="theme-muted text-sm mb-6">Name and email are read-only. You can change your profile picture.</p>
 
         <form onSubmit={save} className="space-y-5">
           <div className="flex items-center gap-4">
@@ -83,16 +83,16 @@ export default function ProfileModal({ onClose, onSaved }) {
 
           <label className="qc-label">
             Name
-            <input className="qc-input" value={profile.name} onChange={(e) => setProfile({ ...profile, name: e.target.value })} required />
+            <input className="qc-input" value={profile.name} readOnly aria-readonly="true" />
           </label>
 
           <label className="qc-label">
             Email
-            <input className="qc-input" type="email" value={profile.email} onChange={(e) => setProfile({ ...profile, email: e.target.value })} required />
+            <input className="qc-input" type="email" value={profile.email} readOnly aria-readonly="true" />
           </label>
 
-          <button disabled={saving} className="btn-primary w-full flex justify-center items-center gap-2">
-            {saving ? "Saving..." : <><Save size={16} /> Save Profile</>}
+          <button disabled={saving || !file} className="btn-primary w-full flex justify-center items-center gap-2">
+            {saving ? "Saving..." : <><Save size={16} /> Save Picture</>}
           </button>
         </form>
       </div>

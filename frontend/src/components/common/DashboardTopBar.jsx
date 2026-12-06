@@ -541,7 +541,7 @@ export default function DashboardTopBar({
                 }}
               >
                 <User size={16} aria-hidden="true" />
-                My Profile
+                Personal Details
               </button>
               <button
                 type="button"

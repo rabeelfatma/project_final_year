@@ -3520,6 +3520,26 @@ button,
   padding-bottom: 0;
 }
 
+.qc-personal-details__card {
+  padding: 1.25rem 1.35rem;
+}
+
+.qc-personal-details__section-title {
+  margin: 0 0 0.75rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.qc-personal-details__teaching-entry {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg, 0.75rem);
+  padding: 0.85rem 1rem;
+  background: var(--accent-soft);
+}
+
 .qc-directory-check-col {
   width: 2.4rem;
   text-align: center;

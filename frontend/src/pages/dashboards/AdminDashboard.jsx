@@ -397,7 +397,7 @@ export default function AdminDashboard() {
 
   const pageTitle =
     shellView === 'profile'
-      ? 'My Profile'
+      ? 'Personal Details'
       : shellView === 'settings'
         ? 'Settings'
         : pageCopy.title;
