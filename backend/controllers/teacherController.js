@@ -8,6 +8,8 @@ const Submission = require("../models/Submission");
 
 const SimilarityCheck = require("../models/SimilarityCheck");
 
+const AiDetectionCheck = require("../models/AiDetectionCheck");
+
 const { approvedRoleFilter } = require("../utils/approvedUserQuery");
 
 const path = require("path");
@@ -584,6 +586,10 @@ exports.deleteAssignment = async (req, res) => {
       assignment: deleted._id,
       teacherId: req.user._id,
     });
+    await AiDetectionCheck.deleteMany({
+      assignment: deleted._id,
+      teacherId: req.user._id,
+    });
 
 
 
@@ -1010,6 +1016,137 @@ exports.getRecentSubmissions = async (req, res) => {
 
   }
 
+};
+
+/**
+ * AI Evaluation History — existing Gemini grading records on owned submissions.
+ * Does not re-run Gemini. Does not invent scores. Excludes submissions that
+ * never received an AI evaluation. Teacher ownership via assignment.teacher.
+ */
+exports.getEvaluationHistory = async (req, res) => {
+  try {
+    const assignments = await Assignment.find({
+      teacher: req.user._id,
+    }).select("_id title points");
+
+    const assignmentIds = assignments.map((item) => item._id);
+    if (!assignmentIds.length) {
+      return res.json({ success: true, evaluations: [] });
+    }
+
+    const assignmentId = String(req.query?.assignmentId || "").trim();
+    const status = String(req.query?.status || "").trim().toLowerCase();
+    const q = String(req.query?.q || "").trim().toLowerCase();
+
+    const filter = {
+      assignment: { $in: assignmentIds },
+      teacherId: req.user._id,
+      $or: [
+        { aiScore: { $ne: null } },
+        { status: { $in: ["AI_GRADED", "AI_PROCESSING", "PUBLISHED", "graded", "GRADED"] } },
+        { aiPublished: true },
+      ],
+    };
+
+    if (assignmentId) {
+      if (!assignmentIds.some((id) => String(id) === assignmentId)) {
+        return res.status(404).json({
+          success: false,
+          message: "Assignment not found for this account.",
+        });
+      }
+      filter.assignment = assignmentId;
+    }
+
+    const rows = await Submission.find(filter)
+      .populate("student", "name email registrationNumber")
+      .populate("assignment", "title points")
+      .sort({ gradedAt: -1, updatedAt: -1, createdAt: -1 })
+      .limit(200)
+      .lean();
+
+    const evaluations = rows
+      .filter((row) => {
+        const hasAi =
+          row.aiScore !== null &&
+          row.aiScore !== undefined &&
+          Number.isFinite(Number(row.aiScore));
+        // History is Gemini evaluation history — require a real AI score or AI status.
+        const aiStatus = String(row.status || "").toUpperCase();
+        return (
+          hasAi ||
+          aiStatus === "AI_GRADED" ||
+          aiStatus === "AI_PROCESSING" ||
+          row.aiPublished === true
+        );
+      })
+      .filter((row) => {
+        if (!q) return true;
+        const title = String(row.assignment?.title || "").toLowerCase();
+        const student = String(row.student?.name || "").toLowerCase();
+        return title.includes(q) || student.includes(q);
+      })
+      .filter((row) => {
+        if (!status || status === "all") return true;
+        if (status === "published") return row.aiPublished === true;
+        if (status === "unpublished") {
+          return (
+            row.aiScore !== null &&
+            row.aiScore !== undefined &&
+            row.aiPublished !== true
+          );
+        }
+        if (status === "ai_graded") {
+          return String(row.status || "").toUpperCase() === "AI_GRADED";
+        }
+        return String(row.status || "").toLowerCase() === status;
+      })
+      .map((row) => {
+        const maxScore =
+          row.totalMarks != null && Number.isFinite(Number(row.totalMarks))
+            ? Number(row.totalMarks)
+            : row.assignment?.points != null
+              ? Number(row.assignment.points)
+              : null;
+        return {
+          _id: row._id,
+          submissionId: row._id,
+          assignmentId: row.assignment?._id || row.assignment,
+          assignmentTitle: row.assignment?.title || "Assignment",
+          student: row.student
+            ? {
+                _id: row.student._id,
+                name: row.student.name,
+                email: row.student.email,
+                registrationNumber: row.student.registrationNumber,
+              }
+            : null,
+          evaluationType: "Gemini AI Evaluation",
+          aiModel: "Gemini",
+          aiScore:
+            row.aiScore !== null &&
+            row.aiScore !== undefined &&
+            Number.isFinite(Number(row.aiScore))
+              ? Number(row.aiScore)
+              : null,
+          maxScore: Number.isFinite(Number(maxScore)) ? Number(maxScore) : null,
+          status: row.status || "",
+          publicationStatus: row.aiPublished === true ? "published" : "unpublished",
+          aiPublished: row.aiPublished === true,
+          aiPublishedAt: row.aiPublishedAt || null,
+          evaluatedAt: row.gradedAt || row.updatedAt || row.createdAt || null,
+          createdAt: row.createdAt || null,
+        };
+      });
+
+    return res.json({ success: true, evaluations });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: "Unable to load AI evaluation history.",
+      error: error.message,
+    });
+  }
 };
 
 
@@ -1925,6 +2062,10 @@ exports.deleteAssignmentsBulk = async (req, res) => {
     });
 
     await SimilarityCheck.deleteMany({
+      assignment: { $in: ownedIds },
+      teacherId: req.user._id,
+    });
+    await AiDetectionCheck.deleteMany({
       assignment: { $in: ownedIds },
       teacherId: req.user._id,
     });

@@ -6,7 +6,7 @@ const http = require("http");
 const express = require("express");
 
 const root = path.join(__dirname, "..");
-const providerPath = path.join(root, "services/turnitinProvider.js");
+const providerPath = path.join(root, "services/plagiarismProvider.js");
 const modelPath = path.join(root, "models/SimilarityCheck.js");
 const controllerPath = path.join(root, "controllers/plagiarismController.js");
 const routesPath = path.join(root, "routes/plagiarismRoutes.js");
@@ -15,20 +15,19 @@ const teacherDashPath = path.join(
   "../frontend/src/pages/dashboards/TeacherDashboard.jsx"
 );
 
-describe("Turnitin-ready plagiarism architecture (isolated)", () => {
+describe("Provider-agnostic plagiarism architecture (isolated)", () => {
   it("provider refuses when not configured and never invents scores", async () => {
-    const provider = require("../services/turnitinProvider");
-    const prevEnabled = process.env.TURNITIN_ENABLED;
-    const prevKey = process.env.TURNITIN_API_KEY;
-    const prevBase = process.env.TURNITIN_API_BASE_URL;
-    delete process.env.TURNITIN_ENABLED;
-    delete process.env.TURNITIN_API_KEY;
-    delete process.env.TURNITIN_API_BASE_URL;
+    const provider = require("../services/plagiarismProvider");
+    const prevProvider = process.env.PLAGIARISM_PROVIDER;
+    delete process.env.PLAGIARISM_PROVIDER;
     try {
       assert.equal(provider.isConfigured(), false);
       const state = provider.getConnectionState();
       assert.equal(state.status, "provider_not_connected");
       assert.equal(state.connected, false);
+      assert.equal(state.provider, "none");
+      assert.match(state.message, /No plagiarism provider is connected/i);
+      assert.doesNotMatch(state.message, /Turnitin/i);
       await assert.rejects(async () => provider.createSubmission({}), (err) => {
         assert.equal(err.code, "PROVIDER_NOT_CONNECTED");
         return true;
@@ -49,17 +48,30 @@ describe("Turnitin-ready plagiarism architecture (isolated)", () => {
       assert.equal(completed.similarityPercent, 42.5);
       assert.equal(completed.reportAvailable, true);
     } finally {
-      if (prevEnabled === undefined) delete process.env.TURNITIN_ENABLED;
-      else process.env.TURNITIN_ENABLED = prevEnabled;
-      if (prevKey === undefined) delete process.env.TURNITIN_API_KEY;
-      else process.env.TURNITIN_API_KEY = prevKey;
-      if (prevBase === undefined) delete process.env.TURNITIN_API_BASE_URL;
-      else process.env.TURNITIN_API_BASE_URL = prevBase;
+      if (prevProvider === undefined) delete process.env.PLAGIARISM_PROVIDER;
+      else process.env.PLAGIARISM_PROVIDER = prevProvider;
+    }
+  });
+
+  it("treats an unknown PLAGIARISM_PROVIDER as not connected without inventing scores", () => {
+    const provider = require("../services/plagiarismProvider");
+    const prevProvider = process.env.PLAGIARISM_PROVIDER;
+    process.env.PLAGIARISM_PROVIDER = "future-vendor";
+    try {
+      assert.equal(provider.isConfigured(), false);
+      const state = provider.getConnectionState();
+      assert.equal(state.connected, false);
+      assert.equal(state.provider, "future-vendor");
+      assert.match(state.message, /not implemented/i);
+      assert.doesNotMatch(JSON.stringify(state), /TURNITIN_/);
+    } finally {
+      if (prevProvider === undefined) delete process.env.PLAGIARISM_PROVIDER;
+      else process.env.PLAGIARISM_PROVIDER = prevProvider;
     }
   });
 
   it("rejects invalid modes", () => {
-    const provider = require("../services/turnitinProvider");
+    const provider = require("../services/plagiarismProvider");
     assert.throws(() => provider.assertValidMode("jaccard"), (err) => {
       assert.equal(err.code, "INVALID_MODE");
       return true;
@@ -103,16 +115,12 @@ describe("Turnitin-ready plagiarism architecture (isolated)", () => {
     assert.doesNotMatch(controller, /Local text-shingle/);
   });
 
-  it("Teacher Plagiarism UI does not render local Jaccard as Turnitin", () => {
+  it("Teacher Content Check UI does not render local Jaccard as provider scores", () => {
     const dash = fs.readFileSync(teacherDashPath, "utf8");
     assert.match(dash, /Provider Not Connected|provider_not_connected|PROVIDER_NOT_CONNECTED/);
-    assert.match(dash, /Plagiarism Checker/);
-    assert.match(dash, /label=["']Plagiarism["']/);
-    assert.match(dash, /external_sources|External Sources|PLAGIARISM_MODES\.EXTERNAL_SOURCES/);
-    assert.match(
-      dash,
-      /student_paper_repository|Student Paper Repository|PLAGIARISM_MODES\.STUDENT_PAPER_REPOSITORY/
-    );
+    assert.match(dash, /Content Check \(AI Detection & Plagiarism\)/);
+    assert.match(dash, /CONTENT_CHECK_TYPES|content-check-type/);
+    assert.match(dash, /PLAGIARISM_MODES\.EXTERNAL_SOURCES|external_sources/);
     assert.match(dash, /plagiarismSelectedAssignmentIds|plagiarismAssignmentFilter/);
     assert.match(dash, /preserveError/);
     assert.doesNotMatch(dash, /Local text-shingle similarity/);
@@ -129,7 +137,7 @@ describe("Turnitin-ready plagiarism architecture (isolated)", () => {
   });
 });
 
-describe("Turnitin plagiarism HTTP contracts (mock app)", () => {
+describe("Plagiarism HTTP contracts (mock app)", () => {
   let server;
   let port;
   let SimilarityCheck;
@@ -249,10 +257,10 @@ describe("Turnitin plagiarism HTTP contracts (mock app)", () => {
 
     // Inject stubs via require cache before loading controller routes carefully.
     // For HTTP tests we mount a minimal express app with inline handlers mirroring contracts.
-    const turnitinProvider = require("../services/turnitinProvider");
-    delete process.env.TURNITIN_ENABLED;
-    delete process.env.TURNITIN_API_KEY;
-    delete process.env.TURNITIN_API_BASE_URL;
+    const plagiarismProvider = require("../services/plagiarismProvider");
+    delete process.env.PLAGIARISM_PROVIDER;
+    delete process.env.PLAGIARISM_PROVIDER_UNUSED_KEY;
+    delete process.env.PLAGIARISM_PROVIDER_UNUSED_BASE;
 
     const app = express();
     app.use(express.json());
@@ -264,7 +272,7 @@ describe("Turnitin plagiarism HTTP contracts (mock app)", () => {
     });
 
     app.get("/api/plagiarism/provider-status", (_req, res) => {
-      res.json({ success: true, ...turnitinProvider.getConnectionState() });
+      res.json({ success: true, ...plagiarismProvider.getConnectionState() });
     });
 
     const assignmentsByTeacher = {
@@ -275,7 +283,7 @@ describe("Turnitin plagiarism HTTP contracts (mock app)", () => {
 
     app.post("/api/plagiarism/checks", async (req, res) => {
       try {
-        const mode = turnitinProvider.assertValidMode(req.body?.mode);
+        const mode = plagiarismProvider.assertValidMode(req.body?.mode);
         const assignmentId = String(req.body?.assignmentId || "").trim();
         const ids = Array.isArray(req.body?.submissionIds)
           ? [...new Set(req.body.submissionIds.map(String))]
@@ -330,7 +338,7 @@ describe("Turnitin plagiarism HTTP contracts (mock app)", () => {
               "Every selected submission must belong to the chosen assignment owned by this teacher.",
           });
         }
-        if (!turnitinProvider.isConfigured()) {
+        if (!plagiarismProvider.isConfigured()) {
           const checks = [];
           for (const submission of scoped) {
             const row = await mockModel.create({
@@ -345,10 +353,10 @@ describe("Turnitin plagiarism HTTP contracts (mock app)", () => {
               highlightedPassages: [],
               reportAvailable: false,
               errorCode: "PROVIDER_NOT_CONNECTED",
-              errorMessage: "Turnitin is not configured.",
+              errorMessage: "No plagiarism provider is connected.",
             });
             checks.push(
-              turnitinProvider.toPublicCheck({
+              plagiarismProvider.toPublicCheck({
                 ...row.toObject(),
                 student: { _id: submission.student._id, name: submission.student.name },
                 assignmentTitle: submission.assignment.title,
@@ -358,7 +366,7 @@ describe("Turnitin plagiarism HTTP contracts (mock app)", () => {
           return res.status(503).json({
             success: false,
             code: "PROVIDER_NOT_CONNECTED",
-            message: "Turnitin provider is not connected.",
+            message: "No plagiarism provider is connected.",
             checks,
           });
         }
@@ -408,7 +416,7 @@ describe("Turnitin plagiarism HTTP contracts (mock app)", () => {
           message: "Similarity check not found.",
         });
       }
-      return res.json({ success: true, check: turnitinProvider.toPublicCheck(row) });
+      return res.json({ success: true, check: plagiarismProvider.toPublicCheck(row) });
     });
 
     app.get("/api/plagiarism/checks/:id/report", async (req, res) => {
@@ -423,11 +431,11 @@ describe("Turnitin plagiarism HTTP contracts (mock app)", () => {
           message: "Similarity check not found.",
         });
       }
-      if (!turnitinProvider.isConfigured()) {
+      if (!plagiarismProvider.isConfigured()) {
         return res.status(503).json({
           success: false,
           code: "PROVIDER_NOT_CONNECTED",
-          message: "Turnitin provider is not connected.",
+          message: "No plagiarism provider is connected.",
         });
       }
       if (row.status !== "completed" || !row.reportAvailable) {
@@ -684,7 +692,7 @@ describe("Turnitin plagiarism HTTP contracts (mock app)", () => {
   });
 
   it("queued/processing/completed/failed statuses are modeled without invented scores", () => {
-    const provider = require("../services/turnitinProvider");
+    const provider = require("../services/plagiarismProvider");
     for (const status of ["queued", "processing", "failed", "provider_not_connected"]) {
       const view = provider.toPublicCheck({ status, similarityPercent: 99 });
       assert.equal(view.similarityPercent, null);

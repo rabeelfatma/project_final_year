@@ -2,7 +2,7 @@ const mongoose = require("mongoose");
 const Submission = require("../models/Submission");
 const Assignment = require("../models/Assignment");
 const SimilarityCheck = require("../models/SimilarityCheck");
-const turnitinProvider = require("../services/turnitinProvider");
+const plagiarismProvider = require("../services/plagiarismProvider");
 
 const MAX_BATCH = 40;
 
@@ -35,7 +35,7 @@ function publicProviderError(error) {
 
 exports.getProviderStatus = async (req, res) => {
   try {
-    const state = turnitinProvider.getConnectionState();
+    const state = plagiarismProvider.getConnectionState();
     return res.json({ success: true, ...state });
   } catch (error) {
     return res.status(500).json({
@@ -47,14 +47,19 @@ exports.getProviderStatus = async (req, res) => {
 };
 
 /**
- * Create Turnitin-oriented similarity checks for selected submissions.
+ * Create Provider-agnostic similarity checks for selected submissions.
  * When the provider is not configured, persists provider_not_connected rows
  * and returns 503 PROVIDER_NOT_CONNECTED — never fabricates similarity %.
  */
 exports.createChecks = async (req, res) => {
   try {
-    const mode = turnitinProvider.assertValidMode(req.body?.mode);
+    const mode = plagiarismProvider.assertValidMode(req.body?.mode);
     const assignmentId = String(req.body?.assignmentId || "").trim();
+    const checkKindRaw = String(req.body?.checkKind || "plagiarism")
+      .trim()
+      .toLowerCase();
+    const checkKind = checkKindRaw === "both" ? "both" : "plagiarism";
+    const runId = String(req.body?.runId || "").trim() || null;
     const ids = Array.isArray(req.body?.submissionIds)
       ? [...new Set(req.body.submissionIds.map(String).filter(isObjectId))].slice(
           0,
@@ -79,15 +84,15 @@ exports.createChecks = async (req, res) => {
     }
 
     if (
-      mode === turnitinProvider.MODES.STUDENT_PAPER_REPOSITORY &&
-      !turnitinProvider.readConfig().studentRepoEnabled &&
-      turnitinProvider.isConfigured()
+      mode === plagiarismProvider.MODES.STUDENT_PAPER_REPOSITORY &&
+      !plagiarismProvider.readConfig().studentRepoEnabled &&
+      plagiarismProvider.isConfigured()
     ) {
       return res.status(400).json({
         success: false,
         code: "STUDENT_REPO_DISABLED",
         message:
-          "Student Paper Repository checking is disabled until institutional Turnitin repository settings are confirmed.",
+          "Student Paper Repository checking is disabled until the connected provider enables repository mode.",
       });
     }
 
@@ -144,7 +149,7 @@ exports.createChecks = async (req, res) => {
       });
     }
 
-    const connected = turnitinProvider.isConfigured();
+    const connected = plagiarismProvider.isConfigured();
     const created = [];
 
     for (const submission of selected) {
@@ -154,24 +159,26 @@ exports.createChecks = async (req, res) => {
         teacherId: submission.teacherId,
         studentId: submission.student?._id || submission.student,
         mode,
-        provider: "turnitin",
+        checkKind,
+        runId,
+        provider: plagiarismProvider.getActiveProviderId(),
         requestedAt: new Date(),
       };
 
       if (!connected) {
         const row = await SimilarityCheck.create({
           ...base,
-          status: turnitinProvider.STATUSES.PROVIDER_NOT_CONNECTED,
+          status: plagiarismProvider.STATUSES.PROVIDER_NOT_CONNECTED,
           similarityPercent: null,
           matchedSources: [],
           highlightedPassages: [],
           reportAvailable: false,
           errorCode: "PROVIDER_NOT_CONNECTED",
           errorMessage:
-            "Turnitin is not configured. No similarity score was generated.",
+            "No plagiarism provider is connected. No similarity score was generated.",
         });
         created.push(
-          turnitinProvider.toPublicCheck({
+          plagiarismProvider.toPublicCheck({
             ...row.toObject(),
             student: submission.student
               ? { _id: submission.student._id, name: submission.student.name }
@@ -185,14 +192,14 @@ exports.createChecks = async (req, res) => {
 
       // Provider configured: attempt create; never fall back to local Jaccard.
       try {
-        const providerResult = await turnitinProvider.createSubmission({
+        const providerResult = await plagiarismProvider.createSubmission({
           submission,
           mode,
           teacher: req.user,
         });
         const row = await SimilarityCheck.create({
           ...base,
-          status: providerResult?.status || turnitinProvider.STATUSES.QUEUED,
+          status: providerResult?.status || plagiarismProvider.STATUSES.QUEUED,
           providerSubmissionId: providerResult?.providerSubmissionId || null,
           providerReportId: providerResult?.providerReportId || null,
           similarityPercent: null,
@@ -201,7 +208,7 @@ exports.createChecks = async (req, res) => {
           reportAvailable: false,
         });
         created.push(
-          turnitinProvider.toPublicCheck({
+          plagiarismProvider.toPublicCheck({
             ...row.toObject(),
             student: submission.student
               ? { _id: submission.student._id, name: submission.student.name }
@@ -215,8 +222,8 @@ exports.createChecks = async (req, res) => {
           ...base,
           status:
             providerError.code === "PROVIDER_NOT_CONNECTED"
-              ? turnitinProvider.STATUSES.PROVIDER_NOT_CONNECTED
-              : turnitinProvider.STATUSES.FAILED,
+              ? plagiarismProvider.STATUSES.PROVIDER_NOT_CONNECTED
+              : plagiarismProvider.STATUSES.FAILED,
           similarityPercent: null,
           matchedSources: [],
           highlightedPassages: [],
@@ -225,7 +232,7 @@ exports.createChecks = async (req, res) => {
           errorMessage: providerError.message || "Provider request failed.",
         });
         created.push(
-          turnitinProvider.toPublicCheck({
+          plagiarismProvider.toPublicCheck({
             ...row.toObject(),
             student: submission.student
               ? { _id: submission.student._id, name: submission.student.name }
@@ -242,15 +249,15 @@ exports.createChecks = async (req, res) => {
         success: false,
         code: "PROVIDER_NOT_CONNECTED",
         message:
-          "Turnitin provider is not connected. Checks were recorded as Provider Not Connected. No similarity percentages were generated.",
-        provider: turnitinProvider.getConnectionState(),
+          "No plagiarism provider is connected. Checks were recorded as Provider Not Connected. No similarity percentages were generated.",
+        provider: plagiarismProvider.getConnectionState(),
         checks: created,
       });
     }
 
     return res.status(201).json({
       success: true,
-      provider: turnitinProvider.getConnectionState(),
+      provider: plagiarismProvider.getConnectionState(),
       checks: created,
     });
   } catch (error) {
@@ -337,7 +344,7 @@ exports.listChecks = async (req, res) => {
       .lean();
 
     const checks = rows.map((row) =>
-      turnitinProvider.toPublicCheck({
+      plagiarismProvider.toPublicCheck({
         ...row,
         student: row.studentId
           ? { _id: row.studentId._id, name: row.studentId.name }
@@ -352,7 +359,7 @@ exports.listChecks = async (req, res) => {
 
     return res.json({
       success: true,
-      provider: turnitinProvider.getConnectionState(),
+      provider: plagiarismProvider.getConnectionState(),
       checks,
     });
   } catch (error) {
@@ -393,7 +400,7 @@ exports.getCheck = async (req, res) => {
 
     return res.json({
       success: true,
-      check: turnitinProvider.toPublicCheck({
+      check: plagiarismProvider.toPublicCheck({
         ...row,
         student: row.studentId
           ? { _id: row.studentId._id, name: row.studentId.name }
@@ -437,18 +444,18 @@ exports.refreshCheck = async (req, res) => {
       });
     }
 
-    if (!turnitinProvider.isConfigured()) {
-      row.status = turnitinProvider.STATUSES.PROVIDER_NOT_CONNECTED;
+    if (!plagiarismProvider.isConfigured()) {
+      row.status = plagiarismProvider.STATUSES.PROVIDER_NOT_CONNECTED;
       row.similarityPercent = null;
       row.reportAvailable = false;
       row.errorCode = "PROVIDER_NOT_CONNECTED";
-      row.errorMessage = "Turnitin provider is not connected.";
+      row.errorMessage = "No plagiarism provider is connected.";
       await row.save();
       return res.status(503).json({
         success: false,
         code: "PROVIDER_NOT_CONNECTED",
-        message: "Turnitin provider is not connected.",
-        check: turnitinProvider.toPublicCheck(row),
+        message: "No plagiarism provider is connected.",
+        check: plagiarismProvider.toPublicCheck(row),
       });
     }
 
@@ -457,19 +464,19 @@ exports.refreshCheck = async (req, res) => {
         success: false,
         code: "MISSING_PROVIDER_SUBMISSION",
         message: "This check has no provider submission id to refresh.",
-        check: turnitinProvider.toPublicCheck(row),
+        check: plagiarismProvider.toPublicCheck(row),
       });
     }
 
     try {
-      const statusPayload = await turnitinProvider.getSubmissionStatus(
+      const statusPayload = await plagiarismProvider.getSubmissionStatus(
         row.providerSubmissionId
       );
       if (statusPayload?.status) row.status = statusPayload.status;
       if (
         statusPayload?.similarityPercent !== undefined &&
         statusPayload?.similarityPercent !== null &&
-        row.status === turnitinProvider.STATUSES.COMPLETED
+        row.status === plagiarismProvider.STATUSES.COMPLETED
       ) {
         row.similarityPercent = Number(statusPayload.similarityPercent);
       }
@@ -483,7 +490,7 @@ exports.refreshCheck = async (req, res) => {
         row.providerReportId = statusPayload.providerReportId;
         row.reportAvailable = true;
       }
-      if (row.status === turnitinProvider.STATUSES.COMPLETED) {
+      if (row.status === plagiarismProvider.STATUSES.COMPLETED) {
         row.completedAt = new Date();
         row.errorCode = "";
         row.errorMessage = "";
@@ -491,13 +498,13 @@ exports.refreshCheck = async (req, res) => {
       await row.save();
       return res.json({
         success: true,
-        check: turnitinProvider.toPublicCheck(row),
+        check: plagiarismProvider.toPublicCheck(row),
       });
     } catch (providerError) {
       const mapped = publicProviderError(providerError);
       return res.status(mapped.status).json({
         ...mapped.body,
-        check: turnitinProvider.toPublicCheck(row),
+        check: plagiarismProvider.toPublicCheck(row),
       });
     }
   } catch (error) {
@@ -536,16 +543,16 @@ exports.getReport = async (req, res) => {
       });
     }
 
-    if (!turnitinProvider.isConfigured()) {
+    if (!plagiarismProvider.isConfigured()) {
       return res.status(503).json({
         success: false,
         code: "PROVIDER_NOT_CONNECTED",
-        message: "Turnitin provider is not connected.",
+        message: "No plagiarism provider is connected.",
       });
     }
 
     if (
-      row.status !== turnitinProvider.STATUSES.COMPLETED ||
+      row.status !== plagiarismProvider.STATUSES.COMPLETED ||
       !row.reportAvailable ||
       !row.providerReportId
     ) {
@@ -557,7 +564,7 @@ exports.getReport = async (req, res) => {
     }
 
     try {
-      const report = await turnitinProvider.getReport(row.providerReportId);
+      const report = await plagiarismProvider.getReport(row.providerReportId);
       return res.json({
         success: true,
         checkId: row._id,
@@ -593,7 +600,7 @@ exports.check = async (req, res) => {
   req.body = {
     submissionIds: req.body?.submissionIds,
     assignmentId: req.body?.assignmentId,
-    mode: req.body?.mode || turnitinProvider.MODES.EXTERNAL_SOURCES,
+    mode: req.body?.mode || plagiarismProvider.MODES.EXTERNAL_SOURCES,
   };
   return exports.createChecks(req, res);
 };

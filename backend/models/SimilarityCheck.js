@@ -1,7 +1,7 @@
 const mongoose = require("mongoose");
 
 /**
- * Turnitin-oriented similarity / plagiarism check records.
+ * Provider-agnostic similarity / plagiarism check records.
  * Local peer-comparison scores must never be stored here as provider results.
  */
 const matchedSourceSchema = new mongoose.Schema(
@@ -47,17 +47,26 @@ const similarityCheckSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
       required: true,
-      index: true,
     },
     mode: {
       type: String,
       enum: ["external_sources", "student_paper_repository"],
       required: true,
     },
+    // Content Check selection: standalone plagiarism or part of a Both run.
+    checkKind: {
+      type: String,
+      enum: ["plagiarism", "both"],
+      default: "plagiarism",
+      index: true,
+    },
+    runId: { type: String, default: null, index: true },
+    // Provider id string (e.g. "none" or a future vendor). Not restricted to a
+    // single vendor so historical rows and new adapters remain compatible.
     provider: {
       type: String,
-      enum: ["turnitin"],
-      default: "turnitin",
+      default: "none",
+      trim: true,
     },
     providerSubmissionId: { type: String, default: null },
     providerReportId: { type: String, default: null },

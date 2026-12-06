@@ -23,6 +23,9 @@ router.get('/my-assignments', teacherController.getMyAssignments);
 // Tamam students ki submissions fetch karne ke liye (Dashboard table)
 router.get('/recent-submissions', teacherController.getRecentSubmissions);
 
+// Gemini AI evaluation history (existing Submission AI fields — does not re-run Gemini)
+router.get('/evaluation-history', teacherController.getEvaluationHistory);
+
 // Students ki list dekhne ke liye
 router.get('/students', teacherController.getStudents);
 

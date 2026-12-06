@@ -225,7 +225,7 @@ const teacherService = {
     return response.data;
   },
 
-  // Turnitin-ready plagiarism / similarity (server provider; no local Jaccard scores).
+  // Provider-agnostic plagiarism / similarity (server provider; no local Jaccard scores).
   getPlagiarismProviderStatus: async () => {
     const response = await api.get('/plagiarism/provider-status');
     return response.data;
@@ -252,12 +252,20 @@ const teacherService = {
       throw error;
     }
   },
-  createSimilarityChecks: async ({ submissionIds, mode, assignmentId }) => {
+  createSimilarityChecks: async ({
+    submissionIds,
+    mode,
+    assignmentId,
+    checkKind,
+    runId,
+  }) => {
     try {
       const response = await api.post('/plagiarism/checks', {
         submissionIds,
         mode,
         assignmentId,
+        checkKind,
+        runId,
       });
       return { ...response.data, httpStatus: response.status };
     } catch (error) {
@@ -304,6 +312,89 @@ const teacherService = {
       }
       throw error;
     }
+  },
+
+  // Provider-agnostic AI detection (server provider; never invents AI %).
+  getAiDetectionProviderStatus: async () => {
+    const response = await api.get('/ai-detection/provider-status');
+    return response.data;
+  },
+  listAiDetectionChecks: async (params = {}) => {
+    const response = await api.get('/ai-detection/checks', { params });
+    return response.data;
+  },
+  clearAiDetectionHistory: async () => {
+    try {
+      const response = await api.post('/ai-detection/checks/clear');
+      return { ...response.data, httpStatus: response.status };
+    } catch (error) {
+      if (error.response?.data) {
+        const err = new Error(
+          error.response.data.message ||
+            'Unable to clear AI detection check history.'
+        );
+        err.response = error.response;
+        err.code = error.response.data.code;
+        throw err;
+      }
+      throw error;
+    }
+  },
+  createAiDetectionChecks: async ({ submissionIds, assignmentId, checkKind, runId }) => {
+    try {
+      const response = await api.post('/ai-detection/checks', {
+        submissionIds,
+        assignmentId,
+        checkKind,
+        runId,
+      });
+      return { ...response.data, httpStatus: response.status };
+    } catch (error) {
+      if (error.response?.data) {
+        return {
+          ...error.response.data,
+          httpStatus: error.response.status,
+          thrown: true,
+        };
+      }
+      throw error;
+    }
+  },
+  refreshAiDetectionCheck: async (id) => {
+    try {
+      const response = await api.post(`/ai-detection/checks/${id}/refresh`);
+      return { ...response.data, httpStatus: response.status };
+    } catch (error) {
+      if (error.response?.data) {
+        return {
+          ...error.response.data,
+          httpStatus: error.response.status,
+          thrown: true,
+        };
+      }
+      throw error;
+    }
+  },
+  getAiDetectionReport: async (id) => {
+    try {
+      const response = await api.get(`/ai-detection/checks/${id}/report`);
+      return { ...response.data, httpStatus: response.status };
+    } catch (error) {
+      if (error.response?.data) {
+        return {
+          ...error.response.data,
+          httpStatus: error.response.status,
+          thrown: true,
+        };
+      }
+      throw error;
+    }
+  },
+
+  // Gemini AI evaluation history (existing Submission records — does not re-run Gemini).
+  getEvaluationHistory: async (params = {}) => {
+    const response = await api.get('/teacher/evaluation-history', { params });
+    return response.data;
   },
 };
 

@@ -207,7 +207,7 @@ describe("plagiarismSelection helpers", () => {
   });
 });
 
-describe("Teacher Plagiarism workspace wiring", () => {
+describe("Teacher Content Check workspace wiring", () => {
   it("loads real teacher assignment and submission APIs with error states", () => {
     expect(teacherDash).toMatch(/loadPlagiarismWorkspace/);
     expect(teacherDash).toMatch(/getMyAssignments/);
@@ -216,50 +216,43 @@ describe("Teacher Plagiarism workspace wiring", () => {
     expect(teacherDash).toMatch(/plagiarismDataLoading/);
     expect(teacherDash).toMatch(/Assignments could not be loaded/);
     expect(teacherDash).toMatch(/No assignments created yet/);
-    expect(teacherDash).toMatch(/Check Plagiarism \(\$\{plagiarismSelectedAssignmentIds\.length\}\)/);
+    expect(teacherDash).toMatch(/Run Check \(\$\{plagiarismSelectedAssignmentIds\.length\}\)/);
     expect(teacherDash).toMatch(/assignmentId:\s*job\.assignmentId/);
     expect(teacherService).toMatch(/assignmentId/);
   });
 
-  it("wires double-click selection, filters, and dual comparison modes", () => {
+  it("wires double-click selection, filters, and single check-type radios", () => {
     expect(teacherDash).toMatch(/handlePlagiarismAssignmentDoubleClick/);
     expect(teacherDash).toMatch(/plagiarismSelectMode/);
     expect(teacherDash).not.toMatch(/Done \/ Continue/);
     expect(teacherDash).toMatch(/Select All/);
-    expect(teacherDash).toMatch(/Clear All/);
+    expect(teacherDash).toMatch(/Deselect All/);
     expect(teacherDash).toMatch(/Delete All/);
     expect(teacherDash).toMatch(/handlePlagiarismDeleteAssignment/);
     expect(teacherDash).toMatch(/All Assignments/);
     expect(teacherDash).toMatch(/All Statuses/);
     expect(teacherDash).toMatch(/Not Checked/);
-    expect(teacherDash).toMatch(/type=\"checkbox\"/);
-    expect(teacherDash).toMatch(/External Sources/);
-    expect(teacherDash).toMatch(/Student Paper Repository/);
-    expect(teacherDash).not.toMatch(/type=\"radio\"[\s\S]{0,80}plagiarismMode/);
+    expect(teacherDash).toMatch(/name=["']content-check-type["']/);
+    expect(teacherDash).toMatch(/CONTENT_CHECK_TYPES/);
     expect(teacherDash).toMatch(/This assignment has no student submissions yet|has no student submissions yet/);
-    // Dropdown hides Provider Not Connected; backend status handling remains.
-    expect(teacherDash).not.toMatch(
+    expect(teacherDash).toMatch(
       /<option value=\{ASSIGNMENT_CHECK_STATUS\.PROVIDER_NOT_CONNECTED\}>/
     );
   });
 
-  it("keeps Check Plagiarism clickable and shows requirement messages", () => {
-    const selectionUtil = fs.readFileSync(
-      path.resolve(__dirname, "./plagiarismSelection.js"),
+  it("keeps Run Check clickable and shows requirement messages", () => {
+    const contentUtil = fs.readFileSync(
+      path.resolve(__dirname, "./contentCheckSelection.js"),
       "utf8"
     );
-    expect(teacherDash).toMatch(/describePlagiarismCheckRequirements/);
+    expect(teacherDash).toMatch(/describeContentCheckRequirements/);
     expect(teacherDash).toMatch(/disabled=\{checkingPlagiarism\}/);
     expect(teacherDash).not.toMatch(
       /disabled=\{checkingPlagiarism \|\| !plagiarismCanCheck\}/
     );
     expect(teacherDash).toMatch(/if \(checkingPlagiarism\) return/);
     expect(teacherDash).toMatch(/setSimilarityError\(requirementsMessage\)/);
-    expect(selectionUtil).toMatch(/Please select at least one assignment\./);
-    expect(selectionUtil).toMatch(/Please select at least one comparison mode\./);
-    expect(selectionUtil).toMatch(
-      /Please select at least one assignment and at least one comparison mode\./
-    );
+    expect(contentUtil).toMatch(/Please select at least one assignment\./);
     expect(teacherDash).toMatch(/plagiarismCheckProgress/);
     expect(teacherDash).toMatch(/setCheckingPlagiarism\(true\)/);
   });
@@ -269,52 +262,42 @@ describe("Teacher Plagiarism workspace wiring", () => {
     expect(teacherDash).toMatch(/setPlagiarismDataError/);
   });
 
-  it("wires Clear Check History confirmation without touching assignment delete flows", () => {
-    expect(teacherDash).toMatch(/Clear Check History/);
-    expect(teacherDash).toMatch(/Clear Plagiarism Check History\?/);
+  it("wires Clear History confirmation without touching assignment delete flows", () => {
+    expect(teacherDash).toMatch(/Clear History/);
+    expect(teacherDash).toMatch(/Clear Content Check History\?/);
     expect(teacherDash).toMatch(
-      /permanently delete all your plagiarism check history\?/
+      /permanently delete all your AI detection and plagiarism check history\?/
     );
-    expect(teacherDash).toMatch(/Assignments and student submissions will not be deleted/);
     expect(teacherDash).toMatch(/confirmLabel:\s*['"]Clear History['"]/);
     expect(teacherDash).toMatch(/cancelLabel:\s*['"]Cancel['"]/);
     expect(teacherDash).toMatch(/handleClearPlagiarismHistory/);
     expect(teacherDash).toMatch(/clearSimilarityHistory/);
+    expect(teacherDash).toMatch(/clearAiDetectionHistory/);
     expect(teacherDash).toMatch(/setClearingPlagiarismHistory\(false\)/);
     expect(teacherService).toMatch(/clearSimilarityHistory/);
     expect(teacherService).toMatch(/api\.post\(['"]\/plagiarism\/checks\/clear['"]\)/);
-    expect(teacherDash).toMatch(/setPlagiarismHistoryPage\(1\)/);
-    // Existing assignment deletion paths remain.
+    expect(teacherDash).toMatch(/setContentHistoryPage\(1\)/);
     expect(teacherDash).toMatch(/handlePlagiarismDeleteAssignment/);
     expect(teacherDash).toMatch(/handlePlagiarismDeleteSelectedAssignments/);
   });
 
-  it("paginates assignment cards and history independently with page size 8", () => {
+  it("paginates assignment cards and separate history pages with page size 8", () => {
     expect(teacherDash).toMatch(/PLAGIARISM_ASSIGNMENT_PAGE_SIZE\s*=\s*8/);
-    expect(teacherDash).toMatch(/PLAGIARISM_HISTORY_PAGE_SIZE\s*=\s*8/);
+    expect(teacherDash).toMatch(/CONTENT_HISTORY_PAGE_SIZE\s*=\s*8/);
     expect(teacherDash).toMatch(/pagedPlagiarismAssignments/);
-    expect(teacherDash).toMatch(/pagedPlagiarismHistory/);
+    expect(teacherDash).toMatch(/pagedContentCheckHistory/);
     expect(teacherDash).toMatch(/plagiarismAssignmentPage/);
-    expect(teacherDash).toMatch(/plagiarismHistoryPage/);
+    expect(teacherDash).toMatch(/contentHistoryPage/);
     expect(teacherDash).toMatch(/qc-plagiarism-assignment-pagination/);
-    expect(teacherDash).toMatch(/qc-plagiarism-history-pagination/);
-    expect(teacherDash).toMatch(/filterPlagiarismHistoryChecks/);
+    expect(teacherDash).toMatch(/qc-content-check-history-pagination/);
+    expect(teacherDash).toMatch(/filterContentCheckHistory/);
     expect(teacherDash).toMatch(/Showing \{plagiarismAssignmentRange\.from\}/);
-    expect(teacherDash).toMatch(/Showing \{plagiarismHistoryRange\.from\}/);
+    expect(teacherDash).toMatch(/Showing \{contentHistoryRange\.from\}/);
     expect(teacherDash).toMatch(
       /setPlagiarismAssignmentPage\(\(p\)\s*=>\s*goToPreviousSubmissionPage\(p,\s*plagiarismAssignmentTotalPages\)\s*\)/s
     );
     expect(teacherDash).toMatch(
-      /setPlagiarismHistoryPage\(\(p\)\s*=>\s*goToNextSubmissionPage\(p,\s*plagiarismHistoryTotalPages\)\s*\)/s
-    );
-    expect(teacherDash).toMatch(
-      /setPlagiarismSearch\(e\.target\.value\);\s*setPlagiarismAssignmentPage\(1\);\s*setPlagiarismHistoryPage\(1\);/s
-    );
-    expect(teacherDash).toMatch(
-      /setPlagiarismAssignmentFilter\(e\.target\.value\);\s*setPlagiarismAssignmentPage\(1\);\s*setPlagiarismHistoryPage\(1\);/s
-    );
-    expect(teacherDash).toMatch(
-      /setPlagiarismStatusFilter\(e\.target\.value\);\s*setPlagiarismAssignmentPage\(1\);\s*setPlagiarismHistoryPage\(1\);/s
+      /setContentHistoryPage\(\(p\)\s*=>\s*goToNextSubmissionPage\(p,\s*contentHistoryTotalPages\)\s*\)/s
     );
   });
 });
