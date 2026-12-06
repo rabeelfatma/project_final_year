@@ -1,29 +1,50 @@
 /**
- * Server-only password-reset email delivery via Resend HTTP API.
- * No React bundle usage. Inject `fetchImpl` for tests (no real network).
+ * Server-only password-reset email delivery.
+ * Primary: Gmail SMTP (Nodemailer) when SMTP_* is configured.
+ * Fallback: Resend HTTP API only when SMTP is not configured.
+ * Never silently falls back to Resend after an SMTP send failure.
  *
- * Env (names):
- *   RESEND_API_KEY
- *   PASSWORD_RESET_FROM_EMAIL
- *   PUBLIC_APP_URL  (FRONTEND_URL / CLIENT_ORIGIN as fallback)
+ * No React bundle usage. Inject fetchImpl / SMTP mocks for tests (no real network).
+ *
+ * SMTP env:
+ *   SMTP_HOST, SMTP_PORT, SMTP_SECURE, SMTP_USER, SMTP_PASS, SMTP_FROM
+ * Resend env (fallback):
+ *   RESEND_API_KEY, PASSWORD_RESET_FROM_EMAIL
+ * Shared:
+ *   PUBLIC_APP_URL (FRONTEND_URL / CLIENT_ORIGIN as fallback)
  */
 
 const {
   resolvePublicAppUrl,
   isUsablePublicAppUrl,
 } = require("../utils/publicAppUrl");
+const { getSmtpConfig, sendSmtpEmail } = require("./smtpTransport");
 
 function getResetEmailConfig(env = process.env) {
   const apiKey = String(env.RESEND_API_KEY || "").trim();
-  const fromEmail = String(env.PASSWORD_RESET_FROM_EMAIL || "").trim();
+  const resendFromEmail = String(env.PASSWORD_RESET_FROM_EMAIL || "").trim();
+  const smtp = getSmtpConfig(env);
   const resolved = resolvePublicAppUrl(env);
   const publicAppUrl = isUsablePublicAppUrl(resolved, env) ? resolved : "";
+
+  const smtpReady = Boolean(smtp.configured && publicAppUrl);
+  const resendReady = Boolean(apiKey && resendFromEmail && publicAppUrl);
+  const transport = smtpReady ? "smtp" : resendReady ? "resend" : null;
+  const fromEmail =
+    transport === "smtp"
+      ? smtp.fromEmail
+      : transport === "resend"
+        ? resendFromEmail
+        : resendFromEmail || smtp.fromEmail || "";
 
   return {
     apiKey,
     fromEmail,
     publicAppUrl,
-    configured: Boolean(apiKey && fromEmail && publicAppUrl),
+    transport,
+    smtpConfigured: smtpReady,
+    resendConfigured: resendReady,
+    configured: Boolean(transport),
   };
 }
 
@@ -56,11 +77,17 @@ function buildResetEmailContent({ resetLink, expiresMinutes }) {
 }
 
 /**
- * @returns {{ ok: true } | { ok: false, code: string, message: string }}
+ * @returns {{ ok: true, transport?: string } | { ok: false, code: string, message: string }}
  */
 async function sendPasswordResetEmail(
   { to, rawToken, expiresMinutes = 15 },
-  { env = process.env, fetchImpl = globalThis.fetch } = {}
+  {
+    env = process.env,
+    fetchImpl = globalThis.fetch,
+    nodemailerImpl = null,
+    createTransportImpl = null,
+    sendSmtpEmailImpl = null,
+  } = {}
 ) {
   const config = getResetEmailConfig(env);
   if (!config.configured) {
@@ -71,6 +98,45 @@ async function sendPasswordResetEmail(
     };
   }
 
+  const resetLink = buildResetLink(config.publicAppUrl, rawToken);
+  const content = buildResetEmailContent({
+    resetLink,
+    expiresMinutes,
+  });
+
+  // Primary: SMTP. On failure, do NOT fall back to Resend.
+  if (config.transport === "smtp") {
+    const smtpSend =
+      typeof sendSmtpEmailImpl === "function" ? sendSmtpEmailImpl : sendSmtpEmail;
+    try {
+      const result = await smtpSend(
+        {
+          to,
+          subject: content.subject,
+          text: content.text,
+          html: content.html,
+        },
+        { env, nodemailerImpl, createTransportImpl }
+      );
+      if (result && result.ok) {
+        return { ok: true, transport: "smtp" };
+      }
+      return {
+        ok: false,
+        code: (result && result.code) || "EMAIL_PROVIDER_ERROR",
+        message:
+          (result && result.message) || "Email provider rejected the message.",
+      };
+    } catch (_) {
+      return {
+        ok: false,
+        code: "EMAIL_PROVIDER_ERROR",
+        message: "Email provider request failed.",
+      };
+    }
+  }
+
+  // Fallback: Resend HTTP — only when SMTP is not configured.
   if (typeof fetchImpl !== "function") {
     return {
       ok: false,
@@ -78,12 +144,6 @@ async function sendPasswordResetEmail(
       message: "Email transport is unavailable.",
     };
   }
-
-  const resetLink = buildResetLink(config.publicAppUrl, rawToken);
-  const content = buildResetEmailContent({
-    resetLink,
-    expiresMinutes,
-  });
 
   try {
     const response = await fetchImpl("https://api.resend.com/emails", {
@@ -109,7 +169,7 @@ async function sendPasswordResetEmail(
       };
     }
 
-    return { ok: true };
+    return { ok: true, transport: "resend" };
   } catch (_) {
     return {
       ok: false,

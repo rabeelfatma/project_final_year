@@ -194,20 +194,35 @@ if (shouldListen) {
     if (fs.existsSync(frontendDist)) {
       console.log(`🌐 Serving frontend build from: ${frontendDist}`);
     }
-    // Resend trio: names only — never log secret values.
+    // Email transport: names only — never log secret values (SMTP_PASS / API keys).
     try {
       const { getEmailConfig } = require("./services/transactionalEmail");
+      const { getSmtpConfig } = require("./services/smtpTransport");
       const emailCfg = getEmailConfig();
       if (!emailCfg.configured) {
+        const smtp = getSmtpConfig();
         const missing = [];
+        if (!smtp.host) missing.push("SMTP_HOST");
+        if (!smtp.user) missing.push("SMTP_USER");
+        if (!smtp.pass) missing.push("SMTP_PASS");
+        if (!smtp.fromEmail) missing.push("SMTP_FROM");
         if (!emailCfg.apiKey) missing.push("RESEND_API_KEY");
-        if (!emailCfg.fromEmail) missing.push("PASSWORD_RESET_FROM_EMAIL");
+        if (!String(process.env.PASSWORD_RESET_FROM_EMAIL || "").trim()) {
+          missing.push("PASSWORD_RESET_FROM_EMAIL");
+        }
         if (!emailCfg.publicAppUrl) {
           missing.push("PUBLIC_APP_URL (or FRONTEND_URL / CLIENT_ORIGIN)");
         }
+        if (!emailCfg.publicApiUrl) {
+          missing.push("PUBLIC_API_URL (or API_PUBLIC_URL)");
+        }
         console.warn(
-          `⚠️  Transactional email not configured (missing: ${missing.join(", ")}). Public signup and password reset return 503 EMAIL_NOT_CONFIGURED until set.`
+          `⚠️  Transactional email not configured (missing: ${missing.join(", ")}). Set SMTP_* for Gmail or Resend fallback. Public signup and password reset return 503 EMAIL_NOT_CONFIGURED until set.`
         );
+      } else if (emailCfg.transport === "smtp") {
+        console.log("✉️  Transactional email transport: SMTP");
+      } else if (emailCfg.transport === "resend") {
+        console.log("✉️  Transactional email transport: Resend (SMTP not configured)");
       }
     } catch (_) {
       /* ignore — email module optional at boot */

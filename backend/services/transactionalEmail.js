@@ -1,9 +1,15 @@
 /**
- * Server-only transactional email delivery via Resend HTTP API.
- * Reuses the same env convention as password-reset mail:
- *   RESEND_API_KEY
- *   PASSWORD_RESET_FROM_EMAIL  (verified sender)
- *   PUBLIC_APP_URL  (FRONTEND_URL / CLIENT_ORIGIN as fallback)
+ * Server-only transactional email delivery.
+ * Primary transport: Gmail SMTP (Nodemailer) when SMTP_* is configured.
+ * Fallback transport: Resend HTTP API only when SMTP is not configured.
+ * Never silently falls back to Resend after an SMTP send failure.
+ *
+ * SMTP env:
+ *   SMTP_HOST, SMTP_PORT, SMTP_SECURE, SMTP_USER, SMTP_PASS, SMTP_FROM
+ * Resend env (fallback):
+ *   RESEND_API_KEY, PASSWORD_RESET_FROM_EMAIL
+ * Shared:
+ *   PUBLIC_APP_URL (FRONTEND_URL / CLIENT_ORIGIN as fallback) + public API URL
  */
 
 const {
@@ -14,20 +20,37 @@ const {
   resolvePublicApiUrl,
   resolvePublicApiRoot,
 } = require("../utils/publicApiUrl");
+const { getSmtpConfig, sendSmtpEmail } = require("./smtpTransport");
 
 function getEmailConfig(env = process.env) {
   const apiKey = String(env.RESEND_API_KEY || "").trim();
-  const fromEmail = String(env.PASSWORD_RESET_FROM_EMAIL || "").trim();
+  const resendFromEmail = String(env.PASSWORD_RESET_FROM_EMAIL || "").trim();
+  const smtp = getSmtpConfig(env);
   const resolved = resolvePublicAppUrl(env);
   const publicAppUrl = isUsablePublicAppUrl(resolved, env) ? resolved : "";
   const publicApiUrl = resolvePublicApiUrl(env);
+  const urlsReady = Boolean(publicAppUrl && publicApiUrl);
+
+  const smtpReady = Boolean(smtp.configured && urlsReady);
+  const resendReady = Boolean(apiKey && resendFromEmail && urlsReady);
+  // SMTP wins whenever fully configured — Resend is fallback-only.
+  const transport = smtpReady ? "smtp" : resendReady ? "resend" : null;
+  const fromEmail =
+    transport === "smtp"
+      ? smtp.fromEmail
+      : transport === "resend"
+        ? resendFromEmail
+        : resendFromEmail || smtp.fromEmail || "";
 
   return {
     apiKey,
     fromEmail,
     publicAppUrl,
     publicApiUrl,
-    configured: Boolean(apiKey && fromEmail && publicAppUrl && publicApiUrl),
+    transport,
+    smtpConfigured: smtpReady,
+    resendConfigured: resendReady,
+    configured: Boolean(transport),
   };
 }
 
@@ -278,11 +301,17 @@ function logTransactionalEmailFailure({
 }
 
 /**
- * @returns {{ ok: true } | { ok: false, code: string, message: string, category?: string, providerStatus?: number|null }}
+ * @returns {{ ok: true, transport?: string } | { ok: false, code: string, message: string, category?: string, providerStatus?: number|null }}
  */
 async function sendTransactionalEmail(
   { to, subject, text, html },
-  { env = process.env, fetchImpl = globalThis.fetch } = {}
+  {
+    env = process.env,
+    fetchImpl = globalThis.fetch,
+    nodemailerImpl = null,
+    createTransportImpl = null,
+    sendSmtpEmailImpl = null,
+  } = {}
 ) {
   const config = getEmailConfig(env);
   if (!config.configured) {
@@ -294,12 +323,78 @@ async function sendTransactionalEmail(
       providerStatus: null,
     };
   }
+
+  const toDomain = recipientDomain(to);
+  const fromDomain = senderDomain(config.fromEmail);
+
+  // Primary: SMTP. On failure, do NOT fall back to Resend.
+  if (config.transport === "smtp") {
+    const stage = "smtp_send";
+    const smtpSend =
+      typeof sendSmtpEmailImpl === "function" ? sendSmtpEmailImpl : sendSmtpEmail;
+    try {
+      const result = await smtpSend(
+        { to, subject, text, html },
+        { env, nodemailerImpl, createTransportImpl }
+      );
+      if (result && result.ok) {
+        return { ok: true, transport: "smtp" };
+      }
+      const category =
+        (result && result.category) ||
+        categorizeEmailProviderFailure({
+          networkError: !(result && result.providerStatus),
+          status: result && result.providerStatus,
+        });
+      logTransactionalEmailFailure({
+        code: (result && result.code) || "EMAIL_PROVIDER_ERROR",
+        category,
+        providerStatus: (result && result.providerStatus) || null,
+        toDomain,
+        fromDomain,
+        stage,
+        errorName: (result && result.errorName) || "SmtpSendError",
+      });
+      return {
+        ok: false,
+        code: (result && result.code) || "EMAIL_PROVIDER_ERROR",
+        message:
+          (result && result.message) || "Email provider rejected the message.",
+        category,
+        providerStatus: (result && result.providerStatus) || null,
+      };
+    } catch (err) {
+      const category = categorizeEmailProviderFailure({ networkError: true });
+      const errorName =
+        err && typeof err === "object" && err.name
+          ? String(err.name).slice(0, 64)
+          : "Error";
+      logTransactionalEmailFailure({
+        code: "EMAIL_PROVIDER_ERROR",
+        category,
+        providerStatus: null,
+        toDomain,
+        fromDomain,
+        stage,
+        errorName,
+      });
+      return {
+        ok: false,
+        code: "EMAIL_PROVIDER_ERROR",
+        message: "Email provider request failed.",
+        category,
+        providerStatus: null,
+      };
+    }
+  }
+
+  // Fallback: Resend HTTP — only when SMTP is not configured.
   if (typeof fetchImpl !== "function") {
     logTransactionalEmailFailure({
       code: "EMAIL_TRANSPORT_UNAVAILABLE",
       category: "transport_unavailable",
-      toDomain: recipientDomain(to),
-      fromDomain: senderDomain(config.fromEmail),
+      toDomain,
+      fromDomain,
       stage: "transport_check",
       errorName: "TypeError",
     });
@@ -312,8 +407,6 @@ async function sendTransactionalEmail(
     };
   }
 
-  const toDomain = recipientDomain(to);
-  const fromDomain = senderDomain(config.fromEmail);
   const stage = "resend_http_send";
 
   try {
@@ -355,7 +448,7 @@ async function sendTransactionalEmail(
         providerStatus,
       };
     }
-    return { ok: true };
+    return { ok: true, transport: "resend" };
   } catch (err) {
     const category = categorizeEmailProviderFailure({ networkError: true });
     const errorName =

@@ -114,7 +114,7 @@ describe("QC-18A dual-gate login logic", () => {
 });
 
 describe("QC-18A email templates and config", () => {
-  it("requires Resend env trio for configuration", () => {
+  it("requires SMTP or Resend env for configuration", () => {
     assert.equal(getEmailConfig({}).configured, false);
     assert.equal(
       getEmailConfig({
@@ -141,6 +141,15 @@ describe("QC-18A email templates and config", () => {
       }).configured,
       false
     );
+    const smtpCfg = getEmailConfig({
+      SMTP_HOST: "smtp.gmail.com",
+      SMTP_USER: "sender@example.com",
+      SMTP_PASS: "app-password-placeholder",
+      SMTP_FROM: "QuickCheck Hub <sender@example.com>",
+      PUBLIC_APP_URL: "https://quick-check-hub-frontend.vercel.app",
+    });
+    assert.equal(smtpCfg.configured, true);
+    assert.equal(smtpCfg.transport, "smtp");
   });
 
   it("builds production verification links from the Vercel API origin", () => {

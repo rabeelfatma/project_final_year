@@ -246,7 +246,7 @@ describe("password validation (new passwords)", () => {
 });
 
 describe("email config and public URL fallback", () => {
-  it("is unconfigured without Resend trio", () => {
+  it("is unconfigured without SMTP or Resend", () => {
     assert.equal(getEmailConfig({}).configured, false);
   });
 
@@ -257,7 +257,25 @@ describe("email config and public URL fallback", () => {
       FRONTEND_URL: "https://app.example.com/",
     });
     assert.equal(cfg.configured, true);
+    assert.equal(cfg.transport, "resend");
     assert.equal(cfg.publicAppUrl, "https://app.example.com");
+  });
+
+  it("prefers SMTP over Resend when both are configured", () => {
+    const cfg = getEmailConfig({
+      SMTP_HOST: "smtp.gmail.com",
+      SMTP_PORT: "587",
+      SMTP_SECURE: "false",
+      SMTP_USER: "sender@example.com",
+      SMTP_PASS: "app-password-placeholder",
+      SMTP_FROM: "QuickCheck Hub <sender@example.com>",
+      RESEND_API_KEY: "re_x",
+      PASSWORD_RESET_FROM_EMAIL: "QuickCheck Hub <noreply@example.com>",
+      FRONTEND_URL: "https://app.example.com/",
+    });
+    assert.equal(cfg.configured, true);
+    assert.equal(cfg.transport, "smtp");
+    assert.match(cfg.fromEmail, /sender@example\.com/);
   });
 });
 

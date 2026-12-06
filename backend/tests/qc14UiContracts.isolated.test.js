@@ -142,6 +142,7 @@ describe("QC-14 UI contracts", () => {
     assert.match(service, /temporarily unavailable/i);
     assert.match(email, /RESEND_API_KEY/);
     assert.match(email, /PASSWORD_RESET_FROM_EMAIL/);
+    assert.match(email, /SMTP_HOST|getSmtpConfig|sendSmtpEmail/);
     assert.match(email, /PUBLIC_APP_URL|getResetEmailConfig/);
   });
 });
