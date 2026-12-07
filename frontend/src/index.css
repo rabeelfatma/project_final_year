@@ -8461,28 +8461,42 @@ input.qc-check[type="checkbox"]:disabled,
   }
 }
 
-/* Match Teacher assignment-card compactness */
+/* Compact Student My Assignments cards */
 .qc-student-assignment-card {
   display: flex;
   flex-direction: column;
-  gap: 0.65rem;
-  padding: 0.8rem 0.95rem;
+  gap: 0.45rem;
+  padding: 0.55rem 0.8rem;
   min-height: 0;
 }
 
-@media (min-width: 640px) {
-  .qc-student-assignment-card {
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0.85rem 1rem;
-  }
+.qc-student-assignment-card__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.75rem;
 }
 
 .qc-student-assignment-card__main {
   min-width: 0;
-  flex: 1 1 auto;
+  flex: 1 1 14rem;
   align-items: center;
+}
+
+.qc-student-assignment-card__title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.45rem;
+}
+
+.qc-student-assignment-card__meta {
+  display: flex !important;
+  flex-direction: row !important;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem !important;
+  margin-top: 0.15rem;
 }
 
 .qc-student-assignment-card__actions {
@@ -8491,15 +8505,56 @@ input.qc-check[type="checkbox"]:disabled,
   align-items: center;
   gap: 0.4rem;
   flex-shrink: 0;
+  margin-left: auto;
+}
+
+.qc-student-assignment-card__files {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.4rem 0.85rem;
+  padding-top: 0.35rem;
+  border-top: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+}
+
+@media (min-width: 720px) {
+  .qc-student-assignment-card__files {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.qc-student-assignment-file-block {
+  min-width: 0;
+}
+
+.qc-student-assignment-file-block__label {
+  margin: 0 0 0.2rem;
+  font-size: 0.625rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.qc-student-assignment-file-block__empty {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--muted);
 }
 
 .qc-student-assignment-card .qc-assignment-card__doc-icon {
-  width: 1.85rem;
-  height: 1.85rem;
+  width: 1.7rem;
+  height: 1.7rem;
 }
 
 .qc-student-assignment-card .qc-assignment-card__title {
-  font-size: 0.9375rem;
+  font-size: 0.875rem;
+  margin: 0;
+}
+
+.qc-student-result-actions__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
 }
 
 .qc-checked-results-list {
@@ -8605,39 +8660,6 @@ input.qc-check[type="checkbox"]:disabled,
   align-items: center;
   gap: 0.22rem;
   white-space: nowrap;
-}
-
-.qc-checked-result-card__scores {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem 0.85rem;
-  margin-top: 0.1rem;
-}
-
-.qc-checked-result-card__score {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 0.35rem;
-  min-width: 0;
-}
-
-.qc-checked-result-card__score-label {
-  font-size: 0.625rem;
-  font-weight: 800;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-
-.qc-checked-result-card__score-value {
-  font-size: 0.875rem;
-  font-weight: 800;
-  color: var(--text);
-  letter-spacing: -0.02em;
-}
-
-.qc-checked-result-card__score-value.is-ai {
-  color: var(--accent);
 }
 
 .qc-checked-result-card__actions {

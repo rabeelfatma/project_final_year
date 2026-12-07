@@ -28,6 +28,23 @@ router.use(protect, authorize("student"));
 const PUBLISHED = ["PUBLISHED"];
 const TEACHER_MATCH_FIELDS = "campus department teachingInformation subject role";
 
+/** Prefer stored fileSize; otherwise measure via storage metadata. Never invent. */
+async function resolvePublicFileSize(declaredSize, storedKey) {
+  if (Number.isFinite(Number(declaredSize)) && Number(declaredSize) > 0) {
+    return Number(declaredSize);
+  }
+  if (!storedKey) return null;
+  try {
+    const measured = await storedFiles.getByteLength(storedKey);
+    if (measured != null && Number.isFinite(measured) && measured > 0) {
+      return Number(measured);
+    }
+  } catch {
+    /* leave unavailable */
+  }
+  return null;
+}
+
 router.get("/dashboard-stats", async (req, res) => {
   try {
     const [assignments, submissions] = await Promise.all([
@@ -176,14 +193,15 @@ router.get("/assignments", async (req, res) => {
           originalFileName: canAccessMaterials
             ? assignment.originalFileName || ""
             : "",
+          assignmentOriginalFileName: canAccessMaterials
+            ? assignment.originalFileName || ""
+            : "",
           assignmentFileSize: canAccessMaterials
-            ? (Number.isFinite(Number(assignment.fileSize))
-                ? Number(assignment.fileSize)
-                : null)
+            ? await resolvePublicFileSize(assignment.fileSize, assignment.file)
             : null,
           submissionOriginalFileName: submission?.originalFileName || "",
-          submissionFileSize: Number.isFinite(Number(submission?.fileSize))
-            ? Number(submission.fileSize)
+          submissionFileSize: submission
+            ? await resolvePublicFileSize(submission.fileSize, submission.file)
             : null,
           isSubmitted: Boolean(submission),
           canSubmit,
@@ -213,7 +231,8 @@ router.get("/my-submissions", async (req, res) => {
 
     // Hide unpublished marks/feedback; expose a student-safe assignment summary
     // (dates + hasFile) without storage keys/URLs.
-    const safe = submissions.map((s) => {
+    const safe = [];
+    for (const s of submissions) {
       const redacted = redactSubmissionForStudent(s);
       const assignment =
         s.assignment && typeof s.assignment === "object" ? s.assignment : null;
@@ -221,6 +240,10 @@ router.get("/my-submissions", async (req, res) => {
         assignment &&
           (assignment.file || assignment.fileUrl || assignment.originalFileName)
       );
+      const assignmentFileSize = assignment
+        ? await resolvePublicFileSize(assignment.fileSize, assignment.file)
+        : null;
+      const submissionFileSize = await resolvePublicFileSize(s.fileSize, s.file);
       const publicAssignment = assignment
         ? {
             _id: assignment._id,
@@ -230,24 +253,24 @@ router.get("/my-submissions", async (req, res) => {
             startDate: assignment.startDate || null,
             deadline: assignment.deadline || null,
             originalFileName: assignment.originalFileName || (hasFile ? "assignment" : ""),
-            fileSize: Number.isFinite(Number(assignment.fileSize))
-              ? Number(assignment.fileSize)
-              : null,
+            fileSize: assignmentFileSize,
             hasFile,
           }
         : null;
-      return {
+      safe.push({
         ...redacted,
         assignment: publicAssignment,
-        fileSize: Number.isFinite(Number(s.fileSize)) ? Number(s.fileSize) : null,
+        fileSize: submissionFileSize,
+        submissionFileSize,
+        originalFileName: s.originalFileName || "",
         // Convenience mirrors used by the Student Checked Results mapper.
         startDate: publicAssignment?.startDate || null,
         deadline: publicAssignment?.deadline || null,
         assignmentOriginalFileName: publicAssignment?.originalFileName || "",
         assignmentFileSize: publicAssignment?.fileSize ?? null,
         hasFile: Boolean(publicAssignment?.hasFile),
-      };
-    });
+      });
+    }
     res.json(safe);
   } catch (error) {
     res.status(500).json({ message: "Unable to load submissions" });

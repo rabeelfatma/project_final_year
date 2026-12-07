@@ -94,18 +94,27 @@ describe("date/time helpers", () => {
 });
 
 describe("Checked Results dashboard wiring", () => {
-  it("StudentDashboard uses compact card actions and export helpers", () => {
+  it("keeps marks off the card front and report actions inside View Result", () => {
     const dash = fs.readFileSync(
       path.resolve(__dirname, "../pages/dashboards/StudentDashboard.jsx"),
       "utf8"
     );
-    expect(dash).toContain("qc-checked-result-card");
-    expect(dash).toContain("View Result");
-    expect(dash).toContain("Download PDF");
+    const checkedStart = dash.indexOf("{activeTab === 'Checked' && (");
+    const analyticsStart = dash.indexOf("{activeTab === 'Analytics' && (");
+    const checkedSlice = dash.slice(checkedStart, analyticsStart);
+    expect(checkedSlice).toContain("qc-checked-result-card");
+    expect(checkedSlice).toContain("View Result");
+    expect(checkedSlice).not.toContain("AI Marks");
+    expect(checkedSlice).not.toContain("Teacher Marks");
+    expect(checkedSlice).not.toContain("Download PDF");
+    expect(dash).toContain("qc-student-result-actions");
+    expect(dash).toContain("downloadStudentCheckedResultPdf");
     expect(dash).toContain("printStudentCheckedResult");
     expect(dash).toContain("shareStudentCheckedResult");
-    expect(dash).toContain("downloadStudentCheckedResultPdf");
-    expect(dash).toContain("teacherMarksPublished");
-    expect(dash).not.toMatch(/activeTab === 'Checked'[\s\S]{0,800}My Assignments/);
+    expect(dash).toContain("Question File");
+    expect(dash).toContain("Submitted File");
+    expect(dash).toContain("Not Submitted");
+    expect(dash).not.toContain("Teacher question");
+    expect(dash).not.toContain("Student solution");
   });
 });
