@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { 
   Layout, Users, GraduationCap, FileText, Activity, 
   Trash2, X, UserRound, UsersRound, ClipboardList,
-  UserPlus, Check, Ban, ChevronLeft, ChevronRight
+  UserPlus, Check, Ban, ChevronLeft, ChevronRight, Eye
 } from 'lucide-react';
 import { 
   AreaChart, Area, BarChart, Bar, LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, 
@@ -38,7 +38,8 @@ import {
   printTeacherRegistrationProfile,
   shareOrDownloadTeacherRegistrationProfile,
 } from '../../utils/teacherRegistrationProfile';
-import { buildFileMeta } from '../../utils/fileMetaDisplay';
+import FileLink from '../../components/files/FileLink';
+import { openProtectedPreview } from '../../services/fileService';
 
 const API_ORIGIN = getApiOrigin();
 const DIRECTORY_PAGE_SIZE = 8;
@@ -100,6 +101,9 @@ export default function AdminDashboard() {
   const deptRequestId = useRef(0);
   const [viewData, setViewData] = useState([]);
   const [adminAssignmentSelectedIds, setAdminAssignmentSelectedIds] = useState([]);
+  const [adminAssignmentSelectMode, setAdminAssignmentSelectMode] = useState(false);
+  const [adminAssignmentDetail, setAdminAssignmentDetail] = useState(null);
+  const [assignmentSearch, setAssignmentSearch] = useState('');
   const [registrationFilter, setRegistrationFilter] = useState('pending');
   const [registrationRequests, setRegistrationRequests] = useState([]);
   const [pendingRegistrationCount, setPendingRegistrationCount] = useState(0);
@@ -267,6 +271,7 @@ export default function AdminDashboard() {
         const data = await adminService.getAllAssignments();
         setViewData(Array.isArray(data) ? data : []);
         setAdminAssignmentSelectedIds([]);
+        setAdminAssignmentSelectMode(false);
       }
     } catch (err) {
       console.error("Fetch Error:", err);
@@ -347,10 +352,16 @@ export default function AdminDashboard() {
     }
   };
 
+  const exitAdminAssignmentSelectMode = () => {
+    setAdminAssignmentSelectMode(false);
+    setAdminAssignmentSelectedIds([]);
+  };
+
   const handleAdminAssignmentBulkHide = async ({ scope, ids } = {}) => {
+    const visibleAssignments = filterAdminAssignments(viewData, assignmentSearch);
     const list = Array.isArray(ids) ? ids.map(String).filter(Boolean) : [];
     const scopeAll = scope === 'all';
-    const count = scopeAll ? viewData.length : list.length;
+    const count = scopeAll ? visibleAssignments.length : list.length;
     if (!count) return;
     const ok = window.confirm(
       scopeAll
@@ -360,12 +371,31 @@ export default function AdminDashboard() {
     if (!ok) return;
     try {
       await adminService.hideAssignmentsBulk(
-        scopeAll ? { scope: 'all' } : { ids: list }
+        scopeAll
+          ? { ids: visibleAssignments.map((row) => String(row._id)) }
+          : { ids: list }
       );
       setAdminAssignmentSelectedIds([]);
+      setAdminAssignmentSelectMode(false);
       await fetchContent();
     } catch (err) {
       alert(describeDeleteError(err));
+    }
+  };
+
+  const openAdminAssignmentFile = async (item) => {
+    if (!item?._id || !(item.hasFile || item.file || item.originalFileName)) {
+      alert('No attachment is available for this assignment.');
+      return;
+    }
+    try {
+      await openProtectedPreview(
+        adminService.previewAssignment(item._id),
+        item.originalFileName || 'assignment',
+        { downloadUrl: adminService.downloadAssignment(item._id) }
+      );
+    } catch (err) {
+      alert(err?.message || 'Unable to open the assignment file.');
     }
   };
 
@@ -398,6 +428,11 @@ export default function AdminDashboard() {
   const openMainTab = (tab) => {
     setShellView('main');
     setActiveTab(tab);
+    if (tab !== 'Assignments') {
+      setAdminAssignmentSelectMode(false);
+      setAdminAssignmentSelectedIds([]);
+      setAdminAssignmentDetail(null);
+    }
   };
 
   const PAGE_COPY = {
@@ -696,62 +731,87 @@ export default function AdminDashboard() {
           />
         ) : (
           <div className="space-y-4">
-            <div className="qc-admin-assignment-toolbar">
-              <label className="inline-flex items-center gap-2 text-xs font-bold">
-                <input
-                  type="checkbox"
-                  className="qc-check"
-                  checked={
-                    viewData.length > 0 &&
-                    viewData.every((row) =>
-                      adminAssignmentSelectedIds.map(String).includes(String(row._id))
-                    )
-                  }
-                  onChange={(e) => {
-                    if (e.target.checked) {
-                      setAdminAssignmentSelectedIds(viewData.map((row) => String(row._id)));
-                    } else {
-                      setAdminAssignmentSelectedIds([]);
-                    }
-                  }}
-                  aria-label="Select all assignments in Admin scope"
-                />
-                Select All
-              </label>
-              <span className="qc-admin-assignment-toolbar__count">
-                {adminAssignmentSelectedIds.length} selected · {viewData.length} in Admin scope
-              </span>
-              <button
-                type="button"
-                className="qc-btn qc-btn-ghost"
-                disabled={!adminAssignmentSelectedIds.length}
-                onClick={() => setAdminAssignmentSelectedIds([])}
-              >
-                Clear Selection
-              </button>
-              <button
-                type="button"
-                className="qc-btn qc-btn-danger"
-                disabled={!adminAssignmentSelectedIds.length}
-                onClick={() =>
-                  handleAdminAssignmentBulkHide({ ids: adminAssignmentSelectedIds })
-                }
-              >
-                Delete Selected
-              </button>
-              <button
-                type="button"
-                className="qc-btn qc-btn-danger"
-                disabled={!viewData.length}
-                onClick={() => handleAdminAssignmentBulkHide({ scope: 'all' })}
-              >
-                Delete All
-              </button>
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <SearchField
+                value={assignmentSearch}
+                onChange={setAssignmentSearch}
+                placeholder="Search assignments…"
+                label="Search assignments"
+                className="max-w-md w-full"
+              />
+              <p className="text-xs theme-muted">
+                Double-click a row to enter selection mode.
+              </p>
             </div>
+            {adminAssignmentSelectMode ? (
+              <div className="qc-admin-assignment-toolbar" role="toolbar" aria-label="Assignment selection">
+                <label className="inline-flex items-center gap-2 text-xs font-bold">
+                  <input
+                    type="checkbox"
+                    className="qc-check"
+                    checked={
+                      filterAdminAssignments(viewData, assignmentSearch).length > 0 &&
+                      filterAdminAssignments(viewData, assignmentSearch).every((row) =>
+                        adminAssignmentSelectedIds.map(String).includes(String(row._id))
+                      )
+                    }
+                    onChange={(e) => {
+                      const visible = filterAdminAssignments(viewData, assignmentSearch);
+                      if (e.target.checked) {
+                        setAdminAssignmentSelectedIds(visible.map((row) => String(row._id)));
+                      } else {
+                        setAdminAssignmentSelectedIds([]);
+                      }
+                    }}
+                    aria-label="Select all assignments in Admin scope"
+                  />
+                  Select All
+                </label>
+                <span className="qc-admin-assignment-toolbar__count">
+                  {adminAssignmentSelectedIds.length} selected ·{' '}
+                  {filterAdminAssignments(viewData, assignmentSearch).length} in Admin scope
+                </span>
+                <button
+                  type="button"
+                  className="qc-btn qc-btn-ghost"
+                  disabled={!adminAssignmentSelectedIds.length}
+                  onClick={() => setAdminAssignmentSelectedIds([])}
+                >
+                  Clear Selection
+                </button>
+                <button
+                  type="button"
+                  className="qc-btn qc-btn-danger"
+                  disabled={!adminAssignmentSelectedIds.length}
+                  onClick={() =>
+                    handleAdminAssignmentBulkHide({ ids: adminAssignmentSelectedIds })
+                  }
+                >
+                  Delete Selected
+                </button>
+                <button
+                  type="button"
+                  className="qc-btn qc-btn-danger"
+                  disabled={!filterAdminAssignments(viewData, assignmentSearch).length}
+                  onClick={() => handleAdminAssignmentBulkHide({ scope: 'all' })}
+                >
+                  Delete All
+                </button>
+                <button
+                  type="button"
+                  className="qc-btn qc-btn-secondary"
+                  onClick={exitAdminAssignmentSelectMode}
+                >
+                  Exit Selection Mode
+                </button>
+              </div>
+            ) : null}
             <DataTable
-              data={viewData}
+              data={filterAdminAssignments(viewData, assignmentSearch)}
               onDelete={handleDelete}
               selectedIds={adminAssignmentSelectedIds}
+              selectMode={adminAssignmentSelectMode}
+              onEnterSelectMode={() => setAdminAssignmentSelectMode(true)}
               onToggleSelect={(id) => {
                 const key = String(id);
                 setAdminAssignmentSelectedIds((prev) =>
@@ -760,6 +820,8 @@ export default function AdminDashboard() {
                     : [...prev, key]
                 );
               }}
+              onViewAssignmentDetails={(item) => setAdminAssignmentDetail(item)}
+              onViewAssignmentFile={openAdminAssignmentFile}
               type={activeTab}
             />
           </div>
@@ -952,6 +1014,59 @@ export default function AdminDashboard() {
         </div>
       )}
 
+      {adminAssignmentDetail && (
+        <div className="qc-modal-backdrop">
+          <div className="qc-modal max-w-lg">
+            <button
+              type="button"
+              onClick={() => setAdminAssignmentDetail(null)}
+              className="absolute top-3 right-3 p-2 theme-muted hover:text-[var(--text)]"
+              aria-label="Close assignment details"
+            >
+              <X size={20} />
+            </button>
+            <h2 className="qc-page-title pr-10 mb-2">Assignment Details</h2>
+            <dl className="qc-admin-assignment-detail grid gap-3 text-sm">
+              <div>
+                <dt className="theme-muted text-xs font-bold uppercase">Title</dt>
+                <dd className="font-semibold">{displayAssignmentField(adminAssignmentDetail.title)}</dd>
+              </div>
+              <div>
+                <dt className="theme-muted text-xs font-bold uppercase">Teacher</dt>
+                <dd>{displayAssignmentField(adminAssignmentDetail.teacherName)}</dd>
+              </div>
+              <div>
+                <dt className="theme-muted text-xs font-bold uppercase">Department</dt>
+                <dd>{displayAssignmentField(adminAssignmentDetail.department)}</dd>
+              </div>
+              <div>
+                <dt className="theme-muted text-xs font-bold uppercase">Program</dt>
+                <dd>
+                  {displayAssignmentField(
+                    adminAssignmentDetail.teacherProgram || adminAssignmentDetail.program
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt className="theme-muted text-xs font-bold uppercase">Question File</dt>
+                <dd>{displayAssignmentField(adminAssignmentDetail.originalFileName)}</dd>
+              </div>
+            </dl>
+            {(adminAssignmentDetail.hasFile ||
+              adminAssignmentDetail.file ||
+              adminAssignmentDetail.originalFileName) && (
+              <button
+                type="button"
+                className="qc-btn qc-btn-primary mt-4"
+                onClick={() => openAdminAssignmentFile(adminAssignmentDetail)}
+              >
+                <Eye size={14} aria-hidden="true" /> View File
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {recordDetailModal && (
         <div className="qc-modal-backdrop">
           <div className="qc-modal max-w-lg">
@@ -982,6 +1097,13 @@ function displayOrNA(value) {
   if (value == null) return 'N/A';
   const text = String(value).trim();
   return text ? text : 'N/A';
+}
+
+/** Admin Assignments table: never invent missing teacher/file fields. */
+function displayAssignmentField(value) {
+  if (value == null) return 'Not available';
+  const text = String(value).trim();
+  return text ? text : 'Not available';
 }
 
 function profilePictureUrl(path) {
@@ -2016,6 +2138,25 @@ function StatBox({ label, value, icon }) {
   );
 }
 
+function filterAdminAssignments(rows, query) {
+  const list = Array.isArray(rows) ? rows : [];
+  const q = String(query || '').trim().toLowerCase();
+  if (!q) return list;
+  return list.filter((row) => {
+    const haystack = [
+      row?.title,
+      row?.teacherName,
+      row?.department,
+      row?.teacherProgram,
+      row?.program,
+      row?.originalFileName,
+    ]
+      .map((v) => String(v || '').toLowerCase())
+      .join(' ');
+    return haystack.includes(q);
+  });
+}
+
 function DataTable({
   data,
   onDelete,
@@ -2023,58 +2164,80 @@ function DataTable({
   onViewDetails,
   selectedIds = [],
   onToggleSelect,
+  selectMode = false,
+  onEnterSelectMode,
+  onViewAssignmentDetails,
+  onViewAssignmentFile,
 }) {
   const isAssignment = type === 'Assignments';
   const isStudent = type === 'Students';
   const isTeacher = type === 'Teachers';
-  const colSpan = isAssignment ? 7 : isStudent ? 5 : 4;
+  const colSpan = isAssignment ? (selectMode ? 7 : 6) : isStudent ? 5 : 4;
   const selectedSet = new Set((selectedIds || []).map(String));
 
   return (
     <div className="qc-table-wrap">
-      <table className="qc-table min-w-[560px]">
+      <table className={`qc-table min-w-[560px]${isAssignment ? ' qc-admin-assignments-table' : ''}`}>
         <thead>
           <tr>
-            {isAssignment ? <th className="w-10">Select</th> : null}
-            <th>{isAssignment ? 'Title' : 'Full Name'}</th>
+            {isAssignment && selectMode ? <th className="w-10">Select</th> : null}
+            <th>{isAssignment ? 'Assignment Title' : 'Full Name'}</th>
             <th>{isStudent ? 'Reg #' : (isAssignment ? 'Teacher' : 'Subject')}</th>
             {isStudent ? <th>Campus</th> : null}
-            {isAssignment ? <th>Schedule</th> : null}
-            <th>{isAssignment ? 'File' : 'Dept'}</th>
-            {isAssignment ? <th>Status</th> : null}
+            {isAssignment ? <th>Department</th> : null}
+            {isAssignment ? <th>Program</th> : null}
+            <th>{isAssignment ? 'Question File' : 'Dept'}</th>
             <th className="text-center">Actions</th>
           </tr>
         </thead>
         <tbody>
           {data.length > 0 ? data.map((item) => (
-            <tr key={item._id}>
-              {isAssignment ? (
+            <tr
+              key={item._id}
+              className={
+                isAssignment && selectedSet.has(String(item._id))
+                  ? 'qc-admin-assignment-row is-selected'
+                  : isAssignment
+                    ? 'qc-admin-assignment-row'
+                    : undefined
+              }
+              onDoubleClick={
+                isAssignment
+                  ? (event) => {
+                      if (
+                        event.target?.closest?.(
+                          'button, a, input, label, .qc-overflow-menu, .qc-overflow-trigger, .qc-file-link, .qc-file-named'
+                        )
+                      ) {
+                        return;
+                      }
+                      if (!selectMode) onEnterSelectMode?.();
+                      onToggleSelect?.(item._id);
+                    }
+                  : undefined
+              }
+            >
+              {isAssignment && selectMode ? (
                 <td>
                   <input
                     type="checkbox"
                     className="qc-check"
                     checked={selectedSet.has(String(item._id))}
                     onChange={() => onToggleSelect?.(item._id)}
+                    onClick={(e) => e.stopPropagation()}
                     aria-label={`Select assignment ${item.title || item._id}`}
                   />
                 </td>
               ) : null}
               <td className="font-semibold">
-                {isAssignment ? item.title : item.name}
+                {isAssignment ? displayAssignmentField(item.title) : item.name}
                 {!isAssignment && <div className="text-xs theme-muted font-normal break-all mt-0.5">{item.email}</div>}
               </td>
               <td className="theme-muted whitespace-nowrap">
                 {isStudent
                   ? (item.registrationNumber || 'N/A')
                   : (isAssignment
-                    ? (
-                      <span>
-                        {item.teacherName || 'Admin'}
-                        {item.teacherEmail ? (
-                          <span className="block text-[10px] opacity-80">{item.teacherEmail}</span>
-                        ) : null}
-                      </span>
-                    )
+                    ? displayAssignmentField(item.teacherName)
                     : (item.subject || 'Not Assigned'))}
               </td>
               {isStudent ? (
@@ -2082,24 +2245,37 @@ function DataTable({
               ) : null}
               {isAssignment ? (
                 <td className="theme-muted text-xs whitespace-nowrap">
-                  <div>Start: {item.startDate ? new Date(item.startDate).toLocaleString() : '—'}</div>
-                  <div>Due: {item.deadline ? new Date(item.deadline).toLocaleString() : '—'}</div>
+                  {displayAssignmentField(item.department)}
+                </td>
+              ) : null}
+              {isAssignment ? (
+                <td className="theme-muted text-xs whitespace-nowrap">
+                  {displayAssignmentField(item.teacherProgram || item.program)}
                 </td>
               ) : null}
               <td className="theme-muted text-xs font-semibold tracking-wide">
                 {isAssignment ? (
-                  item.originalFileName || item.file ? (
-                    (() => {
-                      const meta = buildFileMeta(
-                        item.originalFileName || 'assignment file',
-                        item.fileSize
-                      );
-                      return (
-                        <span title={meta.summary}>
-                          {meta.name} — {meta.displayType} · {meta.sizeLabel}
-                        </span>
-                      );
-                    })()
+                  item.originalFileName || item.file || item.hasFile ? (
+                    <div className="qc-admin-assignment-file">
+                      <FileLink
+                        variant="named"
+                        fileName={item.originalFileName || 'assignment'}
+                        openLabel="View File"
+                        onOpen={() => onViewAssignmentFile?.(item)}
+                      />
+                      <button
+                        type="button"
+                        className="qc-view-file-btn"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onViewAssignmentFile?.(item);
+                        }}
+                        onDoubleClick={(e) => e.stopPropagation()}
+                      >
+                        <Eye size={13} aria-hidden="true" />
+                        View File
+                      </button>
+                    </div>
                   ) : (
                     <span>No attachment</span>
                   )
@@ -2107,29 +2283,50 @@ function DataTable({
                   <span className="uppercase whitespace-nowrap">{item.department || 'N/A'}</span>
                 )}
               </td>
-              {isAssignment ? (
-                <td className="text-xs font-bold uppercase">{item.status || '—'}</td>
-              ) : null}
               <td className="text-center whitespace-nowrap">
                 <div className="inline-flex items-center justify-center">
                   <OverflowMenu
                     label={`More actions for ${isAssignment ? (item.title || 'assignment') : (item.name || 'record')}`}
-                    items={[
-                      ...((isStudent || isTeacher) && onViewDetails
-                        ? [{
-                            id: `view-${item._id}`,
-                            label: 'View details',
-                            onSelect: () => onViewDetails(item),
-                          }]
-                        : []),
-                      {
-                        id: `delete-${item._id}`,
-                        label: isAssignment ? 'Remove from Admin view' : 'Delete record',
-                        danger: true,
-                        icon: <Trash2 size={14} />,
-                        onSelect: () => onDelete(item._id),
-                      },
-                    ]}
+                    items={
+                      isAssignment
+                        ? [
+                            {
+                              id: `details-${item._id}`,
+                              label: 'View Assignment Details',
+                              onSelect: () => onViewAssignmentDetails?.(item),
+                            },
+                            {
+                              id: `file-${item._id}`,
+                              label: 'View File',
+                              icon: <Eye size={14} />,
+                              disabled: !(item.originalFileName || item.file || item.hasFile),
+                              onSelect: () => onViewAssignmentFile?.(item),
+                            },
+                            {
+                              id: `delete-${item._id}`,
+                              label: 'Remove from Admin View',
+                              danger: true,
+                              icon: <Trash2 size={14} />,
+                              onSelect: () => onDelete(item._id),
+                            },
+                          ]
+                        : [
+                            ...((isStudent || isTeacher) && onViewDetails
+                              ? [{
+                                  id: `view-${item._id}`,
+                                  label: 'View details',
+                                  onSelect: () => onViewDetails(item),
+                                }]
+                              : []),
+                            {
+                              id: `delete-${item._id}`,
+                              label: 'Delete record',
+                              danger: true,
+                              icon: <Trash2 size={14} />,
+                              onSelect: () => onDelete(item._id),
+                            },
+                          ]
+                    }
                   />
                 </div>
               </td>

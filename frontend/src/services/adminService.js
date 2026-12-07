@@ -1,6 +1,8 @@
 import axios from 'axios';
-import { getApiBaseUrl } from '../utils/apiBase';
+import { getApiBaseUrl, getApiOrigin } from '../utils/apiBase';
 import { getAuthToken } from '../utils/authToken';
+
+const API_ORIGIN = getApiOrigin();
 
 const adminClient = axios.create({
     baseURL: `${getApiBaseUrl()}/admin`,
@@ -142,6 +144,10 @@ const adminService = {
     getAllAssignments: async () => {
         return handleResponse(adminClient.get('/assignments'), []);
     },
+
+    /** Protected assignment file URLs (Admin authorized in fileController). */
+    previewAssignment: (id) => `${API_ORIGIN}/api/files/assignment/${id}/preview`,
+    downloadAssignment: (id) => `${API_ORIGIN}/api/files/assignment/${id}`,
 
     /** @deprecated Use getAllStudents */
     getRecentUsers: async (params = {}) => {

@@ -210,6 +210,20 @@ exports.getRecentUsers = async (req, res) => {
 /* =========================================================
    4. ASSIGNMENTS
 ========================================================= */
+function resolveTeacherProgram(teacher) {
+    if (!teacher || typeof teacher !== "object") return null;
+    const top = String(teacher.degreeProgram || teacher.program || "").trim();
+    if (top) return top;
+    const entries = Array.isArray(teacher.teachingInformation)
+        ? teacher.teachingInformation
+        : [];
+    for (const entry of entries) {
+        const program = String(entry?.degreeProgram || entry?.program || "").trim();
+        if (program) return program;
+    }
+    return null;
+}
+
 exports.getAllAssignments = async (req, res) => {
     try {
         // Admin scope only: omit Admin-hidden rows. Teacher/Student queries ignore this flag.
@@ -219,40 +233,34 @@ exports.getAllAssignments = async (req, res) => {
                 { hiddenFromAdminAt: { $exists: false } },
             ],
         })
-            .populate('teacher', 'name email department')
+            .populate(
+                "teacher",
+                "name email department program degreeProgram teachingInformation"
+            )
             .lean();
 
-        const storedFiles = require("../utils/storedFiles");
-        const formatted = [];
-        for (const a of assignments) {
-            let fileSize = Number.isFinite(Number(a.fileSize)) ? Number(a.fileSize) : null;
-            if ((fileSize == null || fileSize <= 0) && a.file) {
-                try {
-                    const measured = await storedFiles.getByteLength(a.file);
-                    if (measured != null && Number.isFinite(measured) && measured > 0) {
-                        fileSize = measured;
-                    }
-                } catch {
-                    fileSize = null;
-                }
-            }
-            formatted.push({
+        const formatted = assignments.map((a) => {
+            const department = String(a.teacher?.department || "").trim() || null;
+            const teacherProgram = resolveTeacherProgram(a.teacher);
+            return {
                 _id: a._id,
-                title: a.title,
-                description: a.description,
-                startDate: a.startDate,
-                deadline: a.deadline,
-                status: a.status,
-                points: a.points,
+                title: a.title || "",
+                description: a.description || "",
+                startDate: a.startDate || null,
+                deadline: a.deadline || null,
+                status: a.status || "",
+                points: a.points ?? null,
                 file: a.file || "",
                 originalFileName: a.originalFileName || "",
                 fileMimeType: a.fileMimeType || "",
-                fileSize,
-                teacherName: a.teacher?.name || "System Admin",
-                teacherEmail: a.teacher?.email || "",
-                department: a.teacher?.department || "",
-            });
-        }
+                hasFile: Boolean(a.file || a.originalFileName),
+                teacherName: String(a.teacher?.name || "").trim() || null,
+                teacherEmail: String(a.teacher?.email || "").trim() || null,
+                department,
+                teacherProgram,
+                program: teacherProgram,
+            };
+        });
 
         res.json(formatted);
     } catch (err) {

@@ -6053,6 +6053,35 @@ button.qc-field.qc-select-trigger {
   font-weight: 700;
 }
 
+.qc-admin-assignments-table tbody tr.qc-admin-assignment-row {
+  height: auto;
+}
+
+.qc-admin-assignments-table tbody tr.qc-admin-assignment-row td {
+  padding-top: 0.45rem;
+  padding-bottom: 0.45rem;
+  vertical-align: middle;
+}
+
+.qc-admin-assignments-table tbody tr.qc-admin-assignment-row.is-selected {
+  background: color-mix(in srgb, var(--accent-soft) 55%, transparent);
+}
+
+.qc-admin-assignment-file {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.55rem;
+  max-width: 18rem;
+}
+
+.qc-admin-assignment-file .qc-file-named__name {
+  max-width: 9.5rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 @media (max-width: 900px) {
   .qc-detection-card__detect {
     flex: 1 1 100%;

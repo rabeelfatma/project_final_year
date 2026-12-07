@@ -39,6 +39,12 @@ describe("Admin assignment list and removal", () => {
     assert.match(adminCtrl, /getAllAssignments/);
   });
 
+  it("exposes teacher department and program without inventing values", () => {
+    assert.match(adminCtrl, /resolveTeacherProgram/);
+    assert.match(adminCtrl, /teacherProgram/);
+    assert.match(adminCtrl, /teachingInformation/);
+  });
+
   it("deleteAssignment soft-hides instead of hard deleting", () => {
     assert.match(adminCtrl, /findOneAndUpdate/);
     assert.match(adminCtrl, /hiddenFromAdminAt:\s*new Date\(\)/);
