@@ -321,8 +321,10 @@ async function getAssignment(req) {
       };
     }
   }
-  if (!a.file) return { error: [404, "This assignment has no attached file."] };
-  return { row: a };
+  // Prefer `file`; fall back to `fileUrl` for older durable-upload rows.
+  const storedPath = String(a.file || a.fileUrl || "").trim();
+  if (!storedPath) return { error: [404, "This assignment has no attached file."] };
+  return { row: a, storedPath };
 }
 async function getSubmission(req) {
   const s = await Submission.findById(req.params.id);
@@ -338,7 +340,12 @@ exports.assignment = async (req, res) => {
   try {
     const r = await getAssignment(req);
     if (r.error) return res.status(r.error[0]).json({ message: r.error[1] });
-    return sendFile(res, r.row.file, r.row.originalFileName, r.row.fileMimeType);
+    return sendFile(
+      res,
+      r.storedPath || r.row.file || r.row.fileUrl,
+      r.row.originalFileName,
+      r.row.fileMimeType
+    );
   } catch (e) {
     console.error("assignment download error:", e.message);
     return res.status(500).json({ message: "Unable to download assignment file." });
@@ -348,7 +355,12 @@ exports.assignmentPreview = async (req, res) => {
   try {
     const r = await getAssignment(req);
     if (r.error) return res.status(r.error[0]).send(r.error[1]);
-    return await previewFile(res, r.row.file, r.row.originalFileName, r.row.fileMimeType);
+    return await previewFile(
+      res,
+      r.storedPath || r.row.file || r.row.fileUrl,
+      r.row.originalFileName,
+      r.row.fileMimeType
+    );
   } catch (e) {
     console.error("assignment preview error:", e.message);
     return res.status(500).send("Unable to preview assignment file.");

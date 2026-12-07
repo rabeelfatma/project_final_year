@@ -16,6 +16,7 @@ export default function FileMetaDisplay({
   className = "",
   showOpenButton = true,
   disabled = false,
+  showFullName = false,
 }) {
   const meta = describeFile(fileName || "file");
 
@@ -30,6 +31,7 @@ export default function FileMetaDisplay({
         openLabel={openLabel}
         disabled={disabled || !onOpen}
         variant="chip"
+        showFullName={showFullName}
       />
       {showOpenButton && typeof onOpen === "function" ? (
         <button

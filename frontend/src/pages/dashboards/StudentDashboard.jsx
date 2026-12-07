@@ -1441,13 +1441,6 @@ function AssignmentRow({
     asgn.submissionId ||
     ["submitted", "published", "graded", "ai_graded"].includes(status)
   );
-  const isPublished = Boolean(
-    status === "published" ||
-    asgn.resultStatus === "PUBLISHED" ||
-    asgn.aiPublished === true ||
-    asgn.teacherMarksPublished === true ||
-    asgn.teacherFeedbackPublished === true
-  );
   // Backend canSubmit is authoritative; resubmission is not supported while a submission exists.
   const canUpload = asgn.canSubmit === true && !isSubmitted;
   const availability = String(asgn.availabilityLabel || "").trim();
@@ -1458,12 +1451,13 @@ function AssignmentRow({
   const hasAssignmentFile = Boolean(
     asgn.hasFile || asgn.file || asgn.assignmentOriginalFileName || asgn.originalFileName || asgn.fileUrl
   );
-  const hasSubmittedFile = Boolean(
-    asgn.submissionId &&
-      (asgn.submissionOriginalFileName || asgn.submissionFileSize != null)
+  // Only show Submitted File after backend-confirmed submission — never a "Not Submitted" stub.
+  const showSubmittedFile = Boolean(
+    isSubmitted && (asgn.submissionId || asgn.submissionOriginalFileName)
   );
   const activityInfo = studentActivityState(asgn);
   const statusInfo = studentStatusLabel(asgn);
+  const assignmentTitle = String(asgn.title || "").trim() || "Assignment";
 
   const actionLabel = (() => {
     if (uploadStatus.id === asgn._id) {
@@ -1524,91 +1518,114 @@ function AssignmentRow({
     </div>
   ) : null;
 
+  // Shared Overview + My Assignments layout:
+  // Left details | Middle Question (+ Submitted) File | Far-right Submit (unsubmitted only).
   return (
-    <article className="qc-card qc-assignment-card qc-student-assignment-card">
-      <div className="qc-student-assignment-card__row">
-        <div className="qc-assignment-card__main qc-student-assignment-card__main">
-          <div className="qc-assignment-card__doc-icon" aria-hidden="true">
-            <FileText size={15} />
+    <article className="qc-card qc-assignment-card qc-student-assignment-card qc-student-assignment-card--horizontal">
+      <div className="qc-student-assignment-card__row qc-student-assignment-card__row--horizontal">
+        <div className="qc-student-assignment-card__col qc-student-assignment-card__col--details">
+          <div className="qc-assignment-card__main qc-student-assignment-card__main">
+            <div className="qc-assignment-card__doc-icon" aria-hidden="true">
+              <FileText size={15} />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="qc-student-assignment-card__title-row">
+                <h3 className="qc-assignment-card__title" title={assignmentTitle}>
+                  {assignmentTitle}
+                </h3>
+                <div className="qc-student-assignment-card__badges">
+                  <span className={`qc-status-badge is-${activityInfo.tone}`}>
+                    {activityInfo.showDot ? <span className="qc-status-badge__dot" aria-hidden="true" /> : null}
+                    {activityInfo.label}
+                  </span>
+                  <span
+                    className={`qc-status-badge is-${statusInfo.tone}`}
+                    data-testid={
+                      isSubmitted
+                        ? "qc-assignment-submitted-badge"
+                        : "qc-assignment-not-submitted-badge"
+                    }
+                  >
+                    {statusInfo.showDot ? <span className="qc-status-badge__dot" aria-hidden="true" /> : null}
+                    {statusInfo.label}
+                  </span>
+                </div>
+              </div>
+              <div className="qc-assignment-card__meta qc-student-assignment-card__meta">
+                <p className="qc-assignment-card__meta-item">
+                  <CalendarDays size={11} aria-hidden="true" /> Start: {formatDateTime(asgn.startDate)}
+                </p>
+                <p className="qc-assignment-card__meta-item">
+                  <Clock size={11} aria-hidden="true" /> Due: {formatDateTime(asgn.deadline)}
+                </p>
+              </div>
+            </div>
           </div>
-          <div className="min-w-0 flex-1">
-            <div className="qc-student-assignment-card__title-row">
-              <h3 className="qc-assignment-card__title">{asgn.title}</h3>
-              <span className={`qc-status-badge is-${activityInfo.tone}`}>
-                {activityInfo.showDot ? <span className="qc-status-badge__dot" aria-hidden="true" /> : null}
-                {activityInfo.label}
-              </span>
-              {!(isSubmitted && !isPublished) ? (
-                <span className={`qc-status-badge is-${statusInfo.tone}`}>
-                  {statusInfo.showDot ? <span className="qc-status-badge__dot" aria-hidden="true" /> : null}
-                  {statusInfo.label}
-                </span>
+        </div>
+
+        <div className="qc-student-assignment-card__divider" aria-hidden="true" />
+
+        <div
+          className={`qc-student-assignment-card__col qc-student-assignment-card__col--files${
+            showSubmittedFile ? " has-two-files" : " has-one-file"
+          }`}
+        >
+          <div className="qc-student-assignment-file-block">
+            <p className="qc-student-assignment-file-block__label">Question File</p>
+            {hasAssignmentFile ? (
+              <FileMetaDisplay
+                className="qc-student-assignment-file-meta"
+                fileName={questionFileName}
+                openLabel="View File"
+                onOpen={openAssignmentFile}
+                showFullName
+              />
+            ) : (
+              <p className="qc-student-assignment-file-block__empty">No attachment</p>
+            )}
+          </div>
+          {showSubmittedFile ? (
+            <div className="qc-student-assignment-file-block">
+              <p className="qc-student-assignment-file-block__label">Submitted File</p>
+              <FileMetaDisplay
+                className="qc-student-assignment-file-meta"
+                fileName={asgn.submissionOriginalFileName || "my-submission"}
+                openLabel="View File"
+                onOpen={openSubmittedFile}
+                showFullName
+              />
+            </div>
+          ) : null}
+        </div>
+
+        {canUpload || !isSubmitted || duplicateNotice ? (
+          <>
+            <div className="qc-student-assignment-card__divider" aria-hidden="true" />
+            <div className="qc-student-assignment-card__col qc-student-assignment-card__col--actions">
+              {canUpload ? (
+                <div className="qc-student-assignment-card__actions qc-student-assignment-card__actions--end">
+                  <label className="qc-btn qc-btn-primary cursor-pointer">
+                    {actionLabel}
+                    <input
+                      type="file"
+                      accept={ACADEMIC_ACCEPT}
+                      className="hidden"
+                      onChange={(e) => onUpload(e, asgn._id)}
+                    />
+                  </label>
+                </div>
               ) : (
-                <span
-                  className="qc-status-badge is-submitted"
-                  data-testid="qc-assignment-submitted-badge"
-                >
-                  SUBMITTED
-                </span>
+                <div className="qc-student-assignment-card__actions qc-student-assignment-card__actions--end">
+                  {duplicateNotice || (
+                    <span className="qc-btn qc-btn-secondary opacity-60 pointer-events-none">
+                      {actionLabel}
+                    </span>
+                  )}
+                </div>
               )}
             </div>
-            <div className="qc-assignment-card__meta qc-student-assignment-card__meta">
-              <p className="qc-assignment-card__meta-item">
-                <CalendarDays size={11} aria-hidden="true" /> Start: {formatDateTime(asgn.startDate)}
-              </p>
-              <p className="qc-assignment-card__meta-item">
-                <Clock size={11} aria-hidden="true" /> Due: {formatDateTime(asgn.deadline)}
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <div className="qc-assignment-card__aside qc-student-assignment-card__actions">
-          {canUpload ? (
-            <label className="qc-btn qc-btn-primary cursor-pointer">
-              {actionLabel}
-              <input
-                type="file"
-                accept={ACADEMIC_ACCEPT}
-                className="hidden"
-                onChange={(e) => onUpload(e, asgn._id)}
-              />
-            </label>
-          ) : isSubmitted ? (
-            <div className="qc-assignment-status-anchor">
-              {duplicateNotice}
-            </div>
-          ) : (
-            <span className="qc-btn qc-btn-secondary opacity-60 pointer-events-none">{actionLabel}</span>
-          )}
-        </div>
-      </div>
-
-      <div className="qc-student-assignment-card__files">
-        <div className="qc-student-assignment-file-block">
-          <p className="qc-student-assignment-file-block__label">Question File</p>
-          {hasAssignmentFile ? (
-            <FileMetaDisplay
-              fileName={questionFileName}
-              openLabel="View File"
-              onOpen={openAssignmentFile}
-            />
-          ) : (
-            <p className="qc-student-assignment-file-block__empty">No attachment</p>
-          )}
-        </div>
-        <div className="qc-student-assignment-file-block">
-          <p className="qc-student-assignment-file-block__label">Submitted File</p>
-          {isSubmitted && (hasSubmittedFile || asgn.submissionId) ? (
-            <FileMetaDisplay
-              fileName={asgn.submissionOriginalFileName || "my-submission"}
-              openLabel="View File"
-              onOpen={openSubmittedFile}
-            />
-          ) : (
-            <p className="qc-student-assignment-file-block__empty">Not Submitted</p>
-          )}
-        </div>
+          </>
+        ) : null}
       </div>
     </article>
   );

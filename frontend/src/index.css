@@ -6071,13 +6071,90 @@ button.qc-field.qc-select-trigger {
   font-weight: 700;
 }
 
+/* Assignments table: full Department/Program via wrap; no table scrollbars. */
+.qc-table-wrap--assignments {
+  overflow-x: hidden;
+  overflow-y: visible;
+}
+
+.qc-admin-assignments-table {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+
+.qc-admin-assignments-table .qc-admin-col-select {
+  width: 2.5rem;
+}
+
+.qc-admin-assignments-table .qc-admin-col-title {
+  width: 22%;
+}
+
+.qc-admin-assignments-table .qc-admin-col-teacher {
+  width: 14%;
+}
+
+.qc-admin-assignments-table .qc-admin-col-department {
+  width: 28%;
+}
+
+.qc-admin-assignments-table .qc-admin-col-program {
+  width: 30%;
+}
+
+.qc-admin-assignments-table .qc-admin-col-actions {
+  width: 3.75rem;
+}
+
+.qc-admin-assignments-table th,
+.qc-admin-assignments-table td {
+  box-sizing: border-box;
+  padding: 0.4rem 0.5rem;
+  vertical-align: middle;
+}
+
+.qc-admin-assignments-table .qc-admin-col-title,
+.qc-admin-assignments-table .qc-admin-col-teacher {
+  overflow: hidden;
+}
+
+.qc-admin-assignments-table .qc-admin-col-department,
+.qc-admin-assignments-table .qc-admin-col-program {
+  overflow: visible;
+  white-space: normal;
+}
+
+.qc-admin-assignments-table .qc-admin-col-actions {
+  overflow: visible;
+}
+
+.qc-admin-assignments-table .qc-admin-cell-text {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qc-admin-assignments-table .qc-admin-cell-text--wrap {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: break-word;
+  word-break: normal;
+  line-height: 1.35;
+}
+
 .qc-admin-assignments-table tbody tr.qc-admin-assignment-row {
   height: auto;
 }
 
 .qc-admin-assignments-table tbody tr.qc-admin-assignment-row td {
-  padding-top: 0.45rem;
-  padding-bottom: 0.45rem;
+  padding-top: 0.4rem;
+  padding-bottom: 0.4rem;
   vertical-align: middle;
 }
 
@@ -6085,26 +6162,36 @@ button.qc-field.qc-select-trigger {
   background: color-mix(in srgb, var(--accent-soft) 55%, transparent);
 }
 
-.qc-admin-assignment-file {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.35rem 0.5rem;
-  max-width: 20rem;
-}
+@media (max-width: 900px) {
+  .qc-table-wrap--assignments {
+    overflow-x: hidden;
+    overflow-y: visible;
+  }
 
-.qc-admin-assignment-file .qc-file-named__name {
-  max-width: 9.5rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+  .qc-admin-assignments-table {
+    min-width: 0;
+  }
 
-.qc-admin-assignment-file__type {
-  font-size: 0.625rem;
-  font-weight: 800;
-  letter-spacing: 0.04em;
-  color: var(--muted);
+  .qc-admin-assignments-table .qc-admin-col-title {
+    width: 20%;
+  }
+
+  .qc-admin-assignments-table .qc-admin-col-teacher {
+    width: 12%;
+  }
+
+  .qc-admin-assignments-table .qc-admin-col-department {
+    width: 28%;
+  }
+
+  .qc-admin-assignments-table .qc-admin-col-program {
+    width: 32%;
+  }
+
+  .qc-admin-assignments-table th,
+  .qc-admin-assignments-table td {
+    padding: 0.35rem 0.4rem;
+  }
 }
 
 @media (max-width: 900px) {
@@ -8558,6 +8645,273 @@ input.qc-check[type="checkbox"]:disabled,
 @media (min-width: 720px) {
   .qc-student-assignment-card__files {
     grid-template-columns: 1fr 1fr;
+  }
+
+  .qc-student-assignment-card__files:not(:has(.qc-student-assignment-file-block:nth-child(2))) {
+    grid-template-columns: 1fr;
+  }
+}
+
+.qc-student-assignment-card__divider {
+  display: none;
+  width: 1px;
+  align-self: stretch;
+  min-height: 2.25rem;
+  background: color-mix(in srgb, var(--border) 85%, transparent);
+  flex-shrink: 0;
+}
+
+/* Shared Overview + My Assignments horizontal assignment cards */
+.qc-student-assignment-card--horizontal {
+  gap: 0;
+  padding: 0.55rem 0.85rem;
+  min-height: 4.75rem;
+  height: auto;
+  overflow: hidden;
+}
+
+.qc-student-assignment-card__row--horizontal {
+  display: grid;
+  /* Prefer title width so typical assignment names stay fully visible on one line. */
+  grid-template-columns: minmax(24rem, 2fr) auto minmax(15rem, 1.25fr) auto minmax(9rem, 0.62fr);
+  align-items: center;
+  gap: 0.6rem 0.7rem;
+  width: 100%;
+  max-width: 100%;
+}
+
+/* Submitted cards omit Submit ? give equal file boxes more room. */
+.qc-student-assignment-card__row--horizontal:not(:has(.qc-student-assignment-card__col--actions)) {
+  grid-template-columns: minmax(22rem, 1.7fr) auto minmax(18rem, 1.9fr);
+}
+
+.qc-student-assignment-card--horizontal .qc-student-assignment-card__col {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+
+.qc-student-assignment-card--horizontal .qc-student-assignment-card__col--details {
+  align-items: stretch;
+  min-width: 0;
+}
+
+.qc-student-assignment-card--horizontal .qc-student-assignment-card__col--files {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.45rem 0.7rem;
+  align-items: start;
+  align-self: center;
+  width: 100%;
+  min-width: 0;
+}
+
+.qc-student-assignment-card--horizontal .qc-student-assignment-card__col--files.has-two-files {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.qc-student-assignment-card--horizontal .qc-student-assignment-card__col--actions {
+  justify-content: flex-end;
+  align-self: center;
+  flex-shrink: 0;
+}
+
+.qc-student-assignment-card--horizontal .qc-student-assignment-card__divider {
+  display: block;
+  width: 1px;
+  height: 2.75rem;
+  min-height: 2.75rem;
+  align-self: center;
+  background: color-mix(in srgb, var(--border) 92%, var(--text) 8%);
+}
+
+.qc-student-assignment-card--horizontal .qc-student-assignment-card__main {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+}
+
+.qc-student-assignment-card--horizontal .qc-student-assignment-card__title-row {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.4rem 0.5rem;
+  min-width: 0;
+}
+
+.qc-student-assignment-card--horizontal .qc-assignment-card__title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.qc-student-assignment-card--horizontal .qc-student-assignment-card__badges {
+  display: inline-flex;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.qc-student-assignment-card--horizontal .qc-status-badge {
+  flex: 0 0 auto;
+}
+
+.qc-student-assignment-card--horizontal .qc-student-assignment-file-block {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 0.18rem;
+}
+
+.qc-student-assignment-card--horizontal .qc-student-assignment-file-block__label {
+  margin: 0;
+  line-height: 1.1;
+}
+
+/* Equal compact chips: fixed height so long/short names keep the same box size. */
+.qc-student-assignment-card--horizontal .qc-student-assignment-file-meta {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.35rem 0.4rem;
+  width: 100%;
+  min-width: 0;
+}
+
+.qc-student-assignment-card--horizontal .qc-student-assignment-file-meta .qc-file-link {
+  flex: 1 1 auto;
+  width: auto;
+  max-width: none;
+  min-width: 0;
+  height: 2.7rem;
+  min-height: 2.7rem;
+  max-height: 2.7rem;
+  align-items: center;
+  box-sizing: border-box;
+  padding: 0.28rem 0.45rem;
+  border-radius: 0.55rem;
+}
+
+.qc-student-assignment-card--horizontal .qc-student-assignment-file-meta .qc-file-link__icon {
+  width: 0.9rem;
+  height: 0.9rem;
+  flex-shrink: 0;
+  align-self: center;
+}
+
+.qc-student-assignment-card--horizontal .qc-student-assignment-file-meta .qc-file-link__copy {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  gap: 0.02rem;
+  justify-content: center;
+}
+
+.qc-student-assignment-card--horizontal .qc-student-assignment-file-meta .qc-file-link__name {
+  max-width: none !important;
+  width: 100%;
+  white-space: normal !important;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  line-height: 1.15;
+  font-size: 0.6875rem;
+}
+
+.qc-student-assignment-card--horizontal .qc-student-assignment-file-meta .qc-file-link__meta {
+  margin-top: 0;
+  line-height: 1.1;
+  font-size: 0.5625rem;
+}
+
+.qc-student-assignment-card--horizontal .qc-student-assignment-file-meta .qc-file-meta__open {
+  align-self: center;
+  flex: 0 0 auto;
+  height: 2rem;
+  min-height: 2rem;
+}
+
+.qc-student-assignment-card__actions--end {
+  margin-left: 0;
+  width: 100%;
+  justify-content: flex-end;
+  align-items: center;
+}
+
+.qc-overview__list,
+.qc-assignment-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.qc-overview__list > .qc-student-assignment-card--horizontal,
+.qc-assignment-list > .qc-student-assignment-card--horizontal {
+  width: 100%;
+}
+
+@media (max-width: 1280px) {
+  .qc-student-assignment-card__row--horizontal {
+    grid-template-columns: minmax(20rem, 1.85fr) auto minmax(13.5rem, 1.2fr) auto minmax(8.75rem, 0.62fr);
+  }
+
+  .qc-student-assignment-card__row--horizontal:not(:has(.qc-student-assignment-card__col--actions)) {
+    grid-template-columns: minmax(19rem, 1.6fr) auto minmax(16rem, 1.8fr);
+  }
+}
+
+@media (max-width: 1100px) {
+  .qc-student-assignment-card__row--horizontal {
+    grid-template-columns: minmax(16.5rem, 1.65fr) auto minmax(12rem, 1.15fr) auto minmax(8.25rem, 0.68fr);
+    gap: 0.5rem 0.55rem;
+  }
+
+  .qc-student-assignment-card__row--horizontal:not(:has(.qc-student-assignment-card__col--actions)) {
+    grid-template-columns: minmax(16rem, 1.5fr) auto minmax(14rem, 1.7fr);
+  }
+}
+
+@media (max-width: 900px) {
+  .qc-student-assignment-card__row--horizontal {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+
+  .qc-student-assignment-card--horizontal .qc-student-assignment-card__divider {
+    display: none;
+  }
+
+  .qc-student-assignment-card--horizontal .qc-student-assignment-card__col--details {
+    flex: 1 1 100%;
+  }
+
+  .qc-student-assignment-card--horizontal .qc-student-assignment-card__col--files {
+    flex: 1 1 100%;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .qc-student-assignment-card--horizontal .qc-student-assignment-card__col--files.has-two-files {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .qc-student-assignment-card--horizontal .qc-student-assignment-card__col--actions {
+    flex: 1 1 100%;
+    justify-content: flex-end;
   }
 }
 

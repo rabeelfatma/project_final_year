@@ -41,12 +41,13 @@ export default function FileLink({
   variant = "chip",
   openLabel = "",
   stopPropagation = true,
+  showFullName = false,
 }) {
   const meta = describeFile(fileName || "file");
   const Icon = ICONS[meta.icon] || File;
   const isIcon = variant === "icon";
   const isNamed = variant === "named";
-  const visibleName = meta.displayName || meta.name;
+  const visibleName = showFullName ? meta.name : (meta.displayName || meta.name);
   const tip = openLabel || `Open ${meta.name}`;
   const canOpen = !disabled && typeof onOpen === "function";
 

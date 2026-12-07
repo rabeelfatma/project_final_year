@@ -38,7 +38,6 @@ import {
   printTeacherRegistrationProfile,
   shareOrDownloadTeacherRegistrationProfile,
 } from '../../utils/teacherRegistrationProfile';
-import FileMetaDisplay from '../../components/files/FileMetaDisplay';
 import { openProtectedPreview } from '../../services/fileService';
 
 const API_ORIGIN = getApiOrigin();
@@ -46,6 +45,17 @@ const DIRECTORY_PAGE_SIZE = 8;
 const SEARCH_DEBOUNCE_MS = 300;
 /** Department Distribution is fixed to Vehari (matches backend campus key). */
 const VEHARI_DEPT_CAMPUS = 'Vehari';
+
+/** Accepts new API (`hasFile`) and legacy rows that still expose file/fileUrl. */
+function adminAssignmentHasQuestionFile(item) {
+  if (!item || typeof item !== 'object') return false;
+  if (item.hasFile === true) return true;
+  return Boolean(
+    String(item.originalFileName || '').trim() ||
+      String(item.file || '').trim() ||
+      String(item.fileUrl || '').trim()
+  );
+}
 
 const DEPT_CHART_COLORS = [
   'var(--chart-primary)',
@@ -383,7 +393,7 @@ export default function AdminDashboard() {
   };
 
   const openAdminAssignmentFile = async (item) => {
-    if (!item?._id || !(item.hasFile || item.originalFileName)) {
+    if (!item?._id || !adminAssignmentHasQuestionFile(item)) {
       alert('No attachment is available for this assignment.');
       return;
     }
@@ -2115,22 +2125,32 @@ function DataTable({
   const isAssignment = type === 'Assignments';
   const isStudent = type === 'Students';
   const isTeacher = type === 'Teachers';
-  const colSpan = isAssignment ? (selectMode ? 7 : 6) : isStudent ? 5 : 4;
+  // Assignments: Title, Teacher, Department, Program, Actions (+ Select in selection mode).
+  // Question File is intentionally omitted from the table; View File remains in the ⋮ menu.
+  const colSpan = isAssignment ? (selectMode ? 6 : 5) : isStudent ? 5 : 4;
   const selectedSet = new Set((selectedIds || []).map(String));
 
   return (
-    <div className="qc-table-wrap">
-      <table className={`qc-table min-w-[560px]${isAssignment ? ' qc-admin-assignments-table' : ''}`}>
+    <div className={`qc-table-wrap${isAssignment ? ' qc-table-wrap--assignments' : ''}`}>
+      <table
+        className={`qc-table${
+          isAssignment ? ' qc-admin-assignments-table' : ' min-w-[560px]'
+        }`}
+      >
         <thead>
           <tr>
-            {isAssignment && selectMode ? <th className="w-10">Select</th> : null}
-            <th>{isAssignment ? 'Assignment Title' : 'Full Name'}</th>
-            <th>{isStudent ? 'Reg #' : (isAssignment ? 'Teacher' : 'Subject')}</th>
+            {isAssignment && selectMode ? <th className="w-10 qc-admin-col-select">Select</th> : null}
+            <th className={isAssignment ? 'qc-admin-col-title' : undefined}>
+              {isAssignment ? 'Assignment Title' : 'Full Name'}
+            </th>
+            <th className={isAssignment ? 'qc-admin-col-teacher' : undefined}>
+              {isStudent ? 'Reg #' : (isAssignment ? 'Teacher' : 'Subject')}
+            </th>
             {isStudent ? <th>Campus</th> : null}
-            {isAssignment ? <th>Department</th> : null}
-            {isAssignment ? <th>Program</th> : null}
-            <th>{isAssignment ? 'Question File' : 'Dept'}</th>
-            <th className="text-center">Actions</th>
+            {isAssignment ? <th className="qc-admin-col-department">Department</th> : null}
+            {isAssignment ? <th className="qc-admin-col-program">Program</th> : null}
+            {!isAssignment ? <th>Dept</th> : null}
+            <th className={`text-center${isAssignment ? ' qc-admin-col-actions' : ''}`}>Actions</th>
           </tr>
         </thead>
         <tbody>
@@ -2172,52 +2192,50 @@ function DataTable({
                   />
                 </td>
               ) : null}
-              <td className="font-semibold">
-                {isAssignment ? displayAssignmentField(item.title) : item.name}
+              <td className={`font-semibold${isAssignment ? ' qc-admin-col-title' : ''}`}>
+                {isAssignment ? (
+                  <span className="qc-admin-cell-text" title={displayAssignmentField(item.title)}>
+                    {displayAssignmentField(item.title)}
+                  </span>
+                ) : (
+                  item.name
+                )}
                 {!isAssignment && <div className="text-xs theme-muted font-normal break-all mt-0.5">{item.email}</div>}
               </td>
-              <td className="theme-muted whitespace-nowrap">
+              <td className={`theme-muted${isAssignment ? ' qc-admin-col-teacher' : ' whitespace-nowrap'}`}>
                 {isStudent
                   ? (item.registrationNumber || 'N/A')
                   : (isAssignment
-                    ? displayAssignmentField(item.teacherName)
+                    ? (
+                      <span className="qc-admin-cell-text" title={displayAssignmentField(item.teacherName)}>
+                        {displayAssignmentField(item.teacherName)}
+                      </span>
+                    )
                     : (item.subject || 'Not Assigned'))}
               </td>
               {isStudent ? (
                 <td className="theme-muted text-xs whitespace-nowrap">{item.campus || 'N/A'}</td>
               ) : null}
               {isAssignment ? (
-                <td className="theme-muted text-xs whitespace-nowrap">
-                  {displayAssignmentField(item.department)}
+                <td className="theme-muted text-xs qc-admin-col-department">
+                  <span className="qc-admin-cell-text qc-admin-cell-text--wrap">
+                    {displayAssignmentField(item.department)}
+                  </span>
                 </td>
               ) : null}
               {isAssignment ? (
-                <td className="theme-muted text-xs whitespace-nowrap">
-                  {displayAssignmentField(item.teacherProgram || item.program)}
+                <td className="theme-muted text-xs qc-admin-col-program">
+                  <span className="qc-admin-cell-text qc-admin-cell-text--wrap">
+                    {displayAssignmentField(item.teacherProgram || item.program)}
+                  </span>
                 </td>
               ) : null}
-              <td className="theme-muted text-xs font-semibold tracking-wide">
-                {isAssignment ? (
-                  item.hasFile || item.originalFileName ? (
-                    <div
-                      className="qc-admin-assignment-file"
-                      onClick={(e) => e.stopPropagation()}
-                      onDoubleClick={(e) => e.stopPropagation()}
-                    >
-                      <FileMetaDisplay
-                        fileName={item.originalFileName || 'assignment'}
-                        openLabel="View File"
-                        onOpen={() => onViewAssignmentFile?.(item)}
-                      />
-                    </div>
-                  ) : (
-                    <span>No attachment</span>
-                  )
-                ) : (
+              {!isAssignment ? (
+                <td className="theme-muted text-xs font-semibold tracking-wide">
                   <span className="uppercase whitespace-nowrap">{item.department || 'N/A'}</span>
-                )}
-              </td>
-              <td className="text-center whitespace-nowrap">
+                </td>
+              ) : null}
+              <td className={`text-center whitespace-nowrap${isAssignment ? ' qc-admin-col-actions' : ''}`}>
                 <div className="inline-flex items-center justify-center">
                   <OverflowMenu
                     label={`More actions for ${isAssignment ? (item.title || 'assignment') : (item.name || 'record')}`}
@@ -2228,7 +2246,7 @@ function DataTable({
                               id: `file-${item._id}`,
                               label: 'View File',
                               icon: <Eye size={14} />,
-                              disabled: !(item.hasFile || item.originalFileName),
+                              disabled: !adminAssignmentHasQuestionFile(item),
                               onSelect: () => onViewAssignmentFile?.(item),
                             },
                             {
