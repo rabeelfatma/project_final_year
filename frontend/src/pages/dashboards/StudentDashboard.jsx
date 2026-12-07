@@ -16,7 +16,9 @@ import {
 
   Award, Loader2, Download, Eye, X, FileText, Activity, TrendingUp,
 
-  Sparkles, Info, Layers, Folder, CalendarDays, UserRound
+  Sparkles, Info, Layers, Folder, CalendarDays, UserRound,
+
+  Printer, Share2
 
 } from 'lucide-react';
 
@@ -54,6 +56,15 @@ import {
 
 import { downloadProtectedFile, openProtectedPreview } from '../../services/fileService';
 import FileMetaDisplay from '../../components/files/FileMetaDisplay';
+import {
+  downloadStudentCheckedResultPdf,
+  formatPublishedMarks,
+  formatResultDatePart,
+  formatResultTimePart,
+  printStudentCheckedResult,
+  shareStudentCheckedResult,
+  studentResultHasExportableReport,
+} from '../../utils/studentCheckedResultExport';
 
 
 
@@ -674,15 +685,15 @@ export default function StudentDashboard() {
 
         {activeTab === 'Checked' && (
 
-          <div className="space-y-6 animate-in fade-in duration-500">
+          <div className="space-y-5 animate-in fade-in duration-500">
 
-            <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
+            <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
 
               <div>
 
-                <h2 className="text-2xl font-black uppercase italic tracking-tighter">Checked Assignments</h2>
+                <h2 className="text-2xl font-black uppercase italic tracking-tighter">Checked Results</h2>
 
-                <p className="theme-muted text-xs mt-1">Assignments reviewed by your teacher or evaluated by AI.</p>
+                <p className="theme-muted text-xs mt-1">Published AI and teacher-reviewed results for your submissions.</p>
 
               </div>
 
@@ -692,6 +703,20 @@ export default function StudentDashboard() {
               <div className="qc-checked-results-list">
                 {checkedAssignments.map((asgn) => {
                   const total = asgn.totalMarks || asgn.points;
+                  const statusInfo = studentStatusLabel(asgn);
+                  const canExport = studentResultHasExportableReport(asgn);
+                  const showAiMarks =
+                    asgn.aiPublished === true &&
+                    asgn.aiScore != null &&
+                    Number.isFinite(Number(asgn.aiScore));
+                  const showTeacherMarks =
+                    asgn.teacherMarksPublished === true &&
+                    asgn.marks != null &&
+                    Number.isFinite(Number(asgn.marks));
+                  const studentMeta = {
+                    name: studentData.name || userName,
+                    regNo: studentData.regNo || userRegNo,
+                  };
 
                   return (
                     <article
@@ -699,55 +724,125 @@ export default function StudentDashboard() {
                       className="qc-card qc-checked-result-card"
                     >
                       <div className="qc-checked-result-card__main">
-                        <div className="qc-assignment-card__doc-icon" aria-hidden="true">
-                          <FileText size={16} />
+                        <div className="qc-checked-result-card__doc-icon" aria-hidden="true">
+                          <FileText size={15} />
                         </div>
                         <div className="qc-checked-result-card__copy min-w-0">
-                          <h3 className="qc-assignment-card__title">{asgn.title}</h3>
-                          <div className="qc-assignment-card__meta">
-                            <p className="qc-assignment-card__meta-item">
-                              <CalendarDays size={12} aria-hidden="true" /> Start: {formatDateTime(asgn.startDate)}
-                            </p>
-                            <p className="qc-assignment-card__meta-item">
-                              <Clock size={12} aria-hidden="true" /> Due: {formatDateTime(asgn.deadline)}
-                            </p>
+                          <div className="qc-checked-result-card__title-row">
+                            <h3 className="qc-checked-result-card__title">{asgn.title || "Assignment"}</h3>
+                            <span
+                              className={`qc-checked-result-card__badge is-${statusInfo.tone}`}
+                            >
+                              {statusInfo.label === "Published" ? "PUBLISHED" : statusInfo.label}
+                            </span>
                           </div>
-                          {(asgn.aiPublished === true && asgn.aiScore != null) ||
-                          (asgn.teacherMarksPublished === true && asgn.marks != null) ? (
-                            <div className="qc-checked-result-card__scores">
-                              {asgn.aiPublished === true && asgn.aiScore != null && (
-                                <div>
-                                  <p className="theme-muted text-[9px] font-black uppercase">AI Marks</p>
-                                  <p className="accent-text text-lg font-black">
-                                    {asgn.aiScore}
-                                    <span className="theme-muted text-sm font-semibold"> / {total}</span>
-                                  </p>
-                                </div>
-                              )}
-                              {asgn.teacherMarksPublished === true && asgn.marks != null && (
-                                <div>
-                                  <p className="theme-muted text-[9px] font-black uppercase">Teacher Marks</p>
-                                  <p className="text-lg font-black" style={{ color: "var(--text)" }}>
-                                    {asgn.marks}
-                                    <span className="theme-muted text-sm font-semibold"> / {total}</span>
-                                  </p>
-                                </div>
-                              )}
+
+                          <div className="qc-checked-result-card__schedule">
+                            <span>
+                              <CalendarDays size={11} aria-hidden="true" />
+                              Start: {formatResultDatePart(asgn.startDate)}
+                            </span>
+                            <span>
+                              <Clock size={11} aria-hidden="true" />
+                              {formatResultTimePart(asgn.startDate)}
+                            </span>
+                            <span>
+                              <CalendarDays size={11} aria-hidden="true" />
+                              Due: {formatResultDatePart(asgn.deadline)}
+                            </span>
+                            <span>
+                              <Clock size={11} aria-hidden="true" />
+                              {formatResultTimePart(asgn.deadline)}
+                            </span>
+                          </div>
+
+                          <div className="qc-checked-result-card__scores">
+                            <div className="qc-checked-result-card__score">
+                              <span className="qc-checked-result-card__score-label">AI Marks</span>
+                              <span className="qc-checked-result-card__score-value is-ai">
+                                {showAiMarks
+                                  ? formatPublishedMarks(asgn.aiScore, total)
+                                  : "—"}
+                              </span>
                             </div>
-                          ) : null}
+                            <div className="qc-checked-result-card__score">
+                              <span className="qc-checked-result-card__score-label">Teacher Marks</span>
+                              <span className="qc-checked-result-card__score-value">
+                                {showTeacherMarks
+                                  ? formatPublishedMarks(asgn.marks, total)
+                                  : "—"}
+                              </span>
+                            </div>
+                          </div>
                         </div>
                       </div>
 
                       <div className="qc-checked-result-card__actions">
                         <button
                           type="button"
-                          className="qc-view-file-btn qc-checked-result-card__view-btn"
+                          className="qc-checked-result-card__action is-primary"
                           title="View Result"
                           aria-label={`View result for ${asgn.title || "assignment"}`}
                           onClick={() => setSelectedAsgn(asgn)}
                         >
-                          <Eye size={14} aria-hidden="true" />
+                          <Eye size={13} aria-hidden="true" />
                           View Result
+                        </button>
+                        <button
+                          type="button"
+                          className="qc-checked-result-card__action"
+                          title="Print"
+                          aria-label={`Print result for ${asgn.title || "assignment"}`}
+                          disabled={!canExport}
+                          onClick={() => {
+                            try {
+                              printStudentCheckedResult(asgn, studentMeta);
+                            } catch (err) {
+                              alert(err?.message || "Unable to print result.");
+                            }
+                          }}
+                        >
+                          <Printer size={13} aria-hidden="true" />
+                          Print
+                        </button>
+                        <button
+                          type="button"
+                          className="qc-checked-result-card__action"
+                          title="Share"
+                          aria-label={`Share result for ${asgn.title || "assignment"}`}
+                          disabled={!canExport}
+                          onClick={async () => {
+                            try {
+                              const result = await shareStudentCheckedResult(asgn, studentMeta);
+                              if (result?.toast === "error" && result.message) {
+                                alert(result.message);
+                              } else if (result?.mode === "downloaded" && result.message) {
+                                alert(result.message);
+                              }
+                            } catch (err) {
+                              alert(err?.message || "Unable to share result.");
+                            }
+                          }}
+                        >
+                          <Share2 size={13} aria-hidden="true" />
+                          Share
+                        </button>
+                        <button
+                          type="button"
+                          className="qc-checked-result-card__action"
+                          title="Download PDF"
+                          aria-label={`Download PDF for ${asgn.title || "assignment"}`}
+                          disabled={!canExport}
+                          onClick={async () => {
+                            try {
+                              await downloadStudentCheckedResultPdf(asgn, studentMeta);
+                            } catch (err) {
+                              alert(err?.message || "Unable to download PDF.");
+                            }
+                          }}
+                        >
+                          <Download size={13} aria-hidden="true" />
+                          Download PDF
                         </button>
                       </div>
                     </article>
