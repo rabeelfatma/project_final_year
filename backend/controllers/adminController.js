@@ -212,22 +212,47 @@ exports.getRecentUsers = async (req, res) => {
 ========================================================= */
 exports.getAllAssignments = async (req, res) => {
     try {
-        const assignments = await Assignment.find()
-            .populate('teacher', 'name email department') 
+        // Admin scope only: omit Admin-hidden rows. Teacher/Student queries ignore this flag.
+        const assignments = await Assignment.find({
+            $or: [
+                { hiddenFromAdminAt: null },
+                { hiddenFromAdminAt: { $exists: false } },
+            ],
+        })
+            .populate('teacher', 'name email department')
             .lean();
 
-        const formatted = assignments.map(a => ({
-            _id: a._id,
-            title: a.title,
-            description: a.description,
-            startDate: a.startDate,
-            deadline: a.deadline,
-            status: a.status,
-            points: a.points,
-            teacherName: a.teacher?.name || "System Admin",
-            teacherEmail: a.teacher?.email || "",
-            department: a.teacher?.department || "CS"
-        }));
+        const storedFiles = require("../utils/storedFiles");
+        const formatted = [];
+        for (const a of assignments) {
+            let fileSize = Number.isFinite(Number(a.fileSize)) ? Number(a.fileSize) : null;
+            if ((fileSize == null || fileSize <= 0) && a.file) {
+                try {
+                    const measured = await storedFiles.getByteLength(a.file);
+                    if (measured != null && Number.isFinite(measured) && measured > 0) {
+                        fileSize = measured;
+                    }
+                } catch {
+                    fileSize = null;
+                }
+            }
+            formatted.push({
+                _id: a._id,
+                title: a.title,
+                description: a.description,
+                startDate: a.startDate,
+                deadline: a.deadline,
+                status: a.status,
+                points: a.points,
+                file: a.file || "",
+                originalFileName: a.originalFileName || "",
+                fileMimeType: a.fileMimeType || "",
+                fileSize,
+                teacherName: a.teacher?.name || "System Admin",
+                teacherEmail: a.teacher?.email || "",
+                department: a.teacher?.department || "",
+            });
+        }
 
         res.json(formatted);
     } catch (err) {
@@ -362,14 +387,94 @@ exports.toggleLoginAccess = async (req, res) => {
     }
 };
 
+/**
+ * Admin-dashboard-only removal (soft hide).
+ * Does NOT delete the Assignment document, submissions, grades, or reports.
+ * Teacher and Student visibility remain unchanged.
+ */
 exports.deleteAssignment = async (req, res) => {
     try {
-        const deleted = await Assignment.findByIdAndDelete(req.params.id);
-        if (!deleted) return res.status(404).json({ message: "Assignment not found" });
-        res.json({ message: "Assignment deleted successfully" });
+        const updated = await Assignment.findOneAndUpdate(
+            {
+                _id: req.params.id,
+                $or: [
+                    { hiddenFromAdminAt: null },
+                    { hiddenFromAdminAt: { $exists: false } },
+                ],
+            },
+            {
+                $set: {
+                    hiddenFromAdminAt: new Date(),
+                    hiddenFromAdminBy: req.user?._id || null,
+                },
+            },
+            { new: true }
+        ).select("_id title");
+        if (!updated) {
+            return res.status(404).json({
+                message: "Assignment not found in Admin dashboard scope.",
+                code: "ADMIN_ASSIGNMENT_NOT_FOUND",
+            });
+        }
+        res.json({
+            message:
+                "Assignment removed from the Admin dashboard only. Teacher and student records were not deleted.",
+            code: "ADMIN_ASSIGNMENT_HIDDEN",
+            id: updated._id,
+        });
     } catch (err) {
         console.error("DELETE ASSIGNMENT ERROR:", err);
         res.status(400).json({ message: "Assignment delete failed" });
+    }
+};
+
+/** Bulk Admin-only hide. Never hard-deletes assignments or related records. */
+exports.hideAssignmentsBulk = async (req, res) => {
+    try {
+        const scopeAll = String(req.body?.scope || "").toLowerCase() === "all";
+        const ids = [
+            ...new Set(
+                (Array.isArray(req.body?.ids) ? req.body.ids : []).map(String).filter(Boolean)
+            ),
+        ].slice(0, 500);
+
+        const filter = {
+            $or: [
+                { hiddenFromAdminAt: null },
+                { hiddenFromAdminAt: { $exists: false } },
+            ],
+        };
+        if (!scopeAll) {
+            if (!ids.length) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Select at least one assignment.",
+                    code: "NO_ASSIGNMENTS_SELECTED",
+                });
+            }
+            filter._id = { $in: ids };
+        }
+
+        const result = await Assignment.updateMany(filter, {
+            $set: {
+                hiddenFromAdminAt: new Date(),
+                hiddenFromAdminBy: req.user?._id || null,
+            },
+        });
+
+        res.json({
+            success: true,
+            hidden: result.modifiedCount || 0,
+            message:
+                "Selected assignments were removed from the Admin dashboard only. Teacher and student records were not deleted.",
+            code: "ADMIN_ASSIGNMENTS_HIDDEN",
+        });
+    } catch (err) {
+        console.error("BULK HIDE ASSIGNMENTS ERROR:", err);
+        res.status(400).json({
+            success: false,
+            message: "Unable to remove assignments from Admin dashboard.",
+        });
     }
 };
 

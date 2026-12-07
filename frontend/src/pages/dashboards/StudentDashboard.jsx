@@ -53,7 +53,7 @@ import {
 } from '../../utils/studentAssignmentActivity';
 
 import { downloadProtectedFile, openProtectedPreview } from '../../services/fileService';
-import FileLink from '../../components/files/FileLink';
+import FileMetaDisplay from '../../components/files/FileMetaDisplay';
 
 
 
@@ -219,8 +219,15 @@ export default function StudentDashboard() {
               submissionId: s._id,
               originalFileName: questionName,
               assignmentOriginalFileName: questionName || (hasFile ? "assignment" : ""),
+              assignmentFileSize:
+                assignment.fileSize ??
+                s.assignmentFileSize ??
+                fromList?.assignmentFileSize ??
+                fromList?.fileSize ??
+                null,
               submissionOriginalFileName:
                 s.originalFileName || s.submissionOriginalFileName || "",
+              submissionFileSize: s.fileSize ?? s.submissionFileSize ?? null,
               hasFile,
               // Published results remain accessible for question/submission files.
               canAccessMaterials: true,
@@ -1137,12 +1144,15 @@ export default function StudentDashboard() {
                     ) : (selectedAsgn.hasFile || selectedAsgn.assignmentOriginalFileName || selectedAsgn.originalFileName) ? (
                       <div className="qc-student-file-actions">
                         <div className="qc-student-file-action">
-                          <FileLink
-                            variant="named"
+                          <FileMetaDisplay
+                            roleLabel="Teacher question"
                             fileName={
                               selectedAsgn.assignmentOriginalFileName ||
                               selectedAsgn.originalFileName ||
                               "assignment"
+                            }
+                            fileSizeBytes={
+                              selectedAsgn.assignmentFileSize ?? selectedAsgn.fileSize
                             }
                             openLabel="View File"
                             onOpen={async () => {
@@ -1191,9 +1201,10 @@ export default function StudentDashboard() {
                     {selectedAsgn.submissionId ? (
                       <div className="qc-student-file-actions">
                         <div className="qc-student-file-action">
-                          <FileLink
-                            variant="named"
+                          <FileMetaDisplay
+                            roleLabel="Student solution"
                             fileName={selectedAsgn.submissionOriginalFileName || 'my-submission'}
+                            fileSizeBytes={selectedAsgn.submissionFileSize}
                             openLabel="View Submission"
                             onOpen={async () => {
                               try {
@@ -1439,16 +1450,13 @@ function AssignmentRow({
 
       <div className="qc-assignment-card__aside qc-student-assignment-card__actions">
         {hasAssignmentFile ? (
-          <button
-            type="button"
-            className="qc-view-file-btn"
-            title="View File"
-            aria-label={`View file for ${asgn.title || "assignment"}`}
-            onClick={openAssignmentFile}
-          >
-            <Eye size={14} aria-hidden="true" />
-            View File
-          </button>
+          <FileMetaDisplay
+            roleLabel="Teacher question"
+            fileName={questionFileName}
+            fileSizeBytes={asgn.assignmentFileSize ?? asgn.fileSize}
+            openLabel="View File"
+            onOpen={openAssignmentFile}
+          />
         ) : null}
 
         <span className={`qc-status-badge is-${activityInfo.tone}`}>

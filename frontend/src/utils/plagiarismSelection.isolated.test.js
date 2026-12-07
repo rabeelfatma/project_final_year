@@ -217,6 +217,8 @@ describe("Teacher Content Check workspace wiring", () => {
     expect(teacherDash).toMatch(/Assignments could not be loaded/);
     expect(teacherDash).toMatch(/No assignments created yet/);
     expect(teacherDash).toMatch(/Run Check \(\$\{plagiarismSelectedAssignmentIds\.length\}\)/);
+    expect(teacherDash).toMatch(/filterSaplingEligibleSubmissions/);
+    expect(teacherDash).toMatch(/SAPLING_NO_ELIGIBLE_MESSAGE/);
     expect(teacherDash).toMatch(/assignmentId:\s*job\.assignmentId/);
     expect(teacherService).toMatch(/assignmentId/);
   });

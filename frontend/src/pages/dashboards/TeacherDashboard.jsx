@@ -6,7 +6,7 @@ import {
   ShieldCheck, Clock, Trash2, Edit3, Sparkles, MessageSquare,
   Send, Eye, AlertCircle, ShieldAlert, FileText, Archive,
   Layers, Folder, CalendarDays, Search, ChevronLeft, ChevronRight,
-  ExternalLink, RefreshCw, History, Printer, Share2
+  ExternalLink, RefreshCw, History, Printer, Share2, Bot, ScanSearch, MoreHorizontal
 } from 'lucide-react';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
@@ -24,6 +24,8 @@ import ConfirmDialog from '../../components/ui/ConfirmDialog';
 import ProfilePage from '../account/ProfilePage';
 import SettingsPage from '../account/SettingsPage';
 import { downloadProtectedFile, openProtectedPreview } from '../../services/fileService';
+import FileMetaDisplay from '../../components/files/FileMetaDisplay';
+import { formatFileSizeLabel } from '../../utils/fileMetaDisplay';
 import {
   ACADEMIC_ACCEPT,
   assertAcademicFile,
@@ -71,6 +73,12 @@ import {
   deriveAssignmentContentCheckStatus,
   summarizeAssignmentDetectionScores,
 } from '../../utils/contentCheckSelection';
+import {
+  filterSaplingEligibleSubmissions,
+  SAPLING_NO_ELIGIBLE_MESSAGE,
+  SAPLING_DETECTION_EXTENSIONS,
+  SAPLING_MAX_FILE_BYTES,
+} from '../../utils/saplingDetectionSelection';
 import {
   downloadDetectionReportPdf,
   printDetectionReport,
@@ -206,6 +214,9 @@ export default function TeacherDashboard() {
   const [plagiarismSubmissionsList, setPlagiarismSubmissionsList] = useState([]);
   const [plagiarismDataLoading, setPlagiarismDataLoading] = useState(false);
   const [plagiarismDataError, setPlagiarismDataError] = useState('');
+  /** Per-assignment independent Active/Inactive for Content Check card sections. */
+  const [detectionAiEnabledById, setDetectionAiEnabledById] = useState({});
+  const [detectionPlagEnabledById, setDetectionPlagEnabledById] = useState({});
   const [similarityChecks, setSimilarityChecks] = useState([]);
   const [aiDetectionChecks, setAiDetectionChecks] = useState([]);
   const [similarityLoading, setSimilarityLoading] = useState(false);
@@ -970,18 +981,12 @@ export default function TeacherDashboard() {
       return;
     }
 
-    const runPlagiarism =
+    const globalRunPlagiarism =
       contentCheckType === CONTENT_CHECK_TYPES.PLAGIARISM ||
       contentCheckType === CONTENT_CHECK_TYPES.BOTH;
-    const runAiDetection =
+    const globalRunAiDetection =
       contentCheckType === CONTENT_CHECK_TYPES.AI_DETECTION ||
       contentCheckType === CONTENT_CHECK_TYPES.BOTH;
-    const checkKind =
-      contentCheckType === CONTENT_CHECK_TYPES.BOTH
-        ? 'both'
-        : contentCheckType === CONTENT_CHECK_TYPES.AI_DETECTION
-          ? 'ai_detection'
-          : 'plagiarism';
 
     const assignmentIds = plagiarismSelectedAssignmentIds
       .map(normalizePlagiarismAssignmentId)
@@ -1008,21 +1013,53 @@ export default function TeacherDashboard() {
         (row) => normalizePlagiarismAssignmentId(row._id) === assignmentId
       );
       const title = asgn?.title || 'Assignment';
+      const cardAiOn = detectionAiEnabledById[assignmentId] !== false;
+      const cardPlagOn = detectionPlagEnabledById[assignmentId] !== false;
+      const runAiDetection = globalRunAiDetection && cardAiOn;
+      const runPlagiarism = globalRunPlagiarism && cardPlagOn;
+      if (!runAiDetection && !runPlagiarism) {
+        skipNotes.push(
+          `“${title}”: enable AI Detection and/or Plagiarism on the card (and select a check type above).`
+        );
+        continue;
+      }
+      const checkKind =
+        runAiDetection && runPlagiarism
+          ? 'both'
+          : runAiDetection
+            ? 'ai_detection'
+            : 'plagiarism';
       const subs = filterSubmissionsForAssignment(allSubs, assignmentId);
+      // Sapling Content Check only: hide unsupported types and files > 30 MB.
+      // Gemini AI Evaluation keeps using the unrestricted submissions list.
+      const eligibleSubs = filterSaplingEligibleSubmissions(subs);
       if (!subs.length) {
         skipNotes.push(`“${title}” has no student submissions yet.`);
         continue;
       }
+      if (!eligibleSubs.length) {
+        skipNotes.push(
+          `“${title}”: ${SAPLING_NO_ELIGIBLE_MESSAGE}`
+        );
+        continue;
+      }
       const submissionIds = selectAllAssignmentIds(
-        subs.map((sub) => ({ _id: sub._id }))
+        eligibleSubs.map((sub) => ({ _id: sub._id }))
       );
-      jobs.push({ assignmentId, title, submissionIds });
+      jobs.push({
+        assignmentId,
+        title,
+        submissionIds,
+        runAiDetection,
+        runPlagiarism,
+        checkKind,
+      });
     }
 
     if (!jobs.length) {
       setSimilarityError(
         skipNotes[0] ||
-          'Selected assignments have no student submissions to check.'
+          SAPLING_NO_ELIGIBLE_MESSAGE
       );
       return;
     }
@@ -1041,12 +1078,12 @@ export default function TeacherDashboard() {
           `Checking ${index + 1}/${jobs.length}: ${job.title} · ${typeLabel}`
         );
 
-        if (runPlagiarism) {
+        if (job.runPlagiarism) {
           const result = await teacherService.createSimilarityChecks({
             submissionIds: job.submissionIds,
             assignmentId: job.assignmentId,
             mode: PLAGIARISM_MODES.EXTERNAL_SOURCES,
-            checkKind,
+            checkKind: job.checkKind,
             runId,
           });
           const checks = Array.isArray(result?.checks) ? result.checks : [];
@@ -1082,12 +1119,12 @@ export default function TeacherDashboard() {
           }
         }
 
-        if (runAiDetection) {
+        if (job.runAiDetection) {
           const result = await teacherService.createAiDetectionChecks({
             submissionIds: job.submissionIds,
             assignmentId: job.assignmentId,
             checkKind:
-              checkKind === 'both' ? 'both' : 'ai_detection',
+              job.checkKind === 'both' ? 'both' : 'ai_detection',
             runId,
           });
           const checks = Array.isArray(result?.checks) ? result.checks : [];
@@ -2728,14 +2765,13 @@ export default function TeacherDashboard() {
                       </div>
                     </div>
                     <div className="qc-assignment-card__aside" onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
-                      {asgn.file ? (
-                        <button
-                          type="button"
-                          className="qc-view-file-btn"
-                          title="View File"
-                          aria-label={`View file for ${asgn.title || 'assignment'}`}
-                          onClick={async (event) => {
-                            event.stopPropagation();
+                      {asgn.file || asgn.originalFileName ? (
+                        <FileMetaDisplay
+                          roleLabel="Teacher question"
+                          fileName={asgn.originalFileName || 'assignment'}
+                          fileSizeBytes={asgn.fileSize}
+                          openLabel="View File"
+                          onOpen={async () => {
                             try {
                               await openProtectedPreview(
                                 teacherService.previewAssignment(asgn._id),
@@ -2746,10 +2782,7 @@ export default function TeacherDashboard() {
                               alert(e.message);
                             }
                           }}
-                        >
-                          <Eye size={14} aria-hidden="true" />
-                          View File
-                        </button>
+                        />
                       ) : null}
                       <span className={`qc-status-badge is-${statusClass}`}>
                         <span className="qc-status-badge__dot" aria-hidden="true" />
@@ -3048,13 +3081,12 @@ export default function TeacherDashboard() {
                         </td>
                         <td>
                           {hasQuestionFile ? (
-                            <button
-                              type="button"
-                              className="qc-view-file-btn"
-                              title="View Question"
-                              aria-label={`View question file for ${sub.assignment?.title || 'assignment'}`}
-                              onClick={async (e) => {
-                                e.stopPropagation();
+                            <FileMetaDisplay
+                              roleLabel="Teacher question"
+                              fileName={sub.assignment?.originalFileName || 'question'}
+                              fileSizeBytes={sub.assignment?.fileSize}
+                              openLabel="View Question"
+                              onOpen={async () => {
                                 try {
                                   await openProtectedPreview(
                                     teacherService.previewAssignment(sub.assignment._id),
@@ -3068,24 +3100,19 @@ export default function TeacherDashboard() {
                                   alert(err.message);
                                 }
                               }}
-                              onDoubleClick={(e) => e.stopPropagation()}
-                            >
-                              <Eye size={13} aria-hidden="true" />
-                              View Question
-                            </button>
+                            />
                           ) : (
                             <span className="qc-file-unavailable">Not Available</span>
                           )}
                         </td>
                         <td>
                           {hasSolutionFile ? (
-                            <button
-                              type="button"
-                              className="qc-view-file-btn"
-                              title="View Solution"
-                              aria-label={`View solution from ${sub.student?.name || 'student'}`}
-                              onClick={async (e) => {
-                                e.stopPropagation();
+                            <FileMetaDisplay
+                              roleLabel="Student solution"
+                              fileName={sub.originalFileName || 'student-submission'}
+                              fileSizeBytes={sub.fileSize}
+                              openLabel="View Solution"
+                              onOpen={async () => {
                                 try {
                                   await openProtectedPreview(
                                     teacherService.previewSubmission(sub._id),
@@ -3099,11 +3126,7 @@ export default function TeacherDashboard() {
                                   alert(err.message);
                                 }
                               }}
-                              onDoubleClick={(e) => e.stopPropagation()}
-                            >
-                              <Eye size={13} aria-hidden="true" />
-                              View Solution
-                            </button>
+                            />
                           ) : (
                             <span className="qc-file-unavailable">Not Available</span>
                           )}
@@ -3447,6 +3470,12 @@ export default function TeacherDashboard() {
                   Double-click an assignment to start selection. Single-click does not select.
                 </p>
               </div>
+              <p className="text-[11px] theme-muted leading-relaxed">
+                Sapling AI Detection &amp; Plagiarism only lists student solution files in{' '}
+                {SAPLING_DETECTION_EXTENSIONS.map((ext) => `.${ext}`).join(', ')}{' '}
+                up to {Math.floor(SAPLING_MAX_FILE_BYTES / (1024 * 1024))} MB each.
+                Unsupported or oversized submissions stay available for Gemini evaluation and normal uploads.
+              </p>
 
               {plagiarismSelectMode ? (
                 <div className="qc-selection-bar" role="status" aria-live="polite">
@@ -3545,18 +3574,27 @@ export default function TeacherDashboard() {
                       aiDetectionChecks,
                     });
                     const mergedRow = latestMergedRowForAssignment(assignmentId);
-                    const subCount = filterSubmissionsForAssignment(
+                    const assignmentSubs = filterSubmissionsForAssignment(
                       plagiarismSubmissionsList.length
                         ? plagiarismSubmissionsList
                         : submissions,
                       assignmentId
-                    ).length;
+                    );
+                    const eligibleSubs = filterSaplingEligibleSubmissions(assignmentSubs);
                     const hasAiReport = Boolean(scoreSummary.latestAiRow);
                     const hasPlagReport = Boolean(scoreSummary.latestPlagiarismRow);
+                    const aiEnabled = detectionAiEnabledById[assignmentId] !== false;
+                    const plagEnabled = detectionPlagEnabledById[assignmentId] !== false;
+                    const startLabel = asgn.startDate
+                      ? new Date(asgn.startDate).toLocaleString()
+                      : '—';
+                    const dueLabel = asgn.deadline
+                      ? new Date(asgn.deadline).toLocaleString()
+                      : '—';
                     return (
                       <article
                         key={assignmentId}
-                        className={`qc-card qc-assignment-card ${selected ? 'is-selected' : ''} ${plagiarismSelectMode ? 'is-selecting' : ''}`}
+                        className={`qc-card qc-detection-card ${selected ? 'is-selected' : ''} ${plagiarismSelectMode ? 'is-selecting' : ''}`}
                         onClick={(event) => {
                           if (!plagiarismSelectMode) return;
                           if (event.target?.closest?.('button, a, input, label')) return;
@@ -3567,7 +3605,7 @@ export default function TeacherDashboard() {
                           handlePlagiarismAssignmentDoubleClick(assignmentId);
                         }}
                       >
-                        <div className="qc-assignment-card__main">
+                        <div className="qc-detection-card__row">
                           {plagiarismSelectMode ? (
                             <input
                               type="checkbox"
@@ -3578,116 +3616,160 @@ export default function TeacherDashboard() {
                               onChange={() => handlePlagiarismToggleAssignment(assignmentId)}
                             />
                           ) : null}
-                          <div className="qc-assignment-card__doc-icon" aria-hidden="true">
-                            <FileText size={16} />
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <h3 className="qc-assignment-card__title">{asgn.title || 'Untitled assignment'}</h3>
-                            <div className="qc-assignment-card__meta">
-                              <p className="qc-assignment-card__meta-item">
-                                <ClipboardCheck size={12} aria-hidden="true" />
-                                {subCount} submission{subCount === 1 ? '' : 's'}
-                              </p>
-                              <p className="qc-assignment-card__meta-item">
-                                <Clock size={12} aria-hidden="true" />
-                                Due: {asgn.deadline ? new Date(asgn.deadline).toLocaleString() : '—'}
-                              </p>
-                              <p className="qc-assignment-card__meta-item text-violet-300 font-bold">
-                                AI Detection: {formatPercentDisplay(scoreSummary.aiProbability, scoreSummary.aiStatus)}
-                              </p>
-                              <p className="qc-assignment-card__meta-item text-teal-300 font-bold">
-                                Plagiarism: {formatPercentDisplay(scoreSummary.similarityPercent, scoreSummary.plagiarismStatus)}
-                              </p>
+                          <div className="qc-detection-card__info min-w-0">
+                            <div className="qc-detection-card__title-row">
+                              <h3 className="qc-detection-card__title">{asgn.title || 'Untitled assignment'}</h3>
+                              <span className={`qc-detection-card__badge ${similarityStatusClass(
+                                checkStatus === ASSIGNMENT_CHECK_STATUS.IN_PROGRESS
+                                  ? 'processing'
+                                  : checkStatus === ASSIGNMENT_CHECK_STATUS.NOT_CHECKED
+                                    ? ''
+                                    : checkStatus
+                              )}`}>
+                                {asgn.status || assignmentPlagiarismStatusLabel(checkStatus)}
+                              </span>
+                            </div>
+                            <div className="qc-detection-card__dates">
+                              <span><CalendarDays size={11} aria-hidden="true" /> Start: {startLabel}</span>
+                              <span><Clock size={11} aria-hidden="true" /> Due: {dueLabel}</span>
+                            </div>
+                            <div className="qc-detection-card__files">
+                              {eligibleSubs.length ? (
+                                eligibleSubs.map((sub) => (
+                                  <FileMetaDisplay
+                                    key={String(sub._id)}
+                                    fileName={sub.originalFileName || 'solution'}
+                                    fileSizeBytes={sub.fileSize}
+                                    roleLabel="Student solution"
+                                    openLabel="View File"
+                                    onOpen={async () => {
+                                      try {
+                                        await openProtectedPreview(
+                                          teacherService.previewSubmission(sub._id),
+                                          sub.originalFileName || 'solution',
+                                          { downloadUrl: teacherService.downloadSubmission(sub._id) }
+                                        );
+                                      } catch (err) {
+                                        alert(err?.message || 'Unable to open file.');
+                                      }
+                                    }}
+                                  />
+                                ))
+                              ) : (
+                                <p className="text-[11px] theme-muted m-0">{SAPLING_NO_ELIGIBLE_MESSAGE}</p>
+                              )}
                             </div>
                           </div>
-                        </div>
-                        <div className="qc-assignment-card__aside" onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
-                          <span className={`inline-flex px-2 py-1 rounded text-[10px] font-black ${similarityStatusClass(
-                            checkStatus === ASSIGNMENT_CHECK_STATUS.IN_PROGRESS
-                              ? 'processing'
-                              : checkStatus === ASSIGNMENT_CHECK_STATUS.NOT_CHECKED
-                                ? ''
-                                : checkStatus
-                          )}`}>
-                            {assignmentPlagiarismStatusLabel(checkStatus)}
-                          </span>
-                          <OverflowMenu
-                            label={`Reports for ${asgn.title || 'assignment'}`}
-                            buttonLabel="Reports"
-                            items={[
-                              {
-                                id: `ai-view-${assignmentId}`,
-                                label: 'AI Report — View',
-                                icon: <Eye size={14} />,
-                                disabled: !hasAiReport,
-                                onSelect: () => viewDetectionReportDetails(mergedRow, 'ai'),
-                              },
-                              {
-                                id: `ai-pdf-${assignmentId}`,
-                                label: 'AI Report — Download PDF',
-                                icon: <Download size={14} />,
-                                disabled: !hasAiReport,
-                                onSelect: () => handleDetectionPdf(mergedRow, 'ai'),
-                              },
-                              {
-                                id: `plag-view-${assignmentId}`,
-                                label: 'Plagiarism Report — View',
-                                icon: <Eye size={14} />,
-                                disabled: !hasPlagReport,
-                                onSelect: () => viewDetectionReportDetails(mergedRow, 'plagiarism'),
-                              },
-                              {
-                                id: `plag-pdf-${assignmentId}`,
-                                label: 'Plagiarism Report — Download PDF',
-                                icon: <Download size={14} />,
-                                disabled: !hasPlagReport,
-                                onSelect: () => handleDetectionPdf(mergedRow, 'plagiarism'),
-                              },
-                              {
-                                id: `combined-view-${assignmentId}`,
-                                label: 'Combined Report — View',
-                                icon: <Eye size={14} />,
-                                disabled: !(hasAiReport || hasPlagReport),
-                                onSelect: () => viewDetectionReportDetails(mergedRow, 'combined'),
-                              },
-                              {
-                                id: `combined-pdf-${assignmentId}`,
-                                label: 'Combined Report — Download PDF',
-                                icon: <Download size={14} />,
-                                disabled: !(hasAiReport || hasPlagReport),
-                                onSelect: () => handleDetectionPdf(mergedRow, 'combined'),
-                              },
-                              {
-                                id: `print-${assignmentId}`,
-                                label: 'Print Combined Report',
-                                icon: <Printer size={14} />,
-                                disabled: !(hasAiReport || hasPlagReport),
-                                onSelect: () => handleDetectionPrint(mergedRow, 'combined'),
-                              },
-                              {
-                                id: `share-${assignmentId}`,
-                                label: 'Share Combined Report',
-                                icon: <Share2 size={14} />,
-                                disabled: !(hasAiReport || hasPlagReport),
-                                onSelect: () => handleDetectionShare(mergedRow, 'combined'),
-                              },
-                              {
-                                id: `send-combined-${assignmentId}`,
-                                label: 'Send Combined Report',
-                                icon: <Send size={14} />,
-                                disabled: !(hasAiReport && hasPlagReport),
-                                onSelect: () =>
-                                  confirmAndSendDetectionReports('combined', [mergedRow]),
-                              },
-                              {
-                                id: `content-check-delete-${assignmentId}`,
-                                label: 'Delete Assignment',
-                                danger: true,
-                                icon: <Trash2 size={14} />,
-                                onSelect: () => handlePlagiarismDeleteAssignment(assignmentId),
-                              },
-                            ]}
-                          />
+                          <div
+                            className="qc-detection-card__detect qc-detection-card__detect--ai"
+                            onClick={(e) => e.stopPropagation()}
+                            onDoubleClick={(e) => e.stopPropagation()}
+                          >
+                            <div className="qc-detection-card__detect-head">
+                              <Bot size={14} aria-hidden="true" />
+                              <span>AI Detection</span>
+                              <label className="qc-detection-toggle">
+                                <input
+                                  type="checkbox"
+                                  checked={aiEnabled}
+                                  onChange={() =>
+                                    setDetectionAiEnabledById((prev) => ({
+                                      ...prev,
+                                      [assignmentId]: !aiEnabled,
+                                    }))
+                                  }
+                                  aria-label={`AI Detection active for ${asgn.title || 'assignment'}`}
+                                />
+                                <span>{aiEnabled ? 'Active' : 'Inactive'}</span>
+                              </label>
+                            </div>
+                            <p className="qc-detection-card__pct">
+                              {formatPercentDisplay(scoreSummary.aiProbability, scoreSummary.aiStatus)}
+                            </p>
+                            <button
+                              type="button"
+                              className="qc-btn qc-btn-ghost"
+                              disabled={!hasAiReport}
+                              onClick={() => viewDetectionReportDetails(mergedRow, 'ai')}
+                            >
+                              AI Report
+                            </button>
+                          </div>
+                          <div
+                            className="qc-detection-card__detect qc-detection-card__detect--plag"
+                            onClick={(e) => e.stopPropagation()}
+                            onDoubleClick={(e) => e.stopPropagation()}
+                          >
+                            <div className="qc-detection-card__detect-head">
+                              <ScanSearch size={14} aria-hidden="true" />
+                              <span>Plagiarism</span>
+                              <label className="qc-detection-toggle">
+                                <input
+                                  type="checkbox"
+                                  checked={plagEnabled}
+                                  onChange={() =>
+                                    setDetectionPlagEnabledById((prev) => ({
+                                      ...prev,
+                                      [assignmentId]: !plagEnabled,
+                                    }))
+                                  }
+                                  aria-label={`Plagiarism active for ${asgn.title || 'assignment'}`}
+                                />
+                                <span>{plagEnabled ? 'Active' : 'Inactive'}</span>
+                              </label>
+                            </div>
+                            <p className="qc-detection-card__pct">
+                              {formatPercentDisplay(scoreSummary.similarityPercent, scoreSummary.plagiarismStatus)}
+                            </p>
+                            <button
+                              type="button"
+                              className="qc-btn qc-btn-ghost"
+                              disabled={!hasPlagReport}
+                              onClick={() => viewDetectionReportDetails(mergedRow, 'plagiarism')}
+                            >
+                              Plagiarism Report
+                            </button>
+                          </div>
+                          <div
+                            className="qc-detection-card__menu"
+                            onClick={(e) => e.stopPropagation()}
+                            onDoubleClick={(e) => e.stopPropagation()}
+                          >
+                            <OverflowMenu
+                              label={`More for ${asgn.title || 'assignment'}`}
+                              buttonLabel={<MoreHorizontal size={16} aria-hidden="true" />}
+                              items={[
+                                {
+                                  id: `share-${assignmentId}`,
+                                  label: 'Share Report',
+                                  icon: <Share2 size={14} />,
+                                  disabled: !(hasAiReport || hasPlagReport),
+                                  onSelect: () => handleDetectionShare(mergedRow, 'combined'),
+                                },
+                                {
+                                  id: `pdf-${assignmentId}`,
+                                  label: 'Download Report (PDF)',
+                                  icon: <Download size={14} />,
+                                  disabled: !(hasAiReport || hasPlagReport),
+                                  onSelect: () => handleDetectionPdf(mergedRow, 'combined'),
+                                },
+                                {
+                                  id: `print-${assignmentId}`,
+                                  label: 'Print Report',
+                                  icon: <Printer size={14} />,
+                                  disabled: !(hasAiReport || hasPlagReport),
+                                  onSelect: () => handleDetectionPrint(mergedRow, 'combined'),
+                                },
+                                {
+                                  id: `content-check-delete-${assignmentId}`,
+                                  label: 'Delete Assignment',
+                                  danger: true,
+                                  icon: <Trash2 size={14} />,
+                                  onSelect: () => handlePlagiarismDeleteAssignment(assignmentId),
+                                },
+                              ]}
+                            />
+                          </div>
                         </div>
                       </article>
                     );
@@ -4199,50 +4281,47 @@ export default function TeacherDashboard() {
                 <h3 className="qc-review-modal__label">Student Submission</h3>
                 <div className="qc-review-modal__file-row">
                   {(selectedReview.file || selectedReview.originalFileName) ? (
-                    <button
-                      type="button"
-                      className="qc-view-file-btn"
-                      title="View Solution"
-                      aria-label="View submitted solution file"
-                      onClick={async () => {
-                        try {
-                          await openProtectedPreview(
-                            teacherService.previewSubmission(selectedReview._id),
-                            selectedReview.originalFileName || 'student-submission',
-                            {
-                              downloadUrl: teacherService.downloadSubmission(selectedReview._id),
-                              downloadLabel: 'Download Submission',
-                            }
-                          );
-                        } catch (error) {
-                          alert(error.message);
-                        }
-                      }}
-                    >
-                      <Eye size={14} aria-hidden="true" />
-                      View Solution
-                    </button>
+                    <>
+                      <FileMetaDisplay
+                        roleLabel="Student solution"
+                        fileName={selectedReview.originalFileName || 'student-submission'}
+                        fileSizeBytes={selectedReview.fileSize}
+                        openLabel="View Solution"
+                        onOpen={async () => {
+                          try {
+                            await openProtectedPreview(
+                              teacherService.previewSubmission(selectedReview._id),
+                              selectedReview.originalFileName || 'student-submission',
+                              {
+                                downloadUrl: teacherService.downloadSubmission(selectedReview._id),
+                                downloadLabel: 'Download Submission',
+                              }
+                            );
+                          } catch (error) {
+                            alert(error.message);
+                          }
+                        }}
+                      />
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await downloadProtectedFile(
+                              teacherService.downloadSubmission(selectedReview._id),
+                              selectedReview.originalFileName || 'student-submission'
+                            );
+                          } catch (error) {
+                            alert(error.message);
+                          }
+                        }}
+                        className="qc-btn qc-btn-secondary"
+                      >
+                        <Download size={14} aria-hidden="true" /> Download Submission
+                      </button>
+                    </>
                   ) : (
                     <span className="qc-file-unavailable">Not Available</span>
                   )}
-                  {(selectedReview.file || selectedReview.originalFileName) ? (
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        try {
-                          await downloadProtectedFile(
-                            teacherService.downloadSubmission(selectedReview._id),
-                            selectedReview.originalFileName || 'student-submission'
-                          );
-                        } catch (error) {
-                          alert(error.message);
-                        }
-                      }}
-                      className="qc-btn qc-btn-secondary"
-                    >
-                      <Download size={14} aria-hidden="true" /> Download Submission
-                    </button>
-                  ) : null}
                 </div>
               </section>
 

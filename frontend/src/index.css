@@ -5912,6 +5912,153 @@ button.qc-field.qc-select-trigger {
   position: relative;
 }
 
+/* Compact Plagiarism & AI Detection horizontal cards */
+.qc-detection-card {
+  overflow: visible;
+  position: relative;
+  padding: 0.55rem 0.75rem !important;
+}
+
+.qc-detection-card__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.65rem 0.85rem;
+}
+
+.qc-detection-card__info {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.qc-detection-card__title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.qc-detection-card__title {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 800;
+  line-height: 1.25;
+  color: var(--text);
+}
+
+.qc-detection-card__badge {
+  display: inline-flex;
+  padding: 0.15rem 0.45rem;
+  border-radius: 999px;
+  font-size: 0.625rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.qc-detection-card__dates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.85rem;
+  margin-top: 0.25rem;
+  font-size: 0.6875rem;
+  color: var(--muted);
+}
+
+.qc-detection-card__dates span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.qc-detection-card__files {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-top: 0.4rem;
+}
+
+.qc-detection-card__detect {
+  flex: 0 1 9.5rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.45rem 0.55rem;
+  background: color-mix(in srgb, var(--surface) 92%, var(--accent-soft));
+}
+
+.qc-detection-card__detect-head {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  flex-wrap: wrap;
+  font-size: 0.6875rem;
+  font-weight: 800;
+}
+
+.qc-detection-card__pct {
+  margin: 0.35rem 0;
+  font-size: 1rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.qc-detection-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-left: auto;
+  font-size: 0.625rem;
+  font-weight: 700;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.qc-detection-card__menu {
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+
+.qc-file-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.5rem;
+}
+
+.qc-file-meta__role {
+  font-size: 0.625rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.qc-file-meta__open {
+  font-size: 0.6875rem !important;
+  padding: 0.2rem 0.45rem !important;
+  min-height: 0 !important;
+}
+
+.qc-admin-assignment-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.qc-admin-assignment-toolbar__count {
+  font-size: 0.75rem;
+  color: var(--muted);
+  font-weight: 700;
+}
+
+@media (max-width: 900px) {
+  .qc-detection-card__detect {
+    flex: 1 1 100%;
+  }
+}
+
 /* Assignment Workspace (Teacher / Student My Assignments) */
 .qc-assignment-workspace {
   width: 100%;

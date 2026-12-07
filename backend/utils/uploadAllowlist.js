@@ -23,6 +23,7 @@ const ACADEMIC_EXTENSIONS = [
   ".pdf",
   ".doc",
   ".docx",
+  ".odt",
   ".txt",
   ".md",
   ".rtf",

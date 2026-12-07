@@ -110,6 +110,15 @@ const adminService = {
         return response.data;
     },
 
+    /** Admin-dashboard-only bulk hide (non-destructive for Teacher/Student). */
+    hideAssignmentsBulk: async ({ ids, scope } = {}) => {
+        const response = await adminClient.post('/assignments/hide-bulk', {
+            ids: Array.isArray(ids) ? ids : [],
+            scope: scope || undefined,
+        });
+        return response.data;
+    },
+
     getAllStudents: async (params = {}) => {
         try {
             const response = await adminClient.get('/students', { params });

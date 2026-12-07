@@ -38,6 +38,7 @@ import {
   printTeacherRegistrationProfile,
   shareOrDownloadTeacherRegistrationProfile,
 } from '../../utils/teacherRegistrationProfile';
+import { buildFileMeta } from '../../utils/fileMetaDisplay';
 
 const API_ORIGIN = getApiOrigin();
 const DIRECTORY_PAGE_SIZE = 8;
@@ -98,6 +99,7 @@ export default function AdminDashboard() {
   const [deptError, setDeptError] = useState('');
   const deptRequestId = useRef(0);
   const [viewData, setViewData] = useState([]);
+  const [adminAssignmentSelectedIds, setAdminAssignmentSelectedIds] = useState([]);
   const [registrationFilter, setRegistrationFilter] = useState('pending');
   const [registrationRequests, setRegistrationRequests] = useState([]);
   const [pendingRegistrationCount, setPendingRegistrationCount] = useState(0);
@@ -264,6 +266,7 @@ export default function AdminDashboard() {
       } else if (activeTab === 'Assignments') {
         const data = await adminService.getAllAssignments();
         setViewData(Array.isArray(data) ? data : []);
+        setAdminAssignmentSelectedIds([]);
       }
     } catch (err) {
       console.error("Fetch Error:", err);
@@ -325,14 +328,44 @@ export default function AdminDashboard() {
   };
 
   const handleDelete = async (id) => {
-    if (window.confirm("Are you sure you want to delete this?")) {
-      try {
-        if (activeTab === 'Assignments') await adminService.deleteAssignment(id);
-        else await adminService.deleteUser(id);
-        fetchContent();
-      } catch (err) {
-        alert(describeDeleteError(err));
+    const isAssignment = activeTab === 'Assignments';
+    const ok = window.confirm(
+      isAssignment
+        ? 'Remove this assignment from the Admin dashboard only?\n\nTeacher and Student records, submissions, grades, and reports will NOT be deleted.'
+        : 'Are you sure you want to delete this?'
+    );
+    if (!ok) return;
+    try {
+      if (isAssignment) await adminService.deleteAssignment(id);
+      else await adminService.deleteUser(id);
+      if (isAssignment) {
+        setAdminAssignmentSelectedIds((prev) => prev.filter((x) => String(x) !== String(id)));
       }
+      fetchContent();
+    } catch (err) {
+      alert(describeDeleteError(err));
+    }
+  };
+
+  const handleAdminAssignmentBulkHide = async ({ scope, ids } = {}) => {
+    const list = Array.isArray(ids) ? ids.map(String).filter(Boolean) : [];
+    const scopeAll = scope === 'all';
+    const count = scopeAll ? viewData.length : list.length;
+    if (!count) return;
+    const ok = window.confirm(
+      scopeAll
+        ? `Remove ALL ${count} assignment(s) currently listed in the Admin dashboard?\n\nThis only hides them from Admin. Teacher/Student assignments, submissions, grades, and reports stay intact.\n\nPress Cancel to abort.`
+        : `Remove ${count} selected assignment(s) from the Admin dashboard only?\n\nTeacher/Student records stay intact.\n\nPress Cancel to abort.`
+    );
+    if (!ok) return;
+    try {
+      await adminService.hideAssignmentsBulk(
+        scopeAll ? { scope: 'all' } : { ids: list }
+      );
+      setAdminAssignmentSelectedIds([]);
+      await fetchContent();
+    } catch (err) {
+      alert(describeDeleteError(err));
     }
   };
 
@@ -663,12 +696,70 @@ export default function AdminDashboard() {
           />
         ) : (
           <div className="space-y-4">
-            <div className="flex flex-wrap justify-between items-center gap-3">
-                <p className="text-sm theme-muted">{viewData.length} records</p>
+            <div className="qc-admin-assignment-toolbar">
+              <label className="inline-flex items-center gap-2 text-xs font-bold">
+                <input
+                  type="checkbox"
+                  className="qc-check"
+                  checked={
+                    viewData.length > 0 &&
+                    viewData.every((row) =>
+                      adminAssignmentSelectedIds.map(String).includes(String(row._id))
+                    )
+                  }
+                  onChange={(e) => {
+                    if (e.target.checked) {
+                      setAdminAssignmentSelectedIds(viewData.map((row) => String(row._id)));
+                    } else {
+                      setAdminAssignmentSelectedIds([]);
+                    }
+                  }}
+                  aria-label="Select all assignments in Admin scope"
+                />
+                Select All
+              </label>
+              <span className="qc-admin-assignment-toolbar__count">
+                {adminAssignmentSelectedIds.length} selected · {viewData.length} in Admin scope
+              </span>
+              <button
+                type="button"
+                className="qc-btn qc-btn-ghost"
+                disabled={!adminAssignmentSelectedIds.length}
+                onClick={() => setAdminAssignmentSelectedIds([])}
+              >
+                Clear Selection
+              </button>
+              <button
+                type="button"
+                className="qc-btn qc-btn-danger"
+                disabled={!adminAssignmentSelectedIds.length}
+                onClick={() =>
+                  handleAdminAssignmentBulkHide({ ids: adminAssignmentSelectedIds })
+                }
+              >
+                Delete Selected
+              </button>
+              <button
+                type="button"
+                className="qc-btn qc-btn-danger"
+                disabled={!viewData.length}
+                onClick={() => handleAdminAssignmentBulkHide({ scope: 'all' })}
+              >
+                Delete All
+              </button>
             </div>
             <DataTable
               data={viewData}
               onDelete={handleDelete}
+              selectedIds={adminAssignmentSelectedIds}
+              onToggleSelect={(id) => {
+                const key = String(id);
+                setAdminAssignmentSelectedIds((prev) =>
+                  prev.map(String).includes(key)
+                    ? prev.filter((x) => String(x) !== key)
+                    : [...prev, key]
+                );
+              }}
               type={activeTab}
             />
           </div>
@@ -1925,40 +2016,100 @@ function StatBox({ label, value, icon }) {
   );
 }
 
-function DataTable({ data, onDelete, type, onViewDetails }) {
+function DataTable({
+  data,
+  onDelete,
+  type,
+  onViewDetails,
+  selectedIds = [],
+  onToggleSelect,
+}) {
   const isAssignment = type === 'Assignments';
   const isStudent = type === 'Students';
   const isTeacher = type === 'Teachers';
-  const colSpan = isStudent ? 5 : 4;
+  const colSpan = isAssignment ? 7 : isStudent ? 5 : 4;
+  const selectedSet = new Set((selectedIds || []).map(String));
 
   return (
     <div className="qc-table-wrap">
       <table className="qc-table min-w-[560px]">
         <thead>
           <tr>
+            {isAssignment ? <th className="w-10">Select</th> : null}
             <th>{isAssignment ? 'Title' : 'Full Name'}</th>
             <th>{isStudent ? 'Reg #' : (isAssignment ? 'Teacher' : 'Subject')}</th>
             {isStudent ? <th>Campus</th> : null}
-            <th>{isAssignment ? 'Due Date' : 'Dept'}</th>
+            {isAssignment ? <th>Schedule</th> : null}
+            <th>{isAssignment ? 'File' : 'Dept'}</th>
+            {isAssignment ? <th>Status</th> : null}
             <th className="text-center">Actions</th>
           </tr>
         </thead>
         <tbody>
           {data.length > 0 ? data.map((item) => (
             <tr key={item._id}>
+              {isAssignment ? (
+                <td>
+                  <input
+                    type="checkbox"
+                    className="qc-check"
+                    checked={selectedSet.has(String(item._id))}
+                    onChange={() => onToggleSelect?.(item._id)}
+                    aria-label={`Select assignment ${item.title || item._id}`}
+                  />
+                </td>
+              ) : null}
               <td className="font-semibold">
                 {isAssignment ? item.title : item.name}
                 {!isAssignment && <div className="text-xs theme-muted font-normal break-all mt-0.5">{item.email}</div>}
               </td>
               <td className="theme-muted whitespace-nowrap">
-                {isStudent ? (item.registrationNumber || 'N/A') : (isAssignment ? (item.teacherName || "Admin") : (item.subject || 'Not Assigned'))}
+                {isStudent
+                  ? (item.registrationNumber || 'N/A')
+                  : (isAssignment
+                    ? (
+                      <span>
+                        {item.teacherName || 'Admin'}
+                        {item.teacherEmail ? (
+                          <span className="block text-[10px] opacity-80">{item.teacherEmail}</span>
+                        ) : null}
+                      </span>
+                    )
+                    : (item.subject || 'Not Assigned'))}
               </td>
               {isStudent ? (
                 <td className="theme-muted text-xs whitespace-nowrap">{item.campus || 'N/A'}</td>
               ) : null}
-              <td className="theme-muted text-xs font-semibold uppercase tracking-wide whitespace-nowrap">
-                {isAssignment ? (item.deadline ? new Date(item.deadline).toLocaleDateString() : 'N/A') : (item.department || 'N/A')}
+              {isAssignment ? (
+                <td className="theme-muted text-xs whitespace-nowrap">
+                  <div>Start: {item.startDate ? new Date(item.startDate).toLocaleString() : '—'}</div>
+                  <div>Due: {item.deadline ? new Date(item.deadline).toLocaleString() : '—'}</div>
+                </td>
+              ) : null}
+              <td className="theme-muted text-xs font-semibold tracking-wide">
+                {isAssignment ? (
+                  item.originalFileName || item.file ? (
+                    (() => {
+                      const meta = buildFileMeta(
+                        item.originalFileName || 'assignment file',
+                        item.fileSize
+                      );
+                      return (
+                        <span title={meta.summary}>
+                          {meta.name} — {meta.displayType} · {meta.sizeLabel}
+                        </span>
+                      );
+                    })()
+                  ) : (
+                    <span>No attachment</span>
+                  )
+                ) : (
+                  <span className="uppercase whitespace-nowrap">{item.department || 'N/A'}</span>
+                )}
               </td>
+              {isAssignment ? (
+                <td className="text-xs font-bold uppercase">{item.status || '—'}</td>
+              ) : null}
               <td className="text-center whitespace-nowrap">
                 <div className="inline-flex items-center justify-center">
                   <OverflowMenu
@@ -1973,7 +2124,7 @@ function DataTable({ data, onDelete, type, onViewDetails }) {
                         : []),
                       {
                         id: `delete-${item._id}`,
-                        label: isAssignment ? 'Delete assignment' : 'Delete record',
+                        label: isAssignment ? 'Remove from Admin view' : 'Delete record',
                         danger: true,
                         icon: <Trash2 size={14} />,
                         onSelect: () => onDelete(item._id),

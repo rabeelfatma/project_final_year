@@ -268,6 +268,40 @@ async function readUtf8(stored) {
 }
 
 /**
+ * Byte length of a stored academic object (R2 head, else local stat).
+ * Returns null when the object cannot be measured.
+ */
+async function getByteLength(stored) {
+  if (!stored) return null;
+  let key;
+  try {
+    key = toObjectKey(stored);
+  } catch {
+    return null;
+  }
+  if (usesObjectStorage()) {
+    try {
+      objectStorage.assertR2Ready();
+      const meta = await objectStorage.headObject(key);
+      if (meta) return Number(meta.contentLength || 0);
+    } catch (error) {
+      if (error.code === "R2_NOT_CONFIGURED") {
+        /* fall through to local */
+      } else {
+        /* fall through */
+      }
+    }
+  }
+  try {
+    const local = localPathIfExists(stored);
+    if (!local) return null;
+    return fs.statSync(local).size;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Confirm a client-completed presigned upload before Mongo metadata commit.
  */
 async function assertUploadedObject(stored, { expectedSize, maxBytes } = {}) {
@@ -324,6 +358,7 @@ module.exports = {
   exists,
   readBuffer,
   readUtf8,
+  getByteLength,
   openDownloadStream,
   remove,
   writeBuffer,

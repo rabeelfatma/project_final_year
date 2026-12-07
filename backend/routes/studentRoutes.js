@@ -176,7 +176,15 @@ router.get("/assignments", async (req, res) => {
           originalFileName: canAccessMaterials
             ? assignment.originalFileName || ""
             : "",
+          assignmentFileSize: canAccessMaterials
+            ? (Number.isFinite(Number(assignment.fileSize))
+                ? Number(assignment.fileSize)
+                : null)
+            : null,
           submissionOriginalFileName: submission?.originalFileName || "",
+          submissionFileSize: Number.isFinite(Number(submission?.fileSize))
+            ? Number(submission.fileSize)
+            : null,
           isSubmitted: Boolean(submission),
           canSubmit,
           canAccessMaterials,
@@ -198,7 +206,7 @@ router.get("/my-submissions", async (req, res) => {
     const submissions = await Submission.find({ student: req.user._id })
       .populate(
         "assignment",
-        "title points subject startDate deadline originalFileName file fileUrl fileMimeType"
+        "title points subject startDate deadline originalFileName file fileUrl fileMimeType fileSize"
       )
       .sort({ createdAt: -1 })
       .lean();
@@ -222,16 +230,21 @@ router.get("/my-submissions", async (req, res) => {
             startDate: assignment.startDate || null,
             deadline: assignment.deadline || null,
             originalFileName: assignment.originalFileName || (hasFile ? "assignment" : ""),
+            fileSize: Number.isFinite(Number(assignment.fileSize))
+              ? Number(assignment.fileSize)
+              : null,
             hasFile,
           }
         : null;
       return {
         ...redacted,
         assignment: publicAssignment,
+        fileSize: Number.isFinite(Number(s.fileSize)) ? Number(s.fileSize) : null,
         // Convenience mirrors used by the Student Checked Results mapper.
         startDate: publicAssignment?.startDate || null,
         deadline: publicAssignment?.deadline || null,
         assignmentOriginalFileName: publicAssignment?.originalFileName || "",
+        assignmentFileSize: publicAssignment?.fileSize ?? null,
         hasFile: Boolean(publicAssignment?.hasFile),
       };
     });
@@ -368,6 +381,20 @@ router.post("/assignments/:id/submit", upload.single("file"), async (req, res) =
     const submissionFilePath =
       storedFile.storedPath || `uploads/submissions/${storedFile.filename}`;
 
+    const durableSize = Number(durable?.size);
+    const multipartSize = Number(req.file?.size);
+    const textAnswerSize =
+      createdTextStored && answerText
+        ? Buffer.byteLength(answerText.slice(0, 120000), "utf8")
+        : NaN;
+    const resolvedSize = Number.isFinite(durableSize) && durableSize > 0
+      ? durableSize
+      : Number.isFinite(multipartSize) && multipartSize > 0
+        ? multipartSize
+        : Number.isFinite(textAnswerSize) && textAnswerSize > 0
+          ? textAnswerSize
+          : null;
+
     const submission = await Submission.create({
       assignment: assignment._id,
       student: req.user._id,
@@ -375,6 +402,7 @@ router.post("/assignments/:id/submit", upload.single("file"), async (req, res) =
       file: submissionFilePath,
       originalFileName: storedFile.originalname || storedFile.filename,
       fileMimeType: storedFile.mimetype || "",
+      fileSize: resolvedSize,
       answerText: answerText ? answerText.slice(0, 120000) : "",
       status: "submitted",
       totalMarks: assignment.points || null,

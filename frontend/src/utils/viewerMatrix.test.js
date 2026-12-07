@@ -3,7 +3,7 @@ import { ALLOWLIST_EXTS, VIEWER_BY_EXT, viewerForExt } from "./viewerMatrix";
 
 /** Exact backend allowlist (must match uploadAllowlist.js). */
 const BACKEND_ACADEMIC = [
-  "pdf", "doc", "docx", "txt", "md", "rtf", "csv", "tsv", "json", "xml", "yaml", "yml",
+  "pdf", "doc", "docx", "odt", "txt", "md", "rtf", "csv", "tsv", "json", "xml", "yaml", "yml",
   "xlsx", "xls", "ods", "pptx", "ppt", "odp", "zip", "rar", "7z", "tar", "gz",
   "png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "heic", "heif", "tif", "tiff",
   "mp3", "wav", "ogg", "aac", "flac", "m4a",
@@ -12,10 +12,10 @@ const BACKEND_ACADEMIC = [
   "vue", "svelte", "sh", "bat", "ps1", "rb", "r", "m", "mm", "dart", "lua", "pl",
 ];
 
-describe("viewerMatrix covers exact 77 allowlist", () => {
-  it("has exactly 77 extensions", () => {
-    expect(ALLOWLIST_EXTS).toHaveLength(77);
-    expect(BACKEND_ACADEMIC).toHaveLength(77);
+describe("viewerMatrix covers exact 78 allowlist", () => {
+  it("has exactly 78 extensions", () => {
+    expect(ALLOWLIST_EXTS).toHaveLength(78);
+    expect(BACKEND_ACADEMIC).toHaveLength(78);
   });
 
   it("matches backend allowlist set exactly", () => {

@@ -1,5 +1,5 @@
 /**
- * Extension → viewer strategy for the exact 77-item academic allowlist.
+ * Extension → viewer strategy for the exact 78-item academic allowlist.
  * Keep in sync with backend/utils/uploadAllowlist.js ACADEMIC_EXTENSIONS.
  */
 
@@ -10,6 +10,7 @@ export const VIEWER_BY_EXT = {
   pdf: { viewer: "pdf-embed", fidelity: "high", notes: "Native browser PDF embed with zoom/fullscreen." },
   doc: { viewer: "download-only", fidelity: "none", notes: "Legacy OLE .doc — no reliable in-browser visual render." },
   docx: { viewer: "mammoth", fidelity: "good", notes: "Client Mammoth HTML pages (headings/tables/images)." },
+  odt: { viewer: "download-only", fidelity: "none", notes: "OpenDocument text — Download Original only." },
   txt: { viewer: "code", fidelity: "exact", notes: "Plain text with scroll; no execution." },
   md: { viewer: "markdown", fidelity: "good", notes: "Lightweight Markdown render." },
   rtf: { viewer: "backend-html", fidelity: "limited", notes: "Backend HTML when available; else Download Original." },
@@ -86,7 +87,7 @@ export const VIEWER_BY_EXT = {
   pl: { viewer: "code", fidelity: "exact", notes: "Syntax highlight; never execute." },
 };
 
-/** Canonical allowlist extensions without leading dots (must stay 77). */
+/** Canonical allowlist extensions without leading dots (must stay 78). */
 export const ALLOWLIST_EXTS = Object.keys(VIEWER_BY_EXT);
 
 export function viewerForExt(ext) {

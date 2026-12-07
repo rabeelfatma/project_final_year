@@ -54,6 +54,7 @@ const REQUIRED_SIGNATURE = {
   ".gif": ["gif"],
   ".zip": ["zip"],
   ".docx": ["zip"],
+  ".odt": ["zip"],
   ".xlsx": ["zip"],
   ".pptx": ["zip"],
   ".ods": ["zip"],

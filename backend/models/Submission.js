@@ -7,6 +7,8 @@ const submissionSchema = new mongoose.Schema({
   file: { type: String, required: true },
   originalFileName: { type: String, default: "" },
   fileMimeType: { type: String, default: "" },
+  /** Optional durable byte length (presigned or multipart). Used by Sapling gates only. */
+  fileSize: { type: Number, default: null },
   // Optional inline text for demo text-answers (also mirrored to the .txt file).
   answerText: { type: String, default: "" },
   aiScore: { type: Number, default: null },

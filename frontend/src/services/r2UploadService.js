@@ -11,7 +11,7 @@ const VIDEO_EXTENSIONS = new Set([
 ]);
 
 export const ACADEMIC_EXTENSIONS = [
-  'pdf','doc','docx','txt','md','rtf','csv','tsv','json','xml','yaml','yml','xlsx','xls','ods','pptx','ppt','odp','zip','rar','7z','tar','gz',
+  'pdf','doc','docx','odt','txt','md','rtf','csv','tsv','json','xml','yaml','yml','xlsx','xls','ods','pptx','ppt','odp','zip','rar','7z','tar','gz',
   'py','ipynb','js','jsx','ts','tsx','cpp','c','h','hpp','java','php','cs','swift','go','rs','kt','kts','sql','html','htm','css','scss','sass','less','vue','svelte','sh','bat','ps1','rb','r','m','mm','dart','lua','pl',
   'jpg','jpeg','png','gif','webp','bmp','svg','heic','heif','tif','tiff',
   'mp3','wav','ogg','aac','flac','m4a',

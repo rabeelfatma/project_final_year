@@ -9,12 +9,21 @@ const assignmentSchema = new mongoose.Schema({
   fileUrl: { type: String },
   originalFileName: { type: String, default: "" },
   fileMimeType: { type: String, default: "" },
+  /** Optional durable byte length for UI metadata (never invent if unset). */
+  fileSize: { type: Number, default: null },
   // Teacher chooses the actual maximum marks. There is intentionally no 10-mark default.
   points: { type: Number, required: [true, "Total marks are required"], min: 1 },
   subject: { type: String, default: "General" },
   // active = visible to students; deactive = legacy soft-close; archived = teacher archive (hidden from students, preserved).
   status: { type: String, enum: ["active", "deactive", "archived"], default: "active" },
   teacher: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+  /**
+   * Admin-dashboard-only hide. When set, Admin assignment lists omit the row.
+   * Teacher ownership, student visibility, submissions, grades, and reports are unchanged.
+   * Teacher hard-delete remains a separate authorized teacher action.
+   */
+  hiddenFromAdminAt: { type: Date, default: null },
+  hiddenFromAdminBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
   /**
    * Set when "New assignment posted" availability notifications were dispatched.
    * Null means students have not been notified yet (e.g. future startDate).

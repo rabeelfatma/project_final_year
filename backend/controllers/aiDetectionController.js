@@ -4,6 +4,11 @@ const Submission = require("../models/Submission");
 const Assignment = require("../models/Assignment");
 const AiDetectionCheck = require("../models/AiDetectionCheck");
 const aiDetectionProvider = require("../services/aiDetectionProvider");
+const {
+  evaluateSaplingDetectionSubmission,
+  NO_ELIGIBLE_MESSAGE,
+} = require("../utils/saplingDetectionAllowlist");
+const storedFiles = require("../utils/storedFiles");
 
 const MAX_BATCH = 40;
 
@@ -129,10 +134,27 @@ exports.createChecks = async (req, res) => {
       });
     }
 
+    // Sapling-only gate: student solution files, 8 formats, ≤30 MB.
+    // Never use teacher assignment/reference files as solutions.
+    const eligible = [];
+    for (const submission of selected) {
+      const gate = await evaluateSaplingDetectionSubmission(submission, {
+        getByteLength: (stored) => storedFiles.getByteLength(stored),
+      });
+      if (gate.ok) eligible.push(submission);
+    }
+    if (!eligible.length) {
+      return res.status(400).json({
+        success: false,
+        code: "SAPLING_NO_ELIGIBLE_FILES",
+        message: NO_ELIGIBLE_MESSAGE,
+      });
+    }
+
     const connected = aiDetectionProvider.isConfigured();
     const created = [];
 
-    for (const submission of selected) {
+    for (const submission of eligible) {
       const base = {
         submission: submission._id,
         assignment: submission.assignment?._id || submission.assignment,

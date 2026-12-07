@@ -363,6 +363,11 @@ exports.createAssignment = async (req, res) => {
 
       fileMimeType: durable.fileMimeType || "",
 
+      fileSize:
+        Number.isFinite(Number(durable.size)) && Number(durable.size) > 0
+          ? Number(durable.size)
+          : null,
+
       teacher: req.user._id,
 
       status: "active",
@@ -996,13 +1001,49 @@ exports.getRecentSubmissions = async (req, res) => {
 
       .populate("student", "name email registrationNumber")
 
-      .populate("assignment", "title points file originalFileName fileMimeType")
+      .populate("assignment", "title points file originalFileName fileMimeType fileSize")
 
       .sort({ createdAt: -1 });
 
+    // Attach measured fileSize when missing so Sapling selection can hide >30 MB
+    // without changing Gemini or normal upload rules.
+    const storedFiles = require("../utils/storedFiles");
+    const rows = [];
+    for (const row of submissions || []) {
+      const plain = typeof row.toObject === "function" ? row.toObject() : { ...row };
+      if (
+        (plain.fileSize == null || !Number.isFinite(Number(plain.fileSize))) &&
+        plain.file
+      ) {
+        try {
+          const measured = await storedFiles.getByteLength(plain.file);
+          if (measured != null && Number.isFinite(measured) && measured > 0) {
+            plain.fileSize = measured;
+          }
+        } catch {
+          /* leave unset */
+        }
+      }
+      if (
+        plain.assignment &&
+        typeof plain.assignment === "object" &&
+        (plain.assignment.fileSize == null ||
+          !Number.isFinite(Number(plain.assignment.fileSize))) &&
+        plain.assignment.file
+      ) {
+        try {
+          const measured = await storedFiles.getByteLength(plain.assignment.file);
+          if (measured != null && Number.isFinite(measured) && measured > 0) {
+            plain.assignment.fileSize = measured;
+          }
+        } catch {
+          /* leave unset — UI shows Size unavailable */
+        }
+      }
+      rows.push(plain);
+    }
 
-
-    res.json(submissions || []);
+    res.json(rows);
 
   } catch (error) {
 
@@ -2344,9 +2385,27 @@ exports.getMyAssignments = async (req, res) => {
 
     }).sort({ createdAt: -1 });
 
+    const storedFiles = require("../utils/storedFiles");
+    const rows = [];
+    for (const row of assignments || []) {
+      const plain = typeof row.toObject === "function" ? row.toObject() : { ...row };
+      if (
+        (plain.fileSize == null || !Number.isFinite(Number(plain.fileSize))) &&
+        plain.file
+      ) {
+        try {
+          const measured = await storedFiles.getByteLength(plain.file);
+          if (measured != null && Number.isFinite(measured) && measured > 0) {
+            plain.fileSize = measured;
+          }
+        } catch {
+          /* leave unset — UI shows Size unavailable */
+        }
+      }
+      rows.push(plain);
+    }
 
-
-    res.json(assignments || []);
+    res.json(rows);
 
   } catch (error) {
 

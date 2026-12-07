@@ -8,6 +8,7 @@ const TYPE_MAP = {
   pdf: { label: "PDF", kind: "pdf", icon: "pdf" },
   doc: { label: "Word document", kind: "document", icon: "doc" },
   docx: { label: "Word document", kind: "document", icon: "doc" },
+  odt: { label: "OpenDocument text", kind: "document", icon: "doc" },
   txt: { label: "Text", kind: "text", icon: "text" },
   md: { label: "Markdown", kind: "markdown", icon: "text" },
   rtf: { label: "Rich text", kind: "text", icon: "doc" },
@@ -100,7 +101,7 @@ const TYPE_MAP = {
 
 /** Exact academic extensions from backend allowlist (without leading dots). */
 export const ACADEMIC_EXTENSION_LIST = [
-  "pdf", "doc", "docx", "txt", "md", "rtf", "csv", "tsv", "json", "xml", "yaml", "yml",
+  "pdf", "doc", "docx", "odt", "txt", "md", "rtf", "csv", "tsv", "json", "xml", "yaml", "yml",
   "xlsx", "xls", "ods", "pptx", "ppt", "odp", "zip", "rar", "7z", "tar", "gz",
   "png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "heic", "heif", "tif", "tiff",
   "mp3", "wav", "ogg", "aac", "flac", "m4a",
