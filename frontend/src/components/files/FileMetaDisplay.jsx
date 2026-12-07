@@ -1,14 +1,15 @@
 import React from "react";
 import FileLink from "./FileLink";
-import { buildFileMeta, formatFileSizeLabel } from "../../utils/fileMetaDisplay";
+import { describeFile } from "../../utils/fileTypeMeta";
 
 /**
- * Reusable attached-file chip: original name, type, actual size, optional open.
- * roleLabel distinguishes teacher question vs student solution in surrounding UI.
+ * Compact file chip for Teacher / Student / Admin dashboards.
+ * Shows original name, extension/type, icon, and View File — never file size.
+ * fileSizeBytes is accepted for call-site compatibility but intentionally unused.
  */
 export default function FileMetaDisplay({
   fileName,
-  fileSizeBytes,
+  fileSizeBytes: _fileSizeBytes,
   onOpen,
   openLabel = "View File",
   roleLabel = "",
@@ -16,17 +17,15 @@ export default function FileMetaDisplay({
   showOpenButton = true,
   disabled = false,
 }) {
-  const meta = buildFileMeta(fileName, fileSizeBytes);
-  const sizeText = formatFileSizeLabel(fileSizeBytes);
+  const meta = describeFile(fileName || "file");
 
   return (
-    <div className={`qc-file-meta ${className}`.trim()}>
+    <div className={`qc-file-meta qc-file-meta--inline ${className}`.trim()}>
       {roleLabel ? (
         <span className="qc-file-meta__role">{roleLabel}</span>
       ) : null}
       <FileLink
         fileName={meta.name}
-        subtitle={sizeText}
         onOpen={onOpen}
         openLabel={openLabel}
         disabled={disabled || !onOpen}
@@ -35,7 +34,7 @@ export default function FileMetaDisplay({
       {showOpenButton && typeof onOpen === "function" ? (
         <button
           type="button"
-          className="qc-btn qc-btn-ghost qc-file-meta__open"
+          className="qc-view-file-btn qc-file-meta__open"
           onClick={(e) => {
             e.stopPropagation();
             onOpen(e);

@@ -25,7 +25,6 @@ import ProfilePage from '../account/ProfilePage';
 import SettingsPage from '../account/SettingsPage';
 import { downloadProtectedFile, openProtectedPreview } from '../../services/fileService';
 import FileMetaDisplay from '../../components/files/FileMetaDisplay';
-import { formatFileSizeLabel } from '../../utils/fileMetaDisplay';
 import {
   ACADEMIC_ACCEPT,
   assertAcademicFile,
@@ -2769,7 +2768,6 @@ export default function TeacherDashboard() {
                         <FileMetaDisplay
                           roleLabel="Teacher question"
                           fileName={asgn.originalFileName || 'assignment'}
-                          fileSizeBytes={asgn.fileSize}
                           openLabel="View File"
                           onOpen={async () => {
                             try {
@@ -3084,7 +3082,6 @@ export default function TeacherDashboard() {
                             <FileMetaDisplay
                               roleLabel="Teacher question"
                               fileName={sub.assignment?.originalFileName || 'question'}
-                              fileSizeBytes={sub.assignment?.fileSize}
                               openLabel="View Question"
                               onOpen={async () => {
                                 try {
@@ -3110,7 +3107,6 @@ export default function TeacherDashboard() {
                             <FileMetaDisplay
                               roleLabel="Student solution"
                               fileName={sub.originalFileName || 'student-submission'}
-                              fileSizeBytes={sub.fileSize}
                               openLabel="View Solution"
                               onOpen={async () => {
                                 try {
@@ -3639,7 +3635,6 @@ export default function TeacherDashboard() {
                                   <FileMetaDisplay
                                     key={String(sub._id)}
                                     fileName={sub.originalFileName || 'solution'}
-                                    fileSizeBytes={sub.fileSize}
                                     roleLabel="Student solution"
                                     openLabel="View File"
                                     onOpen={async () => {
@@ -4285,7 +4280,6 @@ export default function TeacherDashboard() {
                       <FileMetaDisplay
                         roleLabel="Student solution"
                         fileName={selectedReview.originalFileName || 'student-submission'}
-                        fileSizeBytes={selectedReview.fileSize}
                         openLabel="View Solution"
                         onOpen={async () => {
                           try {

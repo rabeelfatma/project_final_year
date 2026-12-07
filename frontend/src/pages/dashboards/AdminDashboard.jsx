@@ -38,7 +38,7 @@ import {
   printTeacherRegistrationProfile,
   shareOrDownloadTeacherRegistrationProfile,
 } from '../../utils/teacherRegistrationProfile';
-import FileLink from '../../components/files/FileLink';
+import FileMetaDisplay from '../../components/files/FileMetaDisplay';
 import { openProtectedPreview } from '../../services/fileService';
 
 const API_ORIGIN = getApiOrigin();
@@ -102,7 +102,6 @@ export default function AdminDashboard() {
   const [viewData, setViewData] = useState([]);
   const [adminAssignmentSelectedIds, setAdminAssignmentSelectedIds] = useState([]);
   const [adminAssignmentSelectMode, setAdminAssignmentSelectMode] = useState(false);
-  const [adminAssignmentDetail, setAdminAssignmentDetail] = useState(null);
   const [assignmentSearch, setAssignmentSearch] = useState('');
   const [registrationFilter, setRegistrationFilter] = useState('pending');
   const [registrationRequests, setRegistrationRequests] = useState([]);
@@ -384,7 +383,7 @@ export default function AdminDashboard() {
   };
 
   const openAdminAssignmentFile = async (item) => {
-    if (!item?._id || !(item.hasFile || item.file || item.originalFileName)) {
+    if (!item?._id || !(item.hasFile || item.originalFileName)) {
       alert('No attachment is available for this assignment.');
       return;
     }
@@ -431,7 +430,6 @@ export default function AdminDashboard() {
     if (tab !== 'Assignments') {
       setAdminAssignmentSelectMode(false);
       setAdminAssignmentSelectedIds([]);
-      setAdminAssignmentDetail(null);
     }
   };
 
@@ -820,7 +818,6 @@ export default function AdminDashboard() {
                     : [...prev, key]
                 );
               }}
-              onViewAssignmentDetails={(item) => setAdminAssignmentDetail(item)}
               onViewAssignmentFile={openAdminAssignmentFile}
               type={activeTab}
             />
@@ -1009,59 +1006,6 @@ export default function AdminDashboard() {
               </ul>
             ) : (
               <p className="text-sm theme-muted">No prior decisions recorded.</p>
-            )}
-          </div>
-        </div>
-      )}
-
-      {adminAssignmentDetail && (
-        <div className="qc-modal-backdrop">
-          <div className="qc-modal max-w-lg">
-            <button
-              type="button"
-              onClick={() => setAdminAssignmentDetail(null)}
-              className="absolute top-3 right-3 p-2 theme-muted hover:text-[var(--text)]"
-              aria-label="Close assignment details"
-            >
-              <X size={20} />
-            </button>
-            <h2 className="qc-page-title pr-10 mb-2">Assignment Details</h2>
-            <dl className="qc-admin-assignment-detail grid gap-3 text-sm">
-              <div>
-                <dt className="theme-muted text-xs font-bold uppercase">Title</dt>
-                <dd className="font-semibold">{displayAssignmentField(adminAssignmentDetail.title)}</dd>
-              </div>
-              <div>
-                <dt className="theme-muted text-xs font-bold uppercase">Teacher</dt>
-                <dd>{displayAssignmentField(adminAssignmentDetail.teacherName)}</dd>
-              </div>
-              <div>
-                <dt className="theme-muted text-xs font-bold uppercase">Department</dt>
-                <dd>{displayAssignmentField(adminAssignmentDetail.department)}</dd>
-              </div>
-              <div>
-                <dt className="theme-muted text-xs font-bold uppercase">Program</dt>
-                <dd>
-                  {displayAssignmentField(
-                    adminAssignmentDetail.teacherProgram || adminAssignmentDetail.program
-                  )}
-                </dd>
-              </div>
-              <div>
-                <dt className="theme-muted text-xs font-bold uppercase">Question File</dt>
-                <dd>{displayAssignmentField(adminAssignmentDetail.originalFileName)}</dd>
-              </div>
-            </dl>
-            {(adminAssignmentDetail.hasFile ||
-              adminAssignmentDetail.file ||
-              adminAssignmentDetail.originalFileName) && (
-              <button
-                type="button"
-                className="qc-btn qc-btn-primary mt-4"
-                onClick={() => openAdminAssignmentFile(adminAssignmentDetail)}
-              >
-                <Eye size={14} aria-hidden="true" /> View File
-              </button>
             )}
           </div>
         </div>
@@ -2166,7 +2110,6 @@ function DataTable({
   onToggleSelect,
   selectMode = false,
   onEnterSelectMode,
-  onViewAssignmentDetails,
   onViewAssignmentFile,
 }) {
   const isAssignment = type === 'Assignments';
@@ -2255,26 +2198,17 @@ function DataTable({
               ) : null}
               <td className="theme-muted text-xs font-semibold tracking-wide">
                 {isAssignment ? (
-                  item.originalFileName || item.file || item.hasFile ? (
-                    <div className="qc-admin-assignment-file">
-                      <FileLink
-                        variant="named"
+                  item.hasFile || item.originalFileName ? (
+                    <div
+                      className="qc-admin-assignment-file"
+                      onClick={(e) => e.stopPropagation()}
+                      onDoubleClick={(e) => e.stopPropagation()}
+                    >
+                      <FileMetaDisplay
                         fileName={item.originalFileName || 'assignment'}
                         openLabel="View File"
                         onOpen={() => onViewAssignmentFile?.(item)}
                       />
-                      <button
-                        type="button"
-                        className="qc-view-file-btn"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onViewAssignmentFile?.(item);
-                        }}
-                        onDoubleClick={(e) => e.stopPropagation()}
-                      >
-                        <Eye size={13} aria-hidden="true" />
-                        View File
-                      </button>
                     </div>
                   ) : (
                     <span>No attachment</span>
@@ -2291,15 +2225,10 @@ function DataTable({
                       isAssignment
                         ? [
                             {
-                              id: `details-${item._id}`,
-                              label: 'View Assignment Details',
-                              onSelect: () => onViewAssignmentDetails?.(item),
-                            },
-                            {
                               id: `file-${item._id}`,
                               label: 'View File',
                               icon: <Eye size={14} />,
-                              disabled: !(item.originalFileName || item.file || item.hasFile),
+                              disabled: !(item.hasFile || item.originalFileName),
                               onSelect: () => onViewAssignmentFile?.(item),
                             },
                             {

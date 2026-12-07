@@ -19,6 +19,11 @@ describe("Student My Assignments file sections", () => {
     expect(dash).not.toContain('roleLabel="Student solution"');
   });
 
+  it("keeps View File beside file metadata via FileMetaDisplay", () => {
+    expect(dash).toContain("FileMetaDisplay");
+    expect(dash).toContain('openLabel="View File"');
+  });
+
   it("does not alter Overview tab markup for assignment cards", () => {
     const overviewStart = dash.indexOf("activeTab === 'Overview'");
     const overviewEnd = dash.indexOf("activeTab === 'Assignments'");

@@ -210,6 +210,24 @@ exports.getRecentUsers = async (req, res) => {
 /* =========================================================
    4. ASSIGNMENTS
 ========================================================= */
+function resolveTeacherDepartment(teacher) {
+    if (!teacher || typeof teacher !== "object") return null;
+    const top = String(teacher.department || "").trim();
+    if (top) return top;
+    const entries = Array.isArray(teacher.teachingInformation)
+        ? teacher.teachingInformation
+        : [];
+    for (const entry of entries) {
+        const dept = String(entry?.department || "").trim();
+        if (dept) return dept;
+    }
+    return null;
+}
+
+/**
+ * Prefer profile degreeProgram/program, else unique programs from teachingInformation.
+ * Returns null when no real program exists (UI shows Not available — never invent).
+ */
 function resolveTeacherProgram(teacher) {
     if (!teacher || typeof teacher !== "object") return null;
     const top = String(teacher.degreeProgram || teacher.program || "").trim();
@@ -217,31 +235,94 @@ function resolveTeacherProgram(teacher) {
     const entries = Array.isArray(teacher.teachingInformation)
         ? teacher.teachingInformation
         : [];
+    const unique = [];
+    const seen = new Set();
     for (const entry of entries) {
         const program = String(entry?.degreeProgram || entry?.program || "").trim();
-        if (program) return program;
+        if (!program) continue;
+        const key = program.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        unique.push(program);
     }
-    return null;
+    return unique.length ? unique.join(", ") : null;
+}
+
+function mimeExtensionHint(mimeType) {
+    const mime = String(mimeType || "")
+        .toLowerCase()
+        .split(";")[0]
+        .trim();
+    const map = {
+        "application/pdf": "pdf",
+        "application/msword": "doc",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
+        "application/vnd.ms-powerpoint": "ppt",
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation": "pptx",
+        "text/plain": "txt",
+        "text/markdown": "md",
+        "text/html": "html",
+        "application/vnd.oasis.opendocument.text": "odt",
+    };
+    return map[mime] || "";
+}
+
+function extensionFromFileName(fileName) {
+    const match = String(fileName || "")
+        .trim()
+        .match(/\.([a-z0-9]{1,8})$/i);
+    return match ? match[1].toLowerCase() : "";
+}
+
+function resolveAssignmentFileType(assignment, displayName) {
+    const fromMime = mimeExtensionHint(assignment?.fileMimeType);
+    if (fromMime) return fromMime.toUpperCase();
+    const fromName = extensionFromFileName(displayName || assignment?.originalFileName);
+    return fromName ? fromName.toUpperCase() : null;
+}
+
+/** Public display name only — never return storage keys/paths. */
+function resolveAssignmentQuestionFileName(assignment) {
+    const original = String(assignment?.originalFileName || "").trim();
+    if (original) return original;
+    const hasStored = Boolean(
+        String(assignment?.file || "").trim() || String(assignment?.fileUrl || "").trim()
+    );
+    if (!hasStored) return "";
+    const ext = mimeExtensionHint(assignment?.fileMimeType);
+    return ext ? `assignment.${ext}` : "assignment";
+}
+
+function assignmentHasQuestionFile(assignment) {
+    return Boolean(
+        String(assignment?.file || "").trim() ||
+            String(assignment?.fileUrl || "").trim() ||
+            String(assignment?.originalFileName || "").trim()
+    );
 }
 
 exports.getAllAssignments = async (req, res) => {
     try {
         // Admin scope only: omit Admin-hidden rows. Teacher/Student queries ignore this flag.
+        // Teachers store programs in teachingInformation (top-level program/degreeProgram are cleared).
         const assignments = await Assignment.find({
             $or: [
                 { hiddenFromAdminAt: null },
                 { hiddenFromAdminAt: { $exists: false } },
             ],
         })
-            .populate(
-                "teacher",
-                "name email department program degreeProgram teachingInformation"
-            )
+            .populate({
+                path: "teacher",
+                select:
+                    "name email department program degreeProgram teachingInformation subject",
+            })
             .lean();
 
         const formatted = assignments.map((a) => {
-            const department = String(a.teacher?.department || "").trim() || null;
+            const department = resolveTeacherDepartment(a.teacher);
             const teacherProgram = resolveTeacherProgram(a.teacher);
+            const hasFile = assignmentHasQuestionFile(a);
+            const originalFileName = resolveAssignmentQuestionFileName(a);
             return {
                 _id: a._id,
                 title: a.title || "",
@@ -250,10 +331,13 @@ exports.getAllAssignments = async (req, res) => {
                 deadline: a.deadline || null,
                 status: a.status || "",
                 points: a.points ?? null,
-                file: a.file || "",
-                originalFileName: a.originalFileName || "",
+                // Booleans + public names only — never expose storage keys to the Admin client.
+                hasFile,
+                originalFileName: hasFile ? originalFileName : "",
                 fileMimeType: a.fileMimeType || "",
-                hasFile: Boolean(a.file || a.originalFileName),
+                fileType: hasFile
+                    ? resolveAssignmentFileType(a, originalFileName)
+                    : null,
                 teacherName: String(a.teacher?.name || "").trim() || null,
                 teacherEmail: String(a.teacher?.email || "").trim() || null,
                 department,

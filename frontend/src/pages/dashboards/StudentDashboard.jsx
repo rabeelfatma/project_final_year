@@ -1171,9 +1171,6 @@ export default function StudentDashboard() {
                               selectedAsgn.originalFileName ||
                               "assignment"
                             }
-                            fileSizeBytes={
-                              selectedAsgn.assignmentFileSize ?? selectedAsgn.fileSize
-                            }
                             openLabel="View File"
                             onOpen={async () => {
                               try {
@@ -1223,7 +1220,6 @@ export default function StudentDashboard() {
                         <div className="qc-student-file-action">
                           <FileMetaDisplay
                             fileName={selectedAsgn.submissionOriginalFileName || 'my-submission'}
-                            fileSizeBytes={selectedAsgn.submissionFileSize}
                             openLabel="View File"
                             onOpen={async () => {
                               try {
@@ -1594,7 +1590,6 @@ function AssignmentRow({
           {hasAssignmentFile ? (
             <FileMetaDisplay
               fileName={questionFileName}
-              fileSizeBytes={asgn.assignmentFileSize ?? asgn.fileSize}
               openLabel="View File"
               onOpen={openAssignmentFile}
             />
@@ -1607,7 +1602,6 @@ function AssignmentRow({
           {isSubmitted && (hasSubmittedFile || asgn.submissionId) ? (
             <FileMetaDisplay
               fileName={asgn.submissionOriginalFileName || "my-submission"}
-              fileSizeBytes={asgn.submissionFileSize}
               openLabel="View File"
               onOpen={openSubmittedFile}
             />

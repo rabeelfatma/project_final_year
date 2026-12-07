@@ -41,8 +41,18 @@ describe("Admin assignment list and removal", () => {
 
   it("exposes teacher department and program without inventing values", () => {
     assert.match(adminCtrl, /resolveTeacherProgram/);
+    assert.match(adminCtrl, /resolveTeacherDepartment/);
     assert.match(adminCtrl, /teacherProgram/);
     assert.match(adminCtrl, /teachingInformation/);
+    assert.match(adminCtrl, /resolveAssignmentQuestionFileName/);
+    assert.match(adminCtrl, /assignmentHasQuestionFile/);
+    assert.match(adminCtrl, /hasFile/);
+    // Teachers clear top-level program fields; Admin must read teachingInformation.
+    assert.match(adminCtrl, /Teachers store programs in teachingInformation/);
+    assert.doesNotMatch(
+      adminCtrl.slice(adminCtrl.indexOf("const formatted = assignments.map"), adminCtrl.indexOf("res.json(formatted)")),
+      /file:\s*a\.file/
+    );
   });
 
   it("deleteAssignment soft-hides instead of hard deleting", () => {

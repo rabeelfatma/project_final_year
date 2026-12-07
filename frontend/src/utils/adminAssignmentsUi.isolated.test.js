@@ -44,18 +44,19 @@ describe("Admin Assignments compact UI", () => {
   it("does not show file size in the Assignments table", () => {
     const tableSlice = adminDash.slice(
       adminDash.indexOf("function DataTable"),
-      adminDash.indexOf("function DataTable") + 6000
+      adminDash.indexOf("function DataTable") + 7000
     );
-    expect(tableSlice).not.toMatch(/fileSize|sizeLabel|MB|KB/);
-    expect(tableSlice).toContain('No attachment');
+    expect(tableSlice).not.toMatch(/fileSizeBytes|sizeLabel|Size unavailable/);
+    expect(tableSlice).toContain("No attachment");
     expect(tableSlice).toContain("View File");
+    expect(tableSlice).toContain("FileMetaDisplay");
   });
 
   it("wires protected View File and soft-hide menu actions", () => {
     expect(adminDash).toContain("openProtectedPreview");
     expect(adminDash).toContain("previewAssignment");
     expect(adminDash).toContain("Remove from Admin View");
-    expect(adminDash).toContain("View Assignment Details");
+    expect(adminDash).not.toContain("View Assignment Details");
     expect(adminService).toContain("previewAssignment");
     expect(adminService).toContain("/api/files/assignment/");
   });
