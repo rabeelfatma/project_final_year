@@ -25,8 +25,11 @@ describe("detectionReportExport", () => {
     expect(model.aiProbability).toBe("N/A");
     expect(model.similarityPercent).toBe("N/A");
     expect(model.canClaimSuccess).toBe(false);
-    expect(formatPercentDisplay(87, "provider_not_connected")).toBe("—");
+    expect(formatPercentDisplay(87, "provider_not_connected")).toBe("Unavailable");
     expect(formatPercentDisplay(87, "completed")).toBe("87%");
+    expect(formatPercentDisplay(12, null)).toBe("Not checked");
+    expect(formatPercentDisplay(12, "processing")).toBe("Pending");
+    expect(formatPercentDisplay(12, "failed")).toBe("Failed");
   });
 
   it("exposes completed provider percentages only", () => {

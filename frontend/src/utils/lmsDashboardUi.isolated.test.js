@@ -60,8 +60,9 @@ describe("LMS dashboard redesign contracts", () => {
     expect(teacherDash).toMatch(/Teacher grade saved/);
     expect(teacherDash).toMatch(/Keep Review Evaluation open after Save Teacher Grade/);
     expect(teacherDash).toMatch(/Submission \(Solution\)/);
-    expect(teacherDash).toMatch(/View Question/);
-    expect(teacherDash).toMatch(/View Solution/);
+    expect(teacherDash).toMatch(/openLabel="View"/);
+    expect(teacherDash).toMatch(/boxed/);
+    expect(teacherDash).not.toMatch(/>\s*Check Plagiarism\s*</);
     expect(teacherDash).toMatch(/qc-submissions-page/);
     expect(teacherDash).toMatch(/qc-submissions-ai-panel/);
     expect(teacherDash).toMatch(/qc-submissions-filters/);
@@ -74,7 +75,7 @@ describe("LMS dashboard redesign contracts", () => {
     expect(teacherDash).toMatch(/Not Available/);
     expect(teacherDash).toMatch(/AWAITING EVALUATION|Awaiting Evaluation/);
     expect(teacherDash).toMatch(/disabled=\{aiLoading\}/);
-    expect(teacherDash).toMatch(/onClick=\{openPlagiarismTab\}/);
+    expect(teacherDash).toMatch(/openPlagiarismTab/);
     expect(teacherDash).toMatch(/disabled=\{isPublishing\}/);
     expect(teacherDash).not.toMatch(/disabled=\{!selectedSubmissions\.length \|\| aiLoading\}/);
     expect(teacherDash).toMatch(/eligiblePublishSubmissionIds/);
@@ -82,6 +83,21 @@ describe("LMS dashboard redesign contracts", () => {
     expect(teacherDash).toMatch(/downloadLabel:\s*['"]Download Submission['"]/);
     expect(teacherDash).toMatch(/>\s*Actions\s*</);
     expect(teacherDash).not.toMatch(/qc-fill-scroll qc-lms-table-wrap/);
+    expect(teacherDash).toMatch(/Which report would you like to use\?/);
+    expect(teacherDash).toMatch(/AI Detection Report/);
+    expect(teacherDash).toMatch(/Plagiarism Report/);
+    expect(teacherDash).toMatch(/Both Reports/);
+    expect(teacherDash).toMatch(/handlePlagiarismAssignmentClick/);
+    expect(teacherDash).not.toMatch(/Double-click an assignment to start selection/);
+    expect(teacherDash).not.toMatch(/SAPLING_DETECTION_EXTENSIONS\.map/);
+    expect(teacherDash).toMatch(/filterAssignmentsWithEligibleSubmissions/);
+    expect(teacherDash).toMatch(/buildEligibleDetectionSubmissionRows/);
+    expect(teacherDash).toMatch(/qc-assignment-card__file-label/);
+    expect(teacherDash).toMatch(/>Question File</);
+    expect(teacherDash).not.toMatch(/roleLabel="Teacher question"/);
+    expect(teacherDash).not.toMatch(/TEACHER QUESTION/);
+    expect(teacherDash).toMatch(/saplingSupportedExtensionsLabel/);
+    expect(teacherDash).toMatch(/roleLabel="Student Solution"/);
   });
 
   it("Review modal footer uses three primary actions", () => {
@@ -98,6 +114,11 @@ describe("LMS dashboard redesign contracts", () => {
     expect(teacherDash).toMatch(/qc-review-modal/);
     expect(teacherDash).toMatch(/Strengths/);
     expect(teacherDash).toMatch(/Improvements/);
+    expect(teacherDash).toMatch(/qc-review-modal__result-actions/);
+    expect(teacherDash).toMatch(/downloadTeacherReviewResultPdf/);
+    expect(teacherDash).toMatch(/printTeacherReviewResult/);
+    expect(teacherDash).toMatch(/shareTeacherReviewResult/);
+    expect(teacherDash).toMatch(/qc-submissions-file-cell/);
   });
 
   it("Student My Assignments: workspace cards, View File, no archived shelf", () => {
@@ -110,11 +131,10 @@ describe("LMS dashboard redesign contracts", () => {
     expect(studentDash).not.toMatch(/label:\s*['"]View Details['"]/);
     expect(studentDash).not.toMatch(/view-details-/);
     expect(studentDash).toMatch(/Download File/);
-    expect(studentDash).toMatch(/Download Submission/);
     expect(studentDash).not.toMatch(/Download Original/);
     expect(studentDash).not.toMatch(/>\s*View Submission\s*</);
     expect(studentDash).not.toMatch(/label:\s*['"]View Submission['"]/);
-    expect(studentDash).toMatch(/openLabel="View Submission"/);
+    expect(studentDash).toMatch(/openLabel="View File"/);
     expect(studentDash).toMatch(/qc-checked-result-card/);
     expect(studentDash).not.toMatch(/No instructions provided\./);
     expect(studentDash).not.toMatch(/qc-checked-result-card__instructions/);

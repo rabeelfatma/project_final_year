@@ -11,6 +11,9 @@ import {
   SAPLING_NO_ELIGIBLE_MESSAGE,
   isSaplingDetectionExtension,
   filterSaplingEligibleSubmissions,
+  filterAssignmentsWithEligibleSubmissions,
+  buildEligibleDetectionSubmissionRows,
+  saplingSupportedExtensionsLabel,
   describeSaplingEligibilityForAssignment,
 } from "./saplingDetectionSelection.js";
 import { ACADEMIC_EXTENSIONS, MAX_DURABLE_FILE_BYTES } from "../services/r2UploadService.js";
@@ -48,11 +51,24 @@ describe("Sapling detection selection filters", () => {
 
   it("hides unsupported and oversized student files from detection lists", () => {
     const rows = [
-      { _id: "a", assignment: "as1", originalFileName: "sol.pdf", fileSize: 1024 },
-      { _id: "b", assignment: "as1", originalFileName: "sol.py", fileSize: 1024 },
+      {
+        _id: "a",
+        assignment: "as1",
+        student: { name: "Ada" },
+        originalFileName: "sol.pdf",
+        fileSize: 1024,
+      },
+      {
+        _id: "b",
+        assignment: "as1",
+        student: { name: "Bob" },
+        originalFileName: "sol.py",
+        fileSize: 1024,
+      },
       {
         _id: "c",
         assignment: "as1",
+        student: { name: "Cara" },
         originalFileName: "sol.docx",
         fileSize: SAPLING_MAX_FILE_BYTES + 1,
       },
@@ -62,6 +78,12 @@ describe("Sapling detection selection filters", () => {
         originalFileName: "ref.pdf",
         fileSize: 1024,
         isTeacherReference: true,
+      },
+      {
+        _id: "e",
+        assignment: "as1",
+        originalFileName: "orphan.pdf",
+        fileSize: 1024,
       },
     ];
     expect(filterSaplingEligibleSubmissions(rows).map((r) => r._id)).toEqual(["a"]);
@@ -81,6 +103,8 @@ describe("Sapling detection selection filters", () => {
 
   it("Teacher Content Check wires Sapling filters; Gemini path stays separate", () => {
     expect(teacherDash).toMatch(/filterSaplingEligibleSubmissions/);
+    expect(teacherDash).toMatch(/filterAssignmentsWithEligibleSubmissions/);
+    expect(teacherDash).toMatch(/buildEligibleDetectionSubmissionRows/);
     expect(teacherDash).toMatch(/SAPLING_NO_ELIGIBLE_MESSAGE/);
     expect(teacherDash).toMatch(/SAPLING_DETECTION_EXTENSIONS/);
     // Gemini evaluate still uses selectedSubmissions, not Sapling filter.
@@ -88,5 +112,43 @@ describe("Sapling detection selection filters", () => {
     expect(teacherDash).not.toMatch(
       /evaluateWithGemini[\s\S]{0,200}filterSaplingEligibleSubmissions/
     );
+  });
+
+  it("hides assignments with no eligible student solutions from detection lists", () => {
+    const assignments = [
+      { _id: "as1", title: "Has solution" },
+      { _id: "as2", title: "No solution" },
+    ];
+    const submissions = [
+      {
+        _id: "s1",
+        assignment: "as1",
+        student: { name: "Ada", registrationNumber: "SP23-001" },
+        originalFileName: "sol.pdf",
+        fileSize: 2048,
+      },
+      {
+        _id: "s2",
+        assignment: "as2",
+        originalFileName: "question.pdf",
+        fileSize: 2048,
+        isTeacherReference: true,
+      },
+      {
+        _id: "s3",
+        assignment: "as2",
+        originalFileName: "no-student.pdf",
+        fileSize: 2048,
+      },
+    ];
+    expect(filterAssignmentsWithEligibleSubmissions(assignments, submissions).map((a) => a._id)).toEqual([
+      "as1",
+    ]);
+    const rows = buildEligibleDetectionSubmissionRows(assignments, submissions);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].assignmentId).toBe("as1");
+    expect(rows[0].submission._id).toBe("s1");
+    expect(saplingSupportedExtensionsLabel()).toContain("PDF");
+    expect(saplingSupportedExtensionsLabel()).toContain("DOCX");
   });
 });

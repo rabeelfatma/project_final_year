@@ -78,6 +78,7 @@ Production merge (Logout header): `8e9f1c3` on `main`. Intended Vercel projects 
 - Unarchive Rule 2 (block when Active title already exists for same Teacher): **CODE COMPLETE** + **MOCK TESTED** (isolated suite); **ISOLATED INTEGRATION VERIFIED** via mocked HTTP API; live Teacher rename→retry **NOT TESTED** / **LIVE VERIFIED** pending. No global title unique index added.
 - LMS dashboard redesign (selection mode + AI question-file dialog, Review Publish buttons, Student My Assignments, directory avatar): **CODE COMPLETE** + isolated UI/auth tests; live click-through **NOT TESTED** / **LIVE VERIFIED** pending.
 - JWT malformed console spam: **CODE COMPLETE** (token normalize + Bearer extract before verify + 401 session clear); live three-role login **NOT TESTED**.
+- Sapling AI original hosted report (`create_report: true` → Teacher `openUrl` + in-app modal link): **CODE COMPLETE** + **MOCK TESTED** + **ISOLATED INTEGRATION VERIFIED** + **PROVIDER VERIFIED** + **LIVE VERIFIED** (isolated DB `quickcheck_hub_sapling_e2e_iso` only — never `quickcheck_rabeel_demo`; synthetic Teacher login → Detection History → AI Detection Report modal → Open Original Sapling Report; Sapling hosted page showed matching 58.2% AI; ownership 404 for other Teacher; list API hid hosted URLs; synthetic records cleaned up). Exact Sapling credit units **unknown** (≥2 AI detect calls across verification). Hosted Sapling links are shareable by URL possession — not private; Teacher-only exposure in QuickCheck Hub. Plagiarism remains structured evidence only. Production Teacher click-through on the live Vercel site **NOT TESTED** in this release (requires authorized non-student re-check after deploy).
 
 ### BLOCKED
 - Preview Mongo isolation vs Production DB `quickcheck_rabeel_demo` — **UNVERIFIED**.
@@ -88,7 +89,7 @@ Production merge (Logout header): `8e9f1c3` on `main`. Intended Vercel projects 
 - True visual preview for legacy `.ppt` / `.doc` / `.xls` and OpenDocument `.odp` / `.ods` — no safe in-browser engine; Download Original only.
 
 ### NEXT
-1. Log in as Teacher, Student, and Admin; confirm dashboards load without repeated “jwt malformed” backend logs, then exercise Submissions double-click selection → AI Evaluate Yes/No and the Review modal Publish actions.
+1. After this release reaches Production, optionally re-run one authorized non-student AI Detection check on the live Teacher Dashboard and confirm the deployed modal’s “Open Original Sapling Report” link (expects one additional API credit).
 
 ### FUTURE
 - Replace non-desired Resend From domain after a verified sender is ready.

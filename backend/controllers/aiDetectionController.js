@@ -9,6 +9,11 @@ const {
   NO_ELIGIBLE_MESSAGE,
 } = require("../utils/saplingDetectionAllowlist");
 const storedFiles = require("../utils/storedFiles");
+const {
+  loadOwnedSubmissionContext,
+  buildAiDetailedReport,
+  asEvidenceObject,
+} = require("../utils/detectionReportPayload");
 
 const MAX_BATCH = 40;
 
@@ -194,13 +199,28 @@ exports.createChecks = async (req, res) => {
           submission,
           teacher: req.user,
         });
+        const completed =
+          providerResult?.status === aiDetectionProvider.STATUSES.COMPLETED &&
+          providerResult?.aiProbability != null &&
+          Number.isFinite(Number(providerResult.aiProbability));
         const row = await AiDetectionCheck.create({
           ...base,
           status: providerResult?.status || aiDetectionProvider.STATUSES.QUEUED,
           providerSubmissionId: providerResult?.providerSubmissionId || null,
           providerReportId: providerResult?.providerReportId || null,
-          aiProbability: null,
-          reportAvailable: false,
+          aiProbability: completed ? Number(providerResult.aiProbability) : null,
+          reportAvailable: completed
+            ? Boolean(providerResult.reportAvailable !== false)
+            : false,
+          completedAt: completed ? new Date() : null,
+          providerMeta:
+            providerResult?.providerMeta && typeof providerResult.providerMeta === "object"
+              ? providerResult.providerMeta
+              : {},
+          reportEvidence:
+            providerResult?.report && typeof providerResult.report === "object"
+              ? providerResult.report
+              : null,
         });
         created.push(
           aiDetectionProvider.toPublicCheck({
@@ -480,6 +500,7 @@ exports.getReport = async (req, res) => {
     if (!isObjectId(id)) {
       return res.status(400).json({ success: false, message: "Invalid check id." });
     }
+    // Ownership-scoped lookup — never leak another teacher's report.
     const row = await AiDetectionCheck.findOne({
       _id: id,
       ...ownershipFilter(req.user),
@@ -487,35 +508,75 @@ exports.getReport = async (req, res) => {
     if (!row) {
       return res.status(404).json({
         success: false,
+        code: "CHECK_NOT_FOUND",
         message: "AI detection check not found.",
       });
     }
-    if (!aiDetectionProvider.isConfigured()) {
-      return res.status(503).json({
-        success: false,
-        code: "PROVIDER_NOT_CONNECTED",
-        message: "No AI detection provider is connected.",
-      });
-    }
-    if (row.status !== aiDetectionProvider.STATUSES.COMPLETED || !row.providerReportId) {
+    if (row.status !== aiDetectionProvider.STATUSES.COMPLETED) {
       return res.status(404).json({
         success: false,
+        code: "REPORT_NOT_AVAILABLE",
         message: "No provider report is available for this check yet.",
       });
     }
-    try {
-      const report = await aiDetectionProvider.getReport(row.providerReportId);
-      return res.json({
-        success: true,
-        report: {
-          providerReportId: row.providerReportId,
-          ...report,
-        },
-      });
-    } catch (providerError) {
-      const mapped = publicProviderError(providerError);
-      return res.status(mapped.status).json(mapped.body);
+
+    // Durable Mongo evidence is the source of truth (survives cache expiry / restart).
+    let evidence = asEvidenceObject(row.reportEvidence);
+    let fromCache = false;
+
+    // In-memory Sapling cache is optional legacy enrichment only when nothing persisted.
+    if (!evidence && row.providerReportId && aiDetectionProvider.isConfigured()) {
+      try {
+        const cached = await aiDetectionProvider.getReport(row.providerReportId);
+        if (cached && typeof cached === "object") {
+          evidence = asEvidenceObject(cached);
+          fromCache = Boolean(evidence);
+          if (evidence) {
+            row.reportEvidence = cached;
+            row.providerMeta = {
+              ...(row.providerMeta && typeof row.providerMeta === "object"
+                ? row.providerMeta
+                : {}),
+              verdict: cached.verdict ?? null,
+              aiFraction: cached.ai_fraction ?? null,
+              version: cached.version ?? null,
+              lowConfidence: Boolean(cached.low_confidence),
+              hostedReport: cached.hostedReport || null,
+              reportSkipReason: cached.report_skip_reason || null,
+            };
+            await row.save();
+          }
+        }
+      } catch (_) {
+        // Never forward REPORT_EXPIRED / cache errors when building durable reports.
+      }
     }
+
+    const hasScore =
+      row.aiProbability != null && Number.isFinite(Number(row.aiProbability));
+    if (!evidence && !row.reportAvailable && !hasScore) {
+      return res.status(404).json({
+        success: false,
+        code: "REPORT_NOT_AVAILABLE",
+        message: "No provider report is available for this check yet.",
+      });
+    }
+
+    const context = await loadOwnedSubmissionContext(row, req.user);
+    const detailed = buildAiDetailedReport({
+      row,
+      evidence: evidence || {},
+      context,
+      fromCache,
+    });
+
+    // Always return the detailed report payload for completed checks.
+    // Never return "no longer available in cache" to the Teacher UI.
+    return res.json({
+      success: true,
+      checkId: row._id,
+      report: detailed,
+    });
   } catch (error) {
     return res.status(500).json({
       success: false,

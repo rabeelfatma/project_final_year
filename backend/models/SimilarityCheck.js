@@ -3,6 +3,7 @@ const mongoose = require("mongoose");
 /**
  * Provider-agnostic similarity / plagiarism check records.
  * Local peer-comparison scores must never be stored here as provider results.
+ * Sapling plagiarism is web-source similarity — never label it as peer plagiarism.
  */
 const matchedSourceSchema = new mongoose.Schema(
   {
@@ -10,6 +11,11 @@ const matchedSourceSchema = new mongoose.Schema(
     url: { type: String, default: "" },
     percent: { type: Number, default: null },
     detail: { type: String, default: "" },
+    domain: { type: String, default: "" },
+    verified: { type: String, default: "" },
+    score: { type: Number, default: null },
+    matchedWords: { type: Number, default: null },
+    excerpt: { type: String, default: "" },
   },
   { _id: false }
 );
@@ -19,6 +25,14 @@ const highlightedPassageSchema = new mongoose.Schema(
     text: { type: String, default: "" },
     sourceTitle: { type: String, default: "" },
     percent: { type: Number, default: null },
+    sourceExcerpt: { type: String, default: "" },
+    matchType: { type: String, default: "" },
+    similarity: { type: Number, default: null },
+    start: { type: Number, default: null },
+    end: { type: Number, default: null },
+    url: { type: String, default: "" },
+    title: { type: String, default: "" },
+    verified: { type: String, default: "" },
   },
   { _id: false }
 );
@@ -94,6 +108,11 @@ const similarityCheckSchema = new mongoose.Schema(
     completedAt: { type: Date, default: null },
     // Sanitized provider metadata only — never store API secrets.
     providerMeta: { type: mongoose.Schema.Types.Mixed, default: {} },
+    /**
+     * Durable sanitized provider evidence (sources, sentences, text, etc.).
+     * Never invent web matches or peer-comparison results.
+     */
+    reportEvidence: { type: mongoose.Schema.Types.Mixed, default: null },
   },
   { timestamps: true }
 );

@@ -52,13 +52,22 @@ export function isSaplingEligibleStudentSubmission(submission) {
   if (submission.isAssignmentMaterial || submission.isTeacherReference) {
     return false;
   }
-  // Must be a student submission document (has student + solution file).
+  // Must belong to a student — never treat teacher question/reference materials as solutions.
+  const hasStudent = Boolean(
+    submission.student ||
+      submission.studentId ||
+      submission.studentName ||
+      submission.studentRegNo
+  );
+  if (!hasStudent) return false;
   const name =
     submission.originalFileName ||
     submission.submissionOriginalFileName ||
-    submission.file ||
     "";
-  if (!isSaplingDetectionExtension(name)) return false;
+  // Require an original solution filename (not assignment question path alone).
+  if (!name && !submission.file) return false;
+  const checkName = name || String(submission.file || "");
+  if (!isSaplingDetectionExtension(checkName)) return false;
   const size = resolveSubmissionFileSize(submission);
   if (size != null && size > SAPLING_MAX_FILE_BYTES) return false;
   if (size != null && size <= 0) return false;
@@ -69,6 +78,54 @@ export function filterSaplingEligibleSubmissions(submissions) {
   return (Array.isArray(submissions) ? submissions : []).filter((row) =>
     isSaplingEligibleStudentSubmission(row)
   );
+}
+
+/** Concise label derived from the real Sapling allowlist — no duplicate hardcoded UI lists. */
+export function saplingSupportedExtensionsLabel() {
+  return SAPLING_DETECTION_EXTENSIONS.map((ext) =>
+    String(ext || "").toUpperCase()
+  ).join(", ");
+}
+
+/**
+ * Keep only assignments that have at least one eligible student solution file.
+ * Teacher question/reference files never count.
+ */
+export function filterAssignmentsWithEligibleSubmissions(
+  assignments,
+  submissions
+) {
+  const rows = Array.isArray(assignments) ? assignments : [];
+  const allSubs = Array.isArray(submissions) ? submissions : [];
+  return rows.filter((asgn) => {
+    const id = String(asgn?._id || "").trim();
+    if (!id) return false;
+    const related = allSubs.filter(
+      (sub) => String(sub?.assignment?._id || sub?.assignment || "") === id
+    );
+    return filterSaplingEligibleSubmissions(related).length > 0;
+  });
+}
+
+/**
+ * Flatten eligible student solutions for detection cards (one row per submission).
+ */
+export function buildEligibleDetectionSubmissionRows(assignments, submissions) {
+  const asgnList = Array.isArray(assignments) ? assignments : [];
+  const allSubs = Array.isArray(submissions) ? submissions : [];
+  const rows = [];
+  for (const asgn of asgnList) {
+    const assignmentId = String(asgn?._id || "").trim();
+    if (!assignmentId) continue;
+    const related = allSubs.filter(
+      (sub) =>
+        String(sub?.assignment?._id || sub?.assignment || "") === assignmentId
+    );
+    for (const sub of filterSaplingEligibleSubmissions(related)) {
+      rows.push({ assignment: asgn, assignmentId, submission: sub });
+    }
+  }
+  return rows;
 }
 
 export function describeSaplingEligibilityForAssignment({

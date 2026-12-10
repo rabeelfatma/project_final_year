@@ -286,7 +286,7 @@ describe("Teacher Content Check workspace wiring", () => {
   it("paginates assignment cards and separate history pages with page size 8", () => {
     expect(teacherDash).toMatch(/PLAGIARISM_ASSIGNMENT_PAGE_SIZE\s*=\s*8/);
     expect(teacherDash).toMatch(/CONTENT_HISTORY_PAGE_SIZE\s*=\s*8/);
-    expect(teacherDash).toMatch(/pagedPlagiarismAssignments/);
+    expect(teacherDash).toMatch(/pagedPlagiarismDetectionRows/);
     expect(teacherDash).toMatch(/pagedContentCheckHistory/);
     expect(teacherDash).toMatch(/plagiarismAssignmentPage/);
     expect(teacherDash).toMatch(/contentHistoryPage/);

@@ -21,6 +21,7 @@ import AIChatbot from '../../components/common/AIChatbot';
 import MessagePanel from '../../components/common/MessagePanel';
 import OverflowMenu from '../../components/ui/OverflowMenu';
 import ConfirmDialog from '../../components/ui/ConfirmDialog';
+import DetectionReportModal from '../../components/detection/DetectionReportModal';
 import ProfilePage from '../account/ProfilePage';
 import SettingsPage from '../account/SettingsPage';
 import { downloadProtectedFile, openProtectedPreview } from '../../services/fileService';
@@ -71,12 +72,15 @@ import {
   filterContentCheckHistory,
   deriveAssignmentContentCheckStatus,
   summarizeAssignmentDetectionScores,
+  summarizeSubmissionDetectionScores,
 } from '../../utils/contentCheckSelection';
 import {
   filterSaplingEligibleSubmissions,
+  filterAssignmentsWithEligibleSubmissions,
+  buildEligibleDetectionSubmissionRows,
   SAPLING_NO_ELIGIBLE_MESSAGE,
   SAPLING_DETECTION_EXTENSIONS,
-  SAPLING_MAX_FILE_BYTES,
+  saplingSupportedExtensionsLabel,
 } from '../../utils/saplingDetectionSelection';
 import {
   downloadDetectionReportPdf,
@@ -85,6 +89,16 @@ import {
   formatPercentDisplay,
   buildDetectionReportModel,
 } from '../../utils/detectionReportExport';
+import {
+  extractDetailedDetectionReport,
+  hydrateDetailedDetectionReportFromCheck,
+} from '../../utils/detectionReportEvidence';
+import {
+  downloadTeacherReviewResultPdf,
+  printTeacherReviewResult,
+  shareTeacherReviewResult,
+  teacherReviewHasExportableReport,
+} from '../../utils/teacherReviewResultExport';
 import {
   submissionsTotalPages,
   clampSubmissionPage,
@@ -185,6 +199,15 @@ export default function TeacherDashboard() {
   const [multimediaFiles, setMultimediaFiles]   = useState([]);
   const [savingEval, setSavingEval]             = useState(false);
   const [reviewContent, setReviewContent]       = useState({ loading: false, text: '', strengths: [], improvements: [] });
+  const [reviewExportBusy, setReviewExportBusy] = useState('');
+  const [detectionReportPrompt, setDetectionReportPrompt] = useState(null);
+  const [detectionReportViewer, setDetectionReportViewer] = useState({
+    open: false,
+    loading: false,
+    error: '',
+    reportKind: 'ai',
+    report: null,
+  });
   const [checkingPlagiarism, setCheckingPlagiarism] = useState(false);
   const [contentCheckType, setContentCheckType] = useState(CONTENT_CHECK_TYPES.PLAGIARISM);
   const [plagiarismProvider, setPlagiarismProvider] = useState(null);
@@ -511,8 +534,15 @@ export default function TeacherDashboard() {
     : assignments
   ).filter((asgn) => normalizePlagiarismAssignmentId(asgn._id));
 
+  const plagiarismSubmissionSource = plagiarismSubmissionsList.length
+    ? plagiarismSubmissionsList
+    : submissions;
+  const plagiarismAssignmentsWithSolutions = filterAssignmentsWithEligibleSubmissions(
+    plagiarismAssignments,
+    plagiarismSubmissionSource
+  );
   const plagiarismFilteredAssignments = filterPlagiarismAssignments({
-    assignments: plagiarismAssignments,
+    assignments: plagiarismAssignmentsWithSolutions,
     search: plagiarismSearch,
     assignmentFilter: plagiarismAssignmentFilter,
     statusFilter: 'all',
@@ -528,8 +558,12 @@ export default function TeacherDashboard() {
     );
     return status === plagiarismStatusFilter;
   });
+  const plagiarismEligibleDetectionRows = buildEligibleDetectionSubmissionRows(
+    plagiarismFilteredAssignments,
+    plagiarismSubmissionSource
+  );
   const plagiarismAssignmentTotalPages = submissionsTotalPages(
-    plagiarismFilteredAssignments.length,
+    plagiarismEligibleDetectionRows.length,
     PLAGIARISM_ASSIGNMENT_PAGE_SIZE
   );
   const safePlagiarismAssignmentPage = clampSubmissionPage(
@@ -539,9 +573,9 @@ export default function TeacherDashboard() {
   const plagiarismAssignmentRange = submissionPageMeta(
     safePlagiarismAssignmentPage,
     PLAGIARISM_ASSIGNMENT_PAGE_SIZE,
-    plagiarismFilteredAssignments.length
+    plagiarismEligibleDetectionRows.length
   );
-  const pagedPlagiarismAssignments = plagiarismFilteredAssignments.slice(
+  const pagedPlagiarismDetectionRows = plagiarismEligibleDetectionRows.slice(
     (safePlagiarismAssignmentPage - 1) * PLAGIARISM_ASSIGNMENT_PAGE_SIZE,
     safePlagiarismAssignmentPage * PLAGIARISM_ASSIGNMENT_PAGE_SIZE
   );
@@ -649,6 +683,18 @@ export default function TeacherDashboard() {
     return apiMessage || err?.message || fallback;
   };
 
+  /** Hide raw RBAC denials on Teacher Content Check UI (do not weaken backend auth). */
+  const isRoleAccessDeniedMessage = (message) =>
+    /Access denied for role:/i.test(String(message || ''));
+
+  const contentCheckAiStatusMessage = aiDetectionProvider?.connected
+    ? 'AI detection service is ready to analyze student submissions.'
+    : 'AI detection service is currently unavailable.';
+
+  const contentCheckPlagiarismStatusMessage = plagiarismProvider?.connected
+    ? 'Student submissions can be checked against web sources.'
+    : 'Plagiarism check against web sources is currently unavailable.';
+
   /**
    * Dedicated plagiarism workspace load — same teacher APIs as Dashboard,
    * but does NOT swallow Network Errors into an empty "no assignments" state.
@@ -673,7 +719,10 @@ export default function TeacherDashboard() {
         err,
         'Unable to load teacher assignments and submissions.'
       );
-      setPlagiarismDataError(message);
+      // Keep RBAC errors out of this page banner; backend authorization is unchanged.
+      if (!isRoleAccessDeniedMessage(message)) {
+        setPlagiarismDataError(message);
+      }
       // Do not clear existing lists on transient refresh failure if we already have data.
       if (!plagiarismAssignmentsList.length && !assignments.length) {
         setPlagiarismAssignmentsList([]);
@@ -723,12 +772,13 @@ export default function TeacherDashboard() {
           ),
         });
         if (!networkDown && status !== 404 && status !== 503 && !preserveError) {
-          setSimilarityError(
-            describePlagiarismApiError(
-              providerResult.err,
-              'Unable to read plagiarism provider status.'
-            )
+          const providerError = describePlagiarismApiError(
+            providerResult.err,
+            'Unable to read plagiarism provider status.'
           );
+          if (!isRoleAccessDeniedMessage(providerError)) {
+            setSimilarityError(providerError);
+          }
         }
       }
 
@@ -744,12 +794,13 @@ export default function TeacherDashboard() {
         const status = checksResult.err?.response?.status;
         const networkDown = !checksResult.err?.response;
         if (!networkDown && status !== 404 && !preserveError) {
-          setSimilarityError(
-            describePlagiarismApiError(
-              checksResult.err,
-              'Unable to load plagiarism check history.'
-            )
+          const checksError = describePlagiarismApiError(
+            checksResult.err,
+            'Unable to load plagiarism check history.'
           );
+          if (!isRoleAccessDeniedMessage(checksError)) {
+            setSimilarityError(checksError);
+          }
         }
       }
 
@@ -816,6 +867,14 @@ export default function TeacherDashboard() {
       if (isIdSelected(prev, id)) return prev.map(String);
       return toggleIdSelection(prev, id);
     });
+  };
+
+  const handlePlagiarismAssignmentClick = (assignmentId) => {
+    const id = normalizePlagiarismAssignmentId(assignmentId);
+    if (!id) return;
+    setPlagiarismSelectMode(true);
+    // Card body click highlights one assignment; checkboxes / Select All keep multi-select.
+    setPlagiarismSelectedAssignmentIds([String(id)]);
   };
 
   const handlePlagiarismToggleAssignment = (assignmentId) => {
@@ -1175,27 +1234,73 @@ export default function TeacherDashboard() {
     }
   };
 
+  const closeDetectionReportViewer = () => {
+    setDetectionReportViewer({
+      open: false,
+      loading: false,
+      error: '',
+      reportKind: 'ai',
+      report: null,
+    });
+  };
+
   const handleOpenProviderReport = async (check) => {
     if (!check?.reportAvailable || check.status !== 'completed') {
       alert('No provider report is available for this check yet.');
       return;
     }
+    setDetectionReportViewer({
+      open: true,
+      loading: true,
+      error: '',
+      reportKind: 'plagiarism',
+      report: null,
+    });
     try {
       const result = await teacherService.getSimilarityReport(check._id);
       if (result?.thrown || !result?.success) {
-        alert(result?.message || 'Provider report is not available.');
+        setDetectionReportViewer({
+          open: true,
+          loading: false,
+          error: result?.message || 'Provider report is not available.',
+          reportKind: 'plagiarism',
+          report: null,
+        });
         return;
       }
       const openUrl = result?.report?.openUrl || result?.report?.downloadUrl;
       if (openUrl) {
+        closeDetectionReportViewer();
         window.open(openUrl, '_blank', 'noopener,noreferrer');
         return;
       }
-      alert(
-        'Report metadata is available from the provider, but no open/download URL was returned yet. Report links will appear here once a provider is connected and wiring is complete.'
-      );
+      // Sapling and similar adapters have no hosted openUrl — show detailed in-app report.
+      const extracted = extractDetailedDetectionReport(result);
+      const report = hydrateDetailedDetectionReportFromCheck(extracted, {
+        kind: 'plagiarism',
+        checkRow: check,
+        cardRow: null,
+      });
+      setDetectionReportViewer({
+        open: true,
+        loading: false,
+        error: report
+          ? ''
+          : 'Detailed report payload was missing from the provider response.',
+        reportKind: 'plagiarism',
+        report,
+      });
     } catch (err) {
-      alert(err.response?.data?.message || err.message || 'Unable to open provider report.');
+      setDetectionReportViewer({
+        open: true,
+        loading: false,
+        error:
+          err.response?.data?.message ||
+          err.message ||
+          'Unable to open provider report.',
+        reportKind: 'plagiarism',
+        report: null,
+      });
     }
   };
 
@@ -1231,55 +1336,189 @@ export default function TeacherDashboard() {
     };
   };
 
-  const viewDetectionReportDetails = (row, reportKind = 'combined') => {
-    const model = buildDetectionReportModel(row, reportKind);
-    const lines = [
-      model.title,
-      `Assignment: ${model.assignmentTitle}`,
-      `Student: ${model.studentName}`,
-      `Checked: ${model.checkedAt}`,
-      `Status: ${String(model.status).replace(/_/g, ' ')}`,
-    ];
-    if (model.includeAi) {
-      lines.push(`AI Detection: ${model.aiProbability} (${model.aiStatus})`);
-      if (model.aiError) lines.push(model.aiError);
+  const resolveDetectionCheckId = (row, kind) => {
+    if (kind === 'ai') {
+      const raw =
+        row?.aiDetectionCheckId ||
+        row?.aiRow?._id ||
+        row?.aiRow?.id ||
+        null;
+      return raw != null && String(raw).trim() ? String(raw) : '';
     }
-    if (model.includePlag) {
-      lines.push(`Plagiarism: ${model.similarityPercent} (${model.plagiarismStatus})`);
-      if (model.plagiarismError) lines.push(model.plagiarismError);
-    }
-    lines.push(
-      '',
-      'Scores appear only when a connected provider returns completed results.'
-    );
-    alert(lines.join('\n'));
+    const raw =
+      row?.plagiarismCheckId ||
+      row?.plagiarismRow?._id ||
+      row?.plagiarismRow?.id ||
+      null;
+    return raw != null && String(raw).trim() ? String(raw) : '';
   };
 
-  const handleDetectionPdf = async (row, reportKind = 'combined') => {
+  const viewDetectionReportDetails = async (row, reportKind = 'ai') => {
+    const kind = String(reportKind || 'ai').toLowerCase();
+    const wantAi = kind === 'ai' || kind === 'ai_detection';
+    const wantPlag = kind === 'plagiarism' || kind === 'plagiarism_check';
+
+    // Combined history "View Report" opens the available detailed report
+    // (prefer AI when both exist; otherwise whichever check is present).
+    let resolvedKind = wantAi ? 'ai' : wantPlag ? 'plagiarism' : 'ai';
+    if (kind === 'combined') {
+      if (resolveDetectionCheckId(row, 'ai')) resolvedKind = 'ai';
+      else if (resolveDetectionCheckId(row, 'plagiarism')) resolvedKind = 'plagiarism';
+      else {
+        // Never use a summary browser alert for report viewing.
+        setDetectionReportViewer({
+          open: true,
+          loading: false,
+          error: 'No AI Detection or Plagiarism report data is available yet for this item.',
+          reportKind: 'ai',
+          report: null,
+        });
+        return;
+      }
+    }
+
+    const checkId = resolveDetectionCheckId(row, resolvedKind);
+    if (!checkId) {
+      setDetectionReportViewer({
+        open: true,
+        loading: false,
+        error:
+          resolvedKind === 'ai'
+            ? 'AI Detection report data is not available for this item.'
+            : 'Plagiarism report data is not available for this item.',
+        reportKind: resolvedKind,
+        report: null,
+      });
+      return;
+    }
+
+    setDetectionReportViewer({
+      open: true,
+      loading: true,
+      error: '',
+      reportKind: resolvedKind,
+      report: null,
+    });
+
     try {
-      await downloadDetectionReportPdf(row, reportKind);
+      const result =
+        resolvedKind === 'ai'
+          ? await teacherService.getAiDetectionReport(checkId)
+          : await teacherService.getSimilarityReport(checkId);
+
+      if (result?.thrown || result?.success === false) {
+        const rawMessage =
+          result?.message ||
+          'Unable to load the provider report for this check.';
+        // Cache-expiry messages must never block durable Mongo reports; if the
+        // API still returns one (legacy backend), show a re-run guidance note.
+        const error =
+          result?.code === 'REPORT_EXPIRED' ||
+          /no longer available in cache/i.test(String(rawMessage))
+            ? 'Detailed provider evidence is not available for this check. Re-run the check to persist a durable report.'
+            : rawMessage;
+        setDetectionReportViewer({
+          open: true,
+          loading: false,
+          error,
+          reportKind: resolvedKind,
+          report: null,
+        });
+        return;
+      }
+
+      const checkRow =
+        resolvedKind === 'ai' ? row?.aiRow || null : row?.plagiarismRow || null;
+      const extracted = extractDetailedDetectionReport(result);
+      const report = hydrateDetailedDetectionReportFromCheck(extracted, {
+        kind: resolvedKind,
+        checkRow,
+        cardRow: row,
+      });
+
+      setDetectionReportViewer({
+        open: true,
+        loading: false,
+        error: report
+          ? ''
+          : 'Detailed report payload was missing from the provider response.',
+        reportKind: resolvedKind,
+        report,
+      });
     } catch (err) {
-      alert(err?.message || 'Unable to generate PDF report.');
+      const rawMessage =
+        err?.response?.data?.message ||
+        err?.message ||
+        'Unable to load the provider report for this check.';
+      const error =
+        err?.response?.data?.code === 'REPORT_EXPIRED' ||
+        /no longer available in cache/i.test(String(rawMessage))
+          ? 'Detailed provider evidence is not available for this check. Re-run the check to persist a durable report.'
+          : rawMessage;
+      setDetectionReportViewer({
+        open: true,
+        loading: false,
+        error,
+        reportKind: resolvedKind,
+        report: null,
+      });
     }
   };
 
-  const handleDetectionPrint = (row, reportKind = 'combined') => {
+  const detectionReportAvailability = (row) => ({
+    ai: Boolean(row?.aiRow || row?.aiDetectionCheckId),
+    plagiarism: Boolean(row?.plagiarismRow || row?.plagiarismCheckId),
+  });
+
+  const requestDetectionReportAction = (action, row) => {
+    if (!row) {
+      alert('No detection report is available for this assignment.');
+      return;
+    }
+    const availability = detectionReportAvailability(row);
+    if (!availability.ai && !availability.plagiarism) {
+      alert('No AI Detection or Plagiarism report data is available yet for this item.');
+      return;
+    }
+    setDetectionReportPrompt({ action, row, availability });
+  };
+
+  const runDetectionReportAction = async (reportKind) => {
+    const prompt = detectionReportPrompt;
+    if (!prompt?.row || !prompt?.action) return;
+    const availability = prompt.availability || detectionReportAvailability(prompt.row);
+    if (reportKind === 'ai' && !availability.ai) {
+      alert('AI Detection report data is not available for this item.');
+      return;
+    }
+    if (reportKind === 'plagiarism' && !availability.plagiarism) {
+      alert('Plagiarism report data is not available for this item.');
+      return;
+    }
+    if (reportKind === 'combined' && !(availability.ai && availability.plagiarism)) {
+      alert('Both AI Detection and Plagiarism reports are required for the combined output. One or both are unavailable.');
+      return;
+    }
+
+    setDetectionReportPrompt(null);
     try {
-      printDetectionReport(row, reportKind);
+      if (prompt.action === 'pdf') {
+        await downloadDetectionReportPdf(prompt.row, reportKind);
+      } else if (prompt.action === 'print') {
+        printDetectionReport(prompt.row, reportKind);
+      } else if (prompt.action === 'share') {
+        const result = await shareDetectionReport(prompt.row, reportKind);
+        if (result?.toast === 'error') alert(result.message || 'Sharing failed.');
+        else if (result?.toast === 'info' && result.message) alert(result.message);
+      }
     } catch (err) {
-      alert(err?.message || 'Unable to open print preview.');
+      alert(err?.message || 'Unable to complete the report action.');
     }
   };
 
-  const handleDetectionShare = async (row, reportKind = 'combined') => {
-    try {
-      const result = await shareDetectionReport(row, reportKind);
-      if (result?.toast === 'error') alert(result.message || 'Sharing failed.');
-      else if (result?.toast === 'info' && result.message) alert(result.message);
-    } catch (err) {
-      alert(err?.message || 'Unable to share report.');
-    }
-  };
+  const handleDetectionPdf = (row) => requestDetectionReportAction('pdf', row);
+  const handleDetectionPrint = (row) => requestDetectionReportAction('print', row);
+  const handleDetectionShare = (row) => requestDetectionReportAction('share', row);
 
   const buildSendItemsFromRows = (rows, reportType) => {
     return (Array.isArray(rows) ? rows : [])
@@ -1353,11 +1592,14 @@ export default function TeacherDashboard() {
               `Sent ${result?.sent || 0} report(s)${result?.failed ? `, ${result.failed} failed` : ''}.`
           );
         } catch (error) {
-          alert(
+          const sendError =
             error?.response?.data?.message ||
-              error.message ||
-              'Unable to send detection reports.'
-          );
+            error.message ||
+            'Unable to send detection reports.';
+          // Do not surface raw RBAC denials via browser alert.
+          if (!isRoleAccessDeniedMessage(sendError)) {
+            alert(sendError);
+          }
           throw error;
         } finally {
           setSendingDetectionReports(false);
@@ -1412,6 +1654,56 @@ export default function TeacherDashboard() {
       });
     } catch (_) {
       setReviewContent((prev) => ({ ...prev, loading: false }));
+    }
+  };
+
+  const buildReviewExportExtras = () => ({
+    teacherMarks: manualScore,
+    teacherFeedback: teacherNote,
+    aiStrengths: reviewContent.strengths,
+    aiImprovements: reviewContent.improvements,
+  });
+
+  const canExportReviewResult = teacherReviewHasExportableReport(
+    selectedReview,
+    buildReviewExportExtras()
+  );
+
+  const handleReviewDownloadPdf = async () => {
+    if (!selectedReview || reviewExportBusy) return;
+    try {
+      setReviewExportBusy('download');
+      await downloadTeacherReviewResultPdf(selectedReview, buildReviewExportExtras());
+    } catch (err) {
+      alert(err?.message || 'Unable to download PDF.');
+    } finally {
+      setReviewExportBusy('');
+    }
+  };
+
+  const handleReviewPrint = () => {
+    if (!selectedReview) return;
+    try {
+      printTeacherReviewResult(selectedReview, buildReviewExportExtras());
+    } catch (err) {
+      alert(err?.message || 'Unable to print result.');
+    }
+  };
+
+  const handleReviewShare = async () => {
+    if (!selectedReview || reviewExportBusy) return;
+    try {
+      setReviewExportBusy('share');
+      const result = await shareTeacherReviewResult(selectedReview, buildReviewExportExtras());
+      if (result?.toast === 'error' && result.message) {
+        alert(result.message);
+      } else if (result?.mode === 'downloaded' && result.message) {
+        alert(result.message);
+      }
+    } catch (err) {
+      alert(err?.message || 'Unable to share result.');
+    } finally {
+      setReviewExportBusy('');
     }
   };
 
@@ -2765,22 +3057,26 @@ export default function TeacherDashboard() {
                     </div>
                     <div className="qc-assignment-card__aside" onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
                       {asgn.file || asgn.originalFileName ? (
-                        <FileMetaDisplay
-                          roleLabel="Teacher question"
-                          fileName={asgn.originalFileName || 'assignment'}
-                          openLabel="View File"
-                          onOpen={async () => {
-                            try {
-                              await openProtectedPreview(
-                                teacherService.previewAssignment(asgn._id),
-                                asgn.originalFileName || 'assignment',
-                                { downloadUrl: teacherService.downloadAssignment(asgn._id) }
-                              );
-                            } catch (e) {
-                              alert(e.message);
-                            }
-                          }}
-                        />
+                        <div className="qc-assignment-card__file">
+                          <p className="qc-assignment-card__file-label">Question File</p>
+                          <FileMetaDisplay
+                            boxed
+                            showFullName
+                            fileName={asgn.originalFileName || 'assignment'}
+                            openLabel="View File"
+                            onOpen={async () => {
+                              try {
+                                await openProtectedPreview(
+                                  teacherService.previewAssignment(asgn._id),
+                                  asgn.originalFileName || 'assignment',
+                                  { downloadUrl: teacherService.downloadAssignment(asgn._id) }
+                                );
+                              } catch (e) {
+                                alert(e.message);
+                              }
+                            }}
+                          />
+                        </div>
                       ) : null}
                       <span className={`qc-status-badge is-${statusClass}`}>
                         <span className="qc-status-badge__dot" aria-hidden="true" />
@@ -2826,14 +3122,6 @@ export default function TeacherDashboard() {
                 >
                   {aiLoading ? <Loader2 size={14} className="animate-spin"/> : <Sparkles size={14}/>}
                   AI Evaluate
-                </button>
-                <button
-                  type="button"
-                  onClick={openPlagiarismTab}
-                  className="qc-btn qc-btn-primary"
-                >
-                  <ShieldAlert size={14}/>
-                  Check Plagiarism
                 </button>
                 <button
                   type="button"
@@ -3079,50 +3367,58 @@ export default function TeacherDashboard() {
                         </td>
                         <td>
                           {hasQuestionFile ? (
-                            <FileMetaDisplay
-                              roleLabel="Teacher question"
-                              fileName={sub.assignment?.originalFileName || 'question'}
-                              openLabel="View Question"
-                              onOpen={async () => {
-                                try {
-                                  await openProtectedPreview(
-                                    teacherService.previewAssignment(sub.assignment._id),
-                                    sub.assignment.originalFileName || 'question',
-                                    {
-                                      downloadUrl: teacherService.downloadAssignment(sub.assignment._id),
-                                      downloadLabel: 'Download File',
-                                    }
-                                  );
-                                } catch (err) {
-                                  alert(err.message);
-                                }
-                              }}
-                            />
+                            <div className="qc-submissions-file-cell">
+                              <FileMetaDisplay
+                                boxed
+                                showFullName
+                                roleLabel="Question File"
+                                fileName={sub.assignment?.originalFileName || 'question'}
+                                openLabel="View"
+                                onOpen={async () => {
+                                  try {
+                                    await openProtectedPreview(
+                                      teacherService.previewAssignment(sub.assignment._id),
+                                      sub.assignment.originalFileName || 'question',
+                                      {
+                                        downloadUrl: teacherService.downloadAssignment(sub.assignment._id),
+                                        downloadLabel: 'Download File',
+                                      }
+                                    );
+                                  } catch (err) {
+                                    alert(err.message);
+                                  }
+                                }}
+                              />
+                            </div>
                           ) : (
                             <span className="qc-file-unavailable">Not Available</span>
                           )}
                         </td>
                         <td>
                           {hasSolutionFile ? (
-                            <FileMetaDisplay
-                              roleLabel="Student solution"
-                              fileName={sub.originalFileName || 'student-submission'}
-                              openLabel="View Solution"
-                              onOpen={async () => {
-                                try {
-                                  await openProtectedPreview(
-                                    teacherService.previewSubmission(sub._id),
-                                    sub.originalFileName || 'student-submission',
-                                    {
-                                      downloadUrl: teacherService.downloadSubmission(sub._id),
-                                      downloadLabel: 'Download Submission',
-                                    }
-                                  );
-                                } catch (err) {
-                                  alert(err.message);
-                                }
-                              }}
-                            />
+                            <div className="qc-submissions-file-cell">
+                              <FileMetaDisplay
+                                boxed
+                                showFullName
+                                roleLabel="Student Solution"
+                                fileName={sub.originalFileName || 'student-submission'}
+                                openLabel="View"
+                                onOpen={async () => {
+                                  try {
+                                    await openProtectedPreview(
+                                      teacherService.previewSubmission(sub._id),
+                                      sub.originalFileName || 'student-submission',
+                                      {
+                                        downloadUrl: teacherService.downloadSubmission(sub._id),
+                                        downloadLabel: 'Download Submission',
+                                      }
+                                    );
+                                  } catch (err) {
+                                    alert(err.message);
+                                  }
+                                }}
+                              />
+                            </div>
                           ) : (
                             <span className="qc-file-unavailable">Not Available</span>
                           )}
@@ -3238,7 +3534,7 @@ export default function TeacherDashboard() {
                   <h1 className="qc-page-title">Plagiarism & AI Detection</h1>
                 </div>
                 <p className="qc-page-subtitle max-w-2xl">
-                  Double-click assignments to select them, choose AI Detection, Plagiarism Check, or Both, then run checks. Percentages appear only when a connected provider returns completed results. Full history lives under Detection History.
+                  Run AI Detection, Plagiarism Check, or Both. Completed percentages appear when a connected provider returns results.
                 </p>
               </div>
               <div className="qc-submissions-toolbar flex flex-wrap gap-2">
@@ -3254,49 +3550,6 @@ export default function TeacherDashboard() {
                   {(similarityLoading || plagiarismDataLoading) ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
                   Refresh
                 </button>
-                <OverflowMenu
-                  label="Send Report"
-                  buttonLabel={sendingDetectionReports ? 'Sending…' : 'Send Report'}
-                  disabled={sendingDetectionReports || !plagiarismSelectedAssignmentIds.length}
-                  items={[
-                    {
-                      id: 'send-ai-reports',
-                      label: 'Send AI Reports',
-                      icon: <Send size={14} />,
-                      onSelect: () =>
-                        confirmAndSendDetectionReports(
-                          'ai',
-                          plagiarismSelectedAssignmentIds.map((id) =>
-                            latestMergedRowForAssignment(id)
-                          )
-                        ),
-                    },
-                    {
-                      id: 'send-plagiarism-reports',
-                      label: 'Send Plagiarism Reports',
-                      icon: <Send size={14} />,
-                      onSelect: () =>
-                        confirmAndSendDetectionReports(
-                          'plagiarism',
-                          plagiarismSelectedAssignmentIds.map((id) =>
-                            latestMergedRowForAssignment(id)
-                          )
-                        ),
-                    },
-                    {
-                      id: 'send-combined-reports',
-                      label: 'Send Combined Reports',
-                      icon: <Send size={14} />,
-                      onSelect: () =>
-                        confirmAndSendDetectionReports(
-                          'combined',
-                          plagiarismSelectedAssignmentIds.map((id) =>
-                            latestMergedRowForAssignment(id)
-                          )
-                        ),
-                    },
-                  ]}
-                />
                 <button
                   type="button"
                   onClick={handlePlagiarismCheck}
@@ -3314,63 +3567,15 @@ export default function TeacherDashboard() {
               </div>
             </header>
 
-            {(contentCheckType === CONTENT_CHECK_TYPES.PLAGIARISM || contentCheckType === CONTENT_CHECK_TYPES.BOTH) ? (
-              <div
-                className={`rounded-xl border px-4 py-3 text-xs ${
-                  plagiarismProvider?.connected
-                    ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
-                    : plagiarismProvider?.apiUnavailable
-                      ? 'border-slate-500/35 bg-slate-500/10 text-slate-200'
-                      : 'border-amber-500/30 bg-amber-500/10 text-amber-100'
-                }`}
-                role="status"
-              >
-                <p className="font-black uppercase tracking-widest text-[10px] mb-1">
-                  {plagiarismProvider?.connected
-                    ? 'Plagiarism Provider Connected'
-                    : plagiarismProvider?.apiUnavailable
-                      ? 'Plagiarism API Unavailable'
-                      : 'Plagiarism Provider Not Connected'}
-                </p>
-                <p className="leading-relaxed opacity-90">
-                  {plagiarismProvider?.message ||
-                    'No plagiarism provider is connected. Configure a supported provider to enable plagiarism checks.'}
-                </p>
-              </div>
-            ) : null}
-
-            {(contentCheckType === CONTENT_CHECK_TYPES.AI_DETECTION || contentCheckType === CONTENT_CHECK_TYPES.BOTH) ? (
-              <div
-                className={`rounded-xl border px-4 py-3 text-xs ${
-                  aiDetectionProvider?.connected
-                    ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
-                    : aiDetectionProvider?.apiUnavailable
-                      ? 'border-slate-500/35 bg-slate-500/10 text-slate-200'
-                      : 'border-amber-500/30 bg-amber-500/10 text-amber-100'
-                }`}
-                role="status"
-              >
-                <p className="font-black uppercase tracking-widest text-[10px] mb-1">
-                  {aiDetectionProvider?.connected
-                    ? 'AI Detection Provider Connected'
-                    : aiDetectionProvider?.apiUnavailable
-                      ? 'AI Detection API Unavailable'
-                      : 'AI Detection Provider Not Connected'}
-                </p>
-                <p className="leading-relaxed opacity-90">
-                  {aiDetectionProvider?.message ||
-                    'No AI detection provider is connected. Configure a supported provider to enable AI detection checks.'}
-                </p>
-              </div>
-            ) : null}
-
-            {plagiarismDataError ? (
+            {plagiarismDataError && !isRoleAccessDeniedMessage(plagiarismDataError) ? (
               <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-xs text-red-200" role="alert">
                 {plagiarismDataError}
               </div>
             ) : null}
 
-            {similarityError && similarityError !== plagiarismDataError ? (
+            {similarityError &&
+            similarityError !== plagiarismDataError &&
+            !isRoleAccessDeniedMessage(similarityError) ? (
               <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-xs text-red-200" role="alert">
                 {similarityError}
               </div>
@@ -3434,7 +3639,7 @@ export default function TeacherDashboard() {
               </select>
             </div>
 
-            <div className="rounded-xl border border-[var(--border)] p-4 space-y-4">
+            <div className="rounded-xl border border-[var(--border)] p-3 space-y-3">
               <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
                 <fieldset className="flex flex-wrap gap-2 m-0 p-0 border-0">
                   <legend className="sr-only">Content check type</legend>
@@ -3462,16 +3667,22 @@ export default function TeacherDashboard() {
                     </label>
                   ))}
                 </fieldset>
-                <p className="text-[11px] theme-muted">
-                  Double-click an assignment to start selection. Single-click does not select.
-                </p>
               </div>
-              <p className="text-[11px] theme-muted leading-relaxed">
-                Sapling AI Detection &amp; Plagiarism only lists student solution files in{' '}
-                {SAPLING_DETECTION_EXTENSIONS.map((ext) => `.${ext}`).join(', ')}{' '}
-                up to {Math.floor(SAPLING_MAX_FILE_BYTES / (1024 * 1024))} MB each.
-                Unsupported or oversized submissions stay available for Gemini evaluation and normal uploads.
-              </p>
+
+              <div className="space-y-1" role="status" aria-live="polite">
+                {(contentCheckType === CONTENT_CHECK_TYPES.AI_DETECTION ||
+                  contentCheckType === CONTENT_CHECK_TYPES.BOTH) && (
+                  <p className="w-full text-xs theme-muted leading-relaxed m-0">
+                    {contentCheckAiStatusMessage}
+                  </p>
+                )}
+                {(contentCheckType === CONTENT_CHECK_TYPES.PLAGIARISM ||
+                  contentCheckType === CONTENT_CHECK_TYPES.BOTH) && (
+                  <p className="w-full text-xs theme-muted leading-relaxed m-0">
+                    {contentCheckPlagiarismStatusMessage}
+                  </p>
+                )}
+              </div>
 
               {plagiarismSelectMode ? (
                 <div className="qc-selection-bar" role="status" aria-live="polite">
@@ -3552,51 +3763,81 @@ export default function TeacherDashboard() {
                 <div className="rounded-lg border border-dashed border-[var(--border)] px-4 py-8 text-center text-xs theme-muted">
                   No assignments created yet. Create an assignment from Create Assignment first.
                 </div>
-              ) : plagiarismFilteredAssignments.length === 0 ? (
+              ) : !plagiarismAssignmentsWithSolutions.length ? (
                 <div className="rounded-lg border border-dashed border-[var(--border)] px-4 py-8 text-center text-xs theme-muted">
-                  No assignments match the current search and filters.
+                  No assignments with eligible student solutions yet
+                  {SAPLING_DETECTION_EXTENSIONS.length
+                    ? ` (${saplingSupportedExtensionsLabel()})`
+                    : ''}
+                  .
+                </div>
+              ) : plagiarismEligibleDetectionRows.length === 0 ? (
+                <div className="rounded-lg border border-dashed border-[var(--border)] px-4 py-8 text-center text-xs theme-muted">
+                  No eligible student solutions match the current search and filters.
                 </div>
               ) : (
-                <div className="space-y-3">
-                  {pagedPlagiarismAssignments.map((asgn) => {
-                    const assignmentId = normalizePlagiarismAssignmentId(asgn._id);
+                <div className="space-y-2">
+                  {pagedPlagiarismDetectionRows.map(({ assignment: asgn, assignmentId: rawAssignmentId, submission: sub }) => {
+                    const assignmentId = normalizePlagiarismAssignmentId(rawAssignmentId || asgn._id);
+                    const submissionId = String(sub?._id || '');
                     const selected = isIdSelected(plagiarismSelectedAssignmentIds, assignmentId);
                     const checkStatus = deriveAssignmentContentCheckStatus(assignmentId, {
                       plagiarismChecks: similarityChecks,
                       aiDetectionChecks,
                     });
-                    const scoreSummary = summarizeAssignmentDetectionScores(assignmentId, {
+                    const scoreSummary = summarizeSubmissionDetectionScores(submissionId, assignmentId, {
                       plagiarismChecks: similarityChecks,
                       aiDetectionChecks,
                     });
-                    const mergedRow = latestMergedRowForAssignment(assignmentId);
-                    const assignmentSubs = filterSubmissionsForAssignment(
-                      plagiarismSubmissionsList.length
-                        ? plagiarismSubmissionsList
-                        : submissions,
-                      assignmentId
+                    const mergedRow = {
+                      ...latestMergedRowForAssignment(assignmentId),
+                      student: sub.student || null,
+                      submission: submissionId,
+                      aiRow: scoreSummary.latestAiRow,
+                      plagiarismRow: scoreSummary.latestPlagiarismRow,
+                      // Explicit check ids so AI/Plagiarism Report never depend on
+                      // assignment-level fallback fields alone.
+                      aiDetectionCheckId:
+                        scoreSummary.latestAiRow?._id ||
+                        scoreSummary.latestAiRow?.id ||
+                        null,
+                      plagiarismCheckId:
+                        scoreSummary.latestPlagiarismRow?._id ||
+                        scoreSummary.latestPlagiarismRow?.id ||
+                        null,
+                      aiProbability: scoreSummary.aiProbability,
+                      similarityPercent: scoreSummary.similarityPercent,
+                      aiStatus: scoreSummary.aiStatus,
+                      plagiarismStatus: scoreSummary.plagiarismStatus,
+                    };
+                    const hasAiReport = Boolean(
+                      scoreSummary.latestAiRow &&
+                        (scoreSummary.latestAiRow._id || scoreSummary.latestAiRow.id)
                     );
-                    const eligibleSubs = filterSaplingEligibleSubmissions(assignmentSubs);
-                    const hasAiReport = Boolean(scoreSummary.latestAiRow);
-                    const hasPlagReport = Boolean(scoreSummary.latestPlagiarismRow);
+                    const hasPlagReport = Boolean(
+                      scoreSummary.latestPlagiarismRow &&
+                        (scoreSummary.latestPlagiarismRow._id ||
+                          scoreSummary.latestPlagiarismRow.id)
+                    );
                     const aiEnabled = detectionAiEnabledById[assignmentId] !== false;
                     const plagEnabled = detectionPlagEnabledById[assignmentId] !== false;
-                    const startLabel = asgn.startDate
-                      ? new Date(asgn.startDate).toLocaleString()
-                      : '—';
-                    const dueLabel = asgn.deadline
-                      ? new Date(asgn.deadline).toLocaleString()
-                      : '—';
+                    const studentName = sub.student?.name || sub.studentName || 'Student';
+                    const studentReg =
+                      sub.student?.registrationNumber || sub.studentRegNo || 'Not assigned';
                     return (
                       <article
-                        key={assignmentId}
-                        className={`qc-card qc-detection-card ${selected ? 'is-selected' : ''} ${plagiarismSelectMode ? 'is-selecting' : ''}`}
+                        key={`${assignmentId}-${submissionId}`}
+                        className={`qc-card qc-assignment-card qc-detection-card ${selected ? 'is-selected' : ''} ${plagiarismSelectMode ? 'is-selecting' : ''}`}
                         onClick={(event) => {
-                          if (!plagiarismSelectMode) return;
-                          if (event.target?.closest?.('button, a, input, label')) return;
+                          if (event.target?.closest?.(
+                            'button, a, input, label, .qc-overflow-menu, .qc-overflow-trigger, .qc-file-meta, .qc-file-link, .qc-view-file-btn, .qc-detection-card__results, .qc-detection-card__menu'
+                          )) return;
+                          handlePlagiarismAssignmentClick(assignmentId);
                         }}
                         onDoubleClick={(event) => {
-                          if (event.target?.closest?.('button, a, input, label, .qc-overflow-menu')) return;
+                          if (event.target?.closest?.(
+                            'button, a, input, label, .qc-overflow-menu, .qc-overflow-trigger, .qc-file-meta, .qc-file-link, .qc-view-file-btn, .qc-detection-card__results, .qc-detection-card__menu'
+                          )) return;
                           event.preventDefault();
                           handlePlagiarismAssignmentDoubleClick(assignmentId);
                         }}
@@ -3622,108 +3863,105 @@ export default function TeacherDashboard() {
                                     ? ''
                                     : checkStatus
                               )}`}>
-                                {asgn.status || assignmentPlagiarismStatusLabel(checkStatus)}
+                                {assignmentPlagiarismStatusLabel(checkStatus)}
                               </span>
                             </div>
-                            <div className="qc-detection-card__dates">
-                              <span><CalendarDays size={11} aria-hidden="true" /> Start: {startLabel}</span>
-                              <span><Clock size={11} aria-hidden="true" /> Due: {dueLabel}</span>
+                            <div className="qc-detection-card__student">
+                              <span className="qc-detection-card__student-name">{studentName}</span>
+                              <span className="qc-detection-card__student-reg">{studentReg}</span>
                             </div>
                             <div className="qc-detection-card__files">
-                              {eligibleSubs.length ? (
-                                eligibleSubs.map((sub) => (
-                                  <FileMetaDisplay
-                                    key={String(sub._id)}
-                                    fileName={sub.originalFileName || 'solution'}
-                                    roleLabel="Student solution"
-                                    openLabel="View File"
-                                    onOpen={async () => {
-                                      try {
-                                        await openProtectedPreview(
-                                          teacherService.previewSubmission(sub._id),
-                                          sub.originalFileName || 'solution',
-                                          { downloadUrl: teacherService.downloadSubmission(sub._id) }
-                                        );
-                                      } catch (err) {
-                                        alert(err?.message || 'Unable to open file.');
-                                      }
-                                    }}
+                              <FileMetaDisplay
+                                boxed
+                                showFullName
+                                fileName={sub.originalFileName || 'solution'}
+                                roleLabel="Student Solution"
+                                openLabel="View"
+                                onOpen={async () => {
+                                  try {
+                                    await openProtectedPreview(
+                                      teacherService.previewSubmission(sub._id),
+                                      sub.originalFileName || 'solution',
+                                      { downloadUrl: teacherService.downloadSubmission(sub._id) }
+                                    );
+                                  } catch (err) {
+                                    alert(err?.message || 'Unable to open file.');
+                                  }
+                                }}
+                              />
+                            </div>
+                          </div>
+                          <div
+                            className="qc-detection-card__results"
+                            onClick={(e) => e.stopPropagation()}
+                            onDoubleClick={(e) => e.stopPropagation()}
+                          >
+                            <div className="qc-detection-card__result qc-detection-card__result--ai">
+                              <div className="qc-detection-card__result-head">
+                                <Bot size={13} aria-hidden="true" />
+                                <span>AI Detection</span>
+                                <label className="qc-detection-toggle">
+                                  <input
+                                    type="checkbox"
+                                    checked={aiEnabled}
+                                    onChange={() =>
+                                      setDetectionAiEnabledById((prev) => ({
+                                        ...prev,
+                                        [assignmentId]: !aiEnabled,
+                                      }))
+                                    }
+                                    aria-label={`AI Detection active for ${asgn.title || 'assignment'}`}
                                   />
-                                ))
-                              ) : (
-                                <p className="text-[11px] theme-muted m-0">{SAPLING_NO_ELIGIBLE_MESSAGE}</p>
-                              )}
+                                  <span>{aiEnabled ? 'Active' : 'Off'}</span>
+                                </label>
+                              </div>
+                              <div className="qc-detection-card__result-row">
+                                <span className="qc-detection-card__pct">
+                                  {formatPercentDisplay(scoreSummary.aiProbability, scoreSummary.aiStatus)}
+                                </span>
+                                <button
+                                  type="button"
+                                  className="qc-btn qc-btn-ghost"
+                                  disabled={!hasAiReport}
+                                  onClick={() => viewDetectionReportDetails(mergedRow, 'ai')}
+                                >
+                                  AI Report
+                                </button>
+                              </div>
                             </div>
-                          </div>
-                          <div
-                            className="qc-detection-card__detect qc-detection-card__detect--ai"
-                            onClick={(e) => e.stopPropagation()}
-                            onDoubleClick={(e) => e.stopPropagation()}
-                          >
-                            <div className="qc-detection-card__detect-head">
-                              <Bot size={14} aria-hidden="true" />
-                              <span>AI Detection</span>
-                              <label className="qc-detection-toggle">
-                                <input
-                                  type="checkbox"
-                                  checked={aiEnabled}
-                                  onChange={() =>
-                                    setDetectionAiEnabledById((prev) => ({
-                                      ...prev,
-                                      [assignmentId]: !aiEnabled,
-                                    }))
-                                  }
-                                  aria-label={`AI Detection active for ${asgn.title || 'assignment'}`}
-                                />
-                                <span>{aiEnabled ? 'Active' : 'Inactive'}</span>
-                              </label>
+                            <div className="qc-detection-card__result qc-detection-card__result--plag">
+                              <div className="qc-detection-card__result-head">
+                                <ScanSearch size={13} aria-hidden="true" />
+                                <span>Plagiarism</span>
+                                <label className="qc-detection-toggle">
+                                  <input
+                                    type="checkbox"
+                                    checked={plagEnabled}
+                                    onChange={() =>
+                                      setDetectionPlagEnabledById((prev) => ({
+                                        ...prev,
+                                        [assignmentId]: !plagEnabled,
+                                      }))
+                                    }
+                                    aria-label={`Plagiarism active for ${asgn.title || 'assignment'}`}
+                                  />
+                                  <span>{plagEnabled ? 'Active' : 'Off'}</span>
+                                </label>
+                              </div>
+                              <div className="qc-detection-card__result-row">
+                                <span className="qc-detection-card__pct">
+                                  {formatPercentDisplay(scoreSummary.similarityPercent, scoreSummary.plagiarismStatus)}
+                                </span>
+                                <button
+                                  type="button"
+                                  className="qc-btn qc-btn-ghost"
+                                  disabled={!hasPlagReport}
+                                  onClick={() => viewDetectionReportDetails(mergedRow, 'plagiarism')}
+                                >
+                                  Plagiarism Report
+                                </button>
+                              </div>
                             </div>
-                            <p className="qc-detection-card__pct">
-                              {formatPercentDisplay(scoreSummary.aiProbability, scoreSummary.aiStatus)}
-                            </p>
-                            <button
-                              type="button"
-                              className="qc-btn qc-btn-ghost"
-                              disabled={!hasAiReport}
-                              onClick={() => viewDetectionReportDetails(mergedRow, 'ai')}
-                            >
-                              AI Report
-                            </button>
-                          </div>
-                          <div
-                            className="qc-detection-card__detect qc-detection-card__detect--plag"
-                            onClick={(e) => e.stopPropagation()}
-                            onDoubleClick={(e) => e.stopPropagation()}
-                          >
-                            <div className="qc-detection-card__detect-head">
-                              <ScanSearch size={14} aria-hidden="true" />
-                              <span>Plagiarism</span>
-                              <label className="qc-detection-toggle">
-                                <input
-                                  type="checkbox"
-                                  checked={plagEnabled}
-                                  onChange={() =>
-                                    setDetectionPlagEnabledById((prev) => ({
-                                      ...prev,
-                                      [assignmentId]: !plagEnabled,
-                                    }))
-                                  }
-                                  aria-label={`Plagiarism active for ${asgn.title || 'assignment'}`}
-                                />
-                                <span>{plagEnabled ? 'Active' : 'Inactive'}</span>
-                              </label>
-                            </div>
-                            <p className="qc-detection-card__pct">
-                              {formatPercentDisplay(scoreSummary.similarityPercent, scoreSummary.plagiarismStatus)}
-                            </p>
-                            <button
-                              type="button"
-                              className="qc-btn qc-btn-ghost"
-                              disabled={!hasPlagReport}
-                              onClick={() => viewDetectionReportDetails(mergedRow, 'plagiarism')}
-                            >
-                              Plagiarism Report
-                            </button>
                           </div>
                           <div
                             className="qc-detection-card__menu"
@@ -3731,32 +3969,32 @@ export default function TeacherDashboard() {
                             onDoubleClick={(e) => e.stopPropagation()}
                           >
                             <OverflowMenu
-                              label={`More for ${asgn.title || 'assignment'}`}
+                              label={`More for ${studentName} · ${asgn.title || 'assignment'}`}
                               buttonLabel={<MoreHorizontal size={16} aria-hidden="true" />}
                               items={[
                                 {
-                                  id: `share-${assignmentId}`,
+                                  id: `share-${assignmentId}-${submissionId}`,
                                   label: 'Share Report',
                                   icon: <Share2 size={14} />,
                                   disabled: !(hasAiReport || hasPlagReport),
-                                  onSelect: () => handleDetectionShare(mergedRow, 'combined'),
+                                  onSelect: () => handleDetectionShare(mergedRow),
                                 },
                                 {
-                                  id: `pdf-${assignmentId}`,
+                                  id: `pdf-${assignmentId}-${submissionId}`,
                                   label: 'Download Report (PDF)',
                                   icon: <Download size={14} />,
                                   disabled: !(hasAiReport || hasPlagReport),
-                                  onSelect: () => handleDetectionPdf(mergedRow, 'combined'),
+                                  onSelect: () => handleDetectionPdf(mergedRow),
                                 },
                                 {
-                                  id: `print-${assignmentId}`,
+                                  id: `print-${assignmentId}-${submissionId}`,
                                   label: 'Print Report',
                                   icon: <Printer size={14} />,
                                   disabled: !(hasAiReport || hasPlagReport),
-                                  onSelect: () => handleDetectionPrint(mergedRow, 'combined'),
+                                  onSelect: () => handleDetectionPrint(mergedRow),
                                 },
                                 {
-                                  id: `content-check-delete-${assignmentId}`,
+                                  id: `content-check-delete-${assignmentId}-${submissionId}`,
                                   label: 'Delete Assignment',
                                   danger: true,
                                   icon: <Trash2 size={14} />,
@@ -3769,7 +4007,7 @@ export default function TeacherDashboard() {
                       </article>
                     );
                   })}
-                  {plagiarismFilteredAssignments.length > 0 ? (
+                  {plagiarismEligibleDetectionRows.length > 0 ? (
                     <div className="qc-submissions-pagination" data-testid="qc-plagiarism-assignment-pagination">
                       <p className="qc-submissions-pagination__meta">
                         Showing {plagiarismAssignmentRange.from}–{plagiarismAssignmentRange.to} of{' '}
@@ -4086,21 +4324,21 @@ export default function TeacherDashboard() {
                                   label: 'Download PDF',
                                   icon: <Download size={14} />,
                                   disabled: !hasAny,
-                                  onSelect: () => handleDetectionPdf(row, 'combined'),
+                                  onSelect: () => handleDetectionPdf(row),
                                 },
                                 {
                                   id: `hist-print-${row.id}`,
                                   label: 'Print',
                                   icon: <Printer size={14} />,
                                   disabled: !hasAny,
-                                  onSelect: () => handleDetectionPrint(row, 'combined'),
+                                  onSelect: () => handleDetectionPrint(row),
                                 },
                                 {
                                   id: `hist-share-${row.id}`,
                                   label: 'Share',
                                   icon: <Share2 size={14} />,
                                   disabled: !hasAny,
-                                  onSelect: () => handleDetectionShare(row, 'combined'),
+                                  onSelect: () => handleDetectionShare(row),
                                 },
                                 {
                                   id: `hist-send-ai-${row.id}`,
@@ -4278,9 +4516,9 @@ export default function TeacherDashboard() {
                   {(selectedReview.file || selectedReview.originalFileName) ? (
                     <>
                       <FileMetaDisplay
-                        roleLabel="Student solution"
+                        roleLabel="Student Solution"
                         fileName={selectedReview.originalFileName || 'student-submission'}
-                        openLabel="View Solution"
+                        openLabel="View"
                         onOpen={async () => {
                           try {
                             await openProtectedPreview(
@@ -4404,6 +4642,41 @@ export default function TeacherDashboard() {
                   rows={4}
                 />
               </section>
+
+              <section
+                className="qc-review-modal__block qc-review-modal__result-actions"
+                aria-label="Result report actions"
+              >
+                <h3 className="qc-review-modal__label">Result Report</h3>
+                <div className="qc-review-modal__result-actions-row">
+                  <button
+                    type="button"
+                    className="qc-btn qc-btn-primary"
+                    disabled={!canExportReviewResult || Boolean(reviewExportBusy)}
+                    onClick={handleReviewDownloadPdf}
+                  >
+                    <Download size={14} aria-hidden="true" />
+                    {reviewExportBusy === 'download' ? 'Preparing…' : 'Download PDF'}
+                  </button>
+                  <button
+                    type="button"
+                    className="qc-btn qc-btn-secondary"
+                    disabled={!canExportReviewResult || Boolean(reviewExportBusy)}
+                    onClick={handleReviewPrint}
+                  >
+                    <Printer size={14} aria-hidden="true" /> Print
+                  </button>
+                  <button
+                    type="button"
+                    className="qc-btn qc-btn-secondary"
+                    disabled={!canExportReviewResult || Boolean(reviewExportBusy)}
+                    onClick={handleReviewShare}
+                  >
+                    <Share2 size={14} aria-hidden="true" />
+                    {reviewExportBusy === 'share' ? 'Sharing…' : 'Share'}
+                  </button>
+                </div>
+              </section>
             </div>
 
             <footer className="qc-review-modal__footer">
@@ -4440,6 +4713,77 @@ export default function TeacherDashboard() {
           </div>
         </div>
       )}
+
+      <DetectionReportModal
+        open={Boolean(detectionReportViewer.open)}
+        loading={Boolean(detectionReportViewer.loading)}
+        error={detectionReportViewer.error || ''}
+        reportKind={detectionReportViewer.reportKind}
+        report={detectionReportViewer.report}
+        onClose={closeDetectionReportViewer}
+      />
+
+      {detectionReportPrompt ? (
+        <div
+          className="qc-modal-backdrop qc-modal-backdrop--elevated"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setDetectionReportPrompt(null);
+          }}
+        >
+          <div
+            className="qc-modal qc-confirm-dialog qc-detection-report-prompt"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="qc-detection-report-prompt-title"
+          >
+            <h3 id="qc-detection-report-prompt-title" className="qc-confirm-dialog__title">
+              Which report would you like to use?
+            </h3>
+            <p className="qc-confirm-dialog__description">
+              Choose the report type for{' '}
+              {detectionReportPrompt.action === 'pdf'
+                ? 'Download PDF'
+                : detectionReportPrompt.action === 'print'
+                  ? 'Print'
+                  : 'Share'}
+              .
+            </p>
+            <div className="qc-detection-report-prompt__choices">
+              <button
+                type="button"
+                className="qc-btn qc-btn-primary"
+                onClick={() => runDetectionReportAction('ai')}
+              >
+                AI Detection Report
+              </button>
+              <button
+                type="button"
+                className="qc-btn qc-btn-primary"
+                onClick={() => runDetectionReportAction('plagiarism')}
+              >
+                Plagiarism Report
+              </button>
+              <button
+                type="button"
+                className="qc-btn qc-btn-primary"
+                onClick={() => runDetectionReportAction('combined')}
+              >
+                Both Reports
+              </button>
+            </div>
+            <div className="qc-confirm-dialog__actions">
+              <button
+                type="button"
+                className="qc-btn qc-btn-secondary"
+                onClick={() => setDetectionReportPrompt(null)}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {aiQuestionFilePrompt?.open && (
         <div

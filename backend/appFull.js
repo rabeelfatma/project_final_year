@@ -196,6 +196,26 @@ if (shouldListen) {
     if (fs.existsSync(frontendDist)) {
       console.log(`🌐 Serving frontend build from: ${frontendDist}`);
     }
+    // Provider boot status — never log SAPLING_API_KEY or other secrets.
+    try {
+      const aiDetectionProvider = require("./services/aiDetectionProvider");
+      const plagiarismProvider = require("./services/plagiarismProvider");
+      const aiState = aiDetectionProvider.getConnectionState();
+      const plagState = plagiarismProvider.getConnectionState();
+      const aiRegistered = Object.keys(aiDetectionProvider.adapters || {});
+      const plagRegistered = Object.keys(plagiarismProvider.adapters || {});
+      console.log(
+        `🔎 AI detection: provider=${aiState.provider || "none"} connected=${Boolean(aiState.connected)} registered=[${aiRegistered.join(",")}]`
+      );
+      console.log(
+        `🔎 Plagiarism: provider=${plagState.provider || "none"} connected=${Boolean(plagState.connected)} registered=[${plagRegistered.join(",")}]`
+      );
+    } catch (providerBootError) {
+      console.warn(
+        "⚠️  Unable to read AI/plagiarism provider boot status:",
+        providerBootError?.message || providerBootError
+      );
+    }
     // Email transport: names only — never log secret values (SMTP_PASS / API keys).
     try {
       const { getEmailConfig } = require("./services/transactionalEmail");

@@ -18,12 +18,11 @@ const {
 const nullAdapter = require("./aiDetection/nullAdapter");
 
 /**
- * Registry for future AI-detection adapters.
- * Example (when a vendor is chosen):
- *   gptzero: require("./aiDetection/gptzeroAdapter"),
+ * Registry for AI-detection adapters.
+ * Select via AI_DETECTION_PROVIDER (e.g. sapling).
  */
 const adapters = Object.freeze({
-  // Intentionally empty until a provider is explicitly selected and implemented.
+  sapling: require("./aiDetection/saplingAdapter"),
 });
 
 function normalizeProviderId(value) {
@@ -92,27 +91,27 @@ function getActiveProviderId(env = process.env) {
 }
 
 function isConfigured(env = process.env) {
-  return Boolean(resolveAdapter(env).isConfigured());
+  return Boolean(resolveAdapter(env).isConfigured(env));
 }
 
 function getConnectionState(env = process.env) {
-  return resolveAdapter(env).getConnectionState();
+  return resolveAdapter(env).getConnectionState(env);
 }
 
 function readConfig(env = process.env) {
-  return resolveAdapter(env).readConfig();
+  return resolveAdapter(env).readConfig(env);
 }
 
 async function createSubmission(payload, env = process.env) {
-  return resolveAdapter(env).createSubmission(payload);
+  return resolveAdapter(env).createSubmission(payload, env);
 }
 
 async function getSubmissionStatus(providerSubmissionId, env = process.env) {
-  return resolveAdapter(env).getSubmissionStatus(providerSubmissionId);
+  return resolveAdapter(env).getSubmissionStatus(providerSubmissionId, env);
 }
 
 async function getReport(providerReportId, env = process.env) {
-  return resolveAdapter(env).getReport(providerReportId);
+  return resolveAdapter(env).getReport(providerReportId, env);
 }
 
 function toPublicCheck(row) {
@@ -124,6 +123,9 @@ function toPublicCheck(row) {
     Number.isFinite(Number(row.aiProbability))
       ? Number(row.aiProbability)
       : null;
+
+  const meta =
+    row.providerMeta && typeof row.providerMeta === "object" ? row.providerMeta : {};
 
   return {
     _id: row._id,
@@ -148,6 +150,14 @@ function toPublicCheck(row) {
     assignmentTitle: row.assignmentTitle || "",
     submissionOriginalFileName: row.submissionOriginalFileName || "",
     checkType: "ai_detection",
+    // Safe summary fields only — full evidence is via getReport.
+    verdict: meta.verdict ?? null,
+    providerMeta: {
+      verdict: meta.verdict ?? null,
+      aiFraction: meta.aiFraction ?? null,
+      version: meta.version ?? null,
+      lowConfidence: Boolean(meta.lowConfidence),
+    },
   };
 }
 
@@ -155,6 +165,7 @@ module.exports = {
   PROVIDER_NONE,
   STATUSES,
   NOT_CONNECTED_MESSAGE,
+  adapters,
   getActiveProviderId,
   isConfigured,
   getConnectionState,

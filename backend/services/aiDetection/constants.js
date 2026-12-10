@@ -1,6 +1,6 @@
 /**
  * Shared AI-detection constants (provider-agnostic).
- * No vendor is integrated yet — null adapter only.
+ * Adapters register in aiDetectionProvider.js (e.g. sapling).
  */
 
 const PROVIDER_NONE = "none";

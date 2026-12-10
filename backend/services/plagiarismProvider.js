@@ -18,14 +18,13 @@ const {
 const nullAdapter = require("./plagiarism/nullAdapter");
 
 /**
- * Registry for future provider adapters.
- * Example (when a vendor is chosen):
- *   copyleaks: require("./plagiarism/copyleaksAdapter"),
+ * Registry for plagiarism provider adapters.
+ * Select via PLAGIARISM_PROVIDER (e.g. sapling).
  * Adapters must export: id, isConfigured, getConnectionState, readConfig,
  * createSubmission, getSubmissionStatus, getReport.
  */
 const adapters = Object.freeze({
-  // Intentionally empty until a provider is explicitly selected and implemented.
+  sapling: require("./plagiarism/saplingAdapter"),
 });
 
 function normalizeProviderId(value) {
@@ -124,15 +123,15 @@ function assertValidMode(mode) {
 }
 
 async function createSubmission(payload, env = process.env) {
-  return resolveAdapter(env).createSubmission(payload);
+  return resolveAdapter(env).createSubmission(payload, env);
 }
 
 async function getSubmissionStatus(providerSubmissionId, env = process.env) {
-  return resolveAdapter(env).getSubmissionStatus(providerSubmissionId);
+  return resolveAdapter(env).getSubmissionStatus(providerSubmissionId, env);
 }
 
 async function getReport(providerReportId, env = process.env) {
-  return resolveAdapter(env).getReport(providerReportId);
+  return resolveAdapter(env).getReport(providerReportId, env);
 }
 
 /** Public DTO — never include secrets or raw provider payloads. */

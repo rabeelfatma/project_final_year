@@ -1,0 +1,8 @@
+{
+  "scenario": "partial_failure_then_plagiarism_retry",
+  "aiRows": 1,
+  "plagiarismRows": 2,
+  "aiUnchangedAfterRetry": true,
+  "successfulAiProbability": 72,
+  "retriedSimilarityPercent": 41
+}

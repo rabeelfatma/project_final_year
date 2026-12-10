@@ -8,6 +8,11 @@ const {
   NO_ELIGIBLE_MESSAGE,
 } = require("../utils/saplingDetectionAllowlist");
 const storedFiles = require("../utils/storedFiles");
+const {
+  loadOwnedSubmissionContext,
+  buildPlagiarismDetailedReport,
+  asEvidenceObject,
+} = require("../utils/detectionReportPayload");
 
 const MAX_BATCH = 40;
 
@@ -219,15 +224,39 @@ exports.createChecks = async (req, res) => {
           mode,
           teacher: req.user,
         });
+        const completed =
+          providerResult?.status === plagiarismProvider.STATUSES.COMPLETED &&
+          providerResult?.similarityPercent != null &&
+          Number.isFinite(Number(providerResult.similarityPercent));
         const row = await SimilarityCheck.create({
           ...base,
           status: providerResult?.status || plagiarismProvider.STATUSES.QUEUED,
           providerSubmissionId: providerResult?.providerSubmissionId || null,
           providerReportId: providerResult?.providerReportId || null,
-          similarityPercent: null,
-          matchedSources: [],
-          highlightedPassages: [],
-          reportAvailable: false,
+          similarityPercent: completed
+            ? Number(providerResult.similarityPercent)
+            : null,
+          matchedSources: Array.isArray(providerResult?.matchedSources)
+            ? providerResult.matchedSources
+            : [],
+          highlightedPassages: Array.isArray(providerResult?.highlightedPassages)
+            ? providerResult.highlightedPassages
+            : [],
+          reportAvailable: completed
+            ? Boolean(
+                providerResult.reportAvailable !== false &&
+                  providerResult.providerReportId
+              )
+            : false,
+          completedAt: completed ? new Date() : null,
+          providerMeta:
+            providerResult?.providerMeta && typeof providerResult.providerMeta === "object"
+              ? providerResult.providerMeta
+              : {},
+          reportEvidence:
+            providerResult?.report && typeof providerResult.report === "object"
+              ? providerResult.report
+              : null,
         });
         created.push(
           plagiarismProvider.toPublicCheck({
@@ -539,8 +568,11 @@ exports.refreshCheck = async (req, res) => {
 };
 
 /**
- * Report metadata / open URL placeholder.
- * Never streams fabricated reports. Requires a real provider report id.
+ * Detailed plagiarism report for Teacher UI.
+ * Durable Mongo matchedSources / highlightedPassages / reportEvidence are the
+ * source of truth. In-memory Sapling cache is optional enrichment only.
+ * Never invents web matches or peer-comparison scores.
+ * Never returns cache-expired errors when persisted data exists.
  */
 exports.getReport = async (req, res) => {
   try {
@@ -552,6 +584,7 @@ exports.getReport = async (req, res) => {
       });
     }
 
+    // Ownership-scoped lookup — never leak another teacher's report.
     const row = await SimilarityCheck.findOne({
       _id: req.params.id,
       ...ownershipFilter(req.user),
@@ -565,19 +598,7 @@ exports.getReport = async (req, res) => {
       });
     }
 
-    if (!plagiarismProvider.isConfigured()) {
-      return res.status(503).json({
-        success: false,
-        code: "PROVIDER_NOT_CONNECTED",
-        message: "No plagiarism provider is connected.",
-      });
-    }
-
-    if (
-      row.status !== plagiarismProvider.STATUSES.COMPLETED ||
-      !row.reportAvailable ||
-      !row.providerReportId
-    ) {
+    if (row.status !== plagiarismProvider.STATUSES.COMPLETED) {
       return res.status(404).json({
         success: false,
         code: "REPORT_NOT_AVAILABLE",
@@ -585,26 +606,55 @@ exports.getReport = async (req, res) => {
       });
     }
 
-    try {
-      const report = await plagiarismProvider.getReport(row.providerReportId);
-      return res.json({
-        success: true,
-        checkId: row._id,
-        report: {
-          providerReportId: row.providerReportId,
-          similarityPercent: row.similarityPercent,
-          matchedSources: row.matchedSources,
-          highlightedPassages: row.highlightedPassages,
-          // Future: signed open URL or streamed bytes from official API.
-          openUrl: report?.openUrl || null,
-          downloadUrl: report?.downloadUrl || null,
-          mimeType: report?.mimeType || row.reportMimeType || "",
-        },
-      });
-    } catch (providerError) {
-      const mapped = publicProviderError(providerError);
-      return res.status(mapped.status).json(mapped.body);
+    let evidence = asEvidenceObject(row.reportEvidence);
+    let fromCache = false;
+
+    if (!evidence && row.providerReportId && plagiarismProvider.isConfigured()) {
+      try {
+        const cached = await plagiarismProvider.getReport(row.providerReportId);
+        if (cached && typeof cached === "object") {
+          evidence = asEvidenceObject(cached);
+          fromCache = Boolean(evidence);
+          if (evidence) {
+            row.reportEvidence = cached;
+            await row.save();
+          }
+        }
+      } catch (_) {
+        // Never forward REPORT_EXPIRED / cache errors for durable reports.
+      }
     }
+
+    const hasDurableEvidence =
+      (row.similarityPercent != null &&
+        Number.isFinite(Number(row.similarityPercent))) ||
+      (Array.isArray(row.matchedSources) && row.matchedSources.length > 0) ||
+      (Array.isArray(row.highlightedPassages) &&
+        row.highlightedPassages.length > 0) ||
+      Boolean(evidence) ||
+      Boolean(row.reportAvailable);
+
+    if (!hasDurableEvidence) {
+      return res.status(404).json({
+        success: false,
+        code: "REPORT_NOT_AVAILABLE",
+        message: "No provider report is available for this check yet.",
+      });
+    }
+
+    const context = await loadOwnedSubmissionContext(row, req.user);
+    const detailed = buildPlagiarismDetailedReport({
+      row,
+      evidence: evidence || {},
+      context,
+      fromCache,
+    });
+
+    return res.json({
+      success: true,
+      checkId: row._id,
+      report: detailed,
+    });
   } catch (error) {
     return res.status(500).json({
       success: false,

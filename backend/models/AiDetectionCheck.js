@@ -65,7 +65,13 @@ const aiDetectionCheckSchema = new mongoose.Schema(
     errorMessage: { type: String, default: "" },
     requestedAt: { type: Date, default: Date.now },
     completedAt: { type: Date, default: null },
+    // Sanitized provider metadata only — never store API secrets.
     providerMeta: { type: mongoose.Schema.Types.Mixed, default: {} },
+    /**
+     * Durable sanitized provider evidence for Teacher report UI
+     * (verdict, segments, sentence_scores, text, etc.). Never invent fields.
+     */
+    reportEvidence: { type: mongoose.Schema.Types.Mixed, default: null },
   },
   { timestamps: true }
 );

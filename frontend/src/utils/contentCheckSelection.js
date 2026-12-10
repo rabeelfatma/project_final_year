@@ -249,6 +249,32 @@ export function filterEvaluationHistory({
 /**
  * Latest real AI / plagiarism percentages for an assignment (never invented).
  */
+function sortNewestCheck(a, b) {
+  const aMs = new Date(a?.requestedAt || a?.createdAt || 0).getTime();
+  const bMs = new Date(b?.requestedAt || b?.createdAt || 0).getTime();
+  return (Number.isFinite(bMs) ? bMs : 0) - (Number.isFinite(aMs) ? aMs : 0);
+}
+
+function matchAssignmentId(row, assignmentId) {
+  return (
+    String(row?.assignment?._id || row?.assignment || row?.assignmentId || "") ===
+    String(assignmentId || "")
+  );
+}
+
+function matchSubmissionId(row, submissionId) {
+  const target = String(submissionId || "").trim();
+  if (!target) return false;
+  return String(row?.submission?._id || row?.submission || "") === target;
+}
+
+function scoreFromCompletedCheck(row, field) {
+  if (!row || row.status !== "completed") return null;
+  const value = row?.[field];
+  if (value === null || value === undefined) return null;
+  return Number.isFinite(Number(value)) ? Number(value) : null;
+}
+
 export function summarizeAssignmentDetectionScores(assignmentId, {
   plagiarismChecks = [],
   aiDetectionChecks = [],
@@ -265,36 +291,56 @@ export function summarizeAssignmentDetectionScores(assignmentId, {
     };
   }
 
-  const sortNewest = (a, b) => {
-    const aMs = new Date(a?.requestedAt || a?.createdAt || 0).getTime();
-    const bMs = new Date(b?.requestedAt || b?.createdAt || 0).getTime();
-    return (Number.isFinite(bMs) ? bMs : 0) - (Number.isFinite(aMs) ? aMs : 0);
-  };
-
-  const matchAssignment = (row) =>
-    String(row?.assignment?._id || row?.assignment || row?.assignmentId || "") ===
-    target;
-
   const latestAi = (Array.isArray(aiDetectionChecks) ? aiDetectionChecks : [])
-    .filter(matchAssignment)
-    .sort(sortNewest)[0] || null;
+    .filter((row) => matchAssignmentId(row, target))
+    .sort(sortNewestCheck)[0] || null;
   const latestPlag = (Array.isArray(plagiarismChecks) ? plagiarismChecks : [])
-    .filter(matchAssignment)
-    .sort(sortNewest)[0] || null;
+    .filter((row) => matchAssignmentId(row, target))
+    .sort(sortNewestCheck)[0] || null;
 
   return {
-    aiProbability:
-      latestAi?.status === "completed" &&
-      latestAi?.aiProbability != null &&
-      Number.isFinite(Number(latestAi.aiProbability))
-        ? Number(latestAi.aiProbability)
-        : null,
-    similarityPercent:
-      latestPlag?.status === "completed" &&
-      latestPlag?.similarityPercent != null &&
-      Number.isFinite(Number(latestPlag.similarityPercent))
-        ? Number(latestPlag.similarityPercent)
-        : null,
+    aiProbability: scoreFromCompletedCheck(latestAi, "aiProbability"),
+    similarityPercent: scoreFromCompletedCheck(latestPlag, "similarityPercent"),
+    aiStatus: latestAi?.status || null,
+    plagiarismStatus: latestPlag?.status || null,
+    latestAiRow: latestAi,
+    latestPlagiarismRow: latestPlag,
+  };
+}
+
+/**
+ * Prefer submission-scoped checks; fall back to assignment latest.
+ * Never invents percentages.
+ */
+export function summarizeSubmissionDetectionScores(
+  submissionId,
+  assignmentId,
+  { plagiarismChecks = [], aiDetectionChecks = [] } = {}
+) {
+  const subId = String(submissionId || "").trim();
+  const asgnId = String(assignmentId || "").trim();
+
+  const pickLatest = (rows, preferSubmission) => {
+    const list = Array.isArray(rows) ? rows : [];
+    if (preferSubmission && subId) {
+      const scoped = list
+        .filter((row) => matchSubmissionId(row, subId))
+        .sort(sortNewestCheck);
+      if (scoped[0]) return scoped[0];
+    }
+    if (!asgnId) return null;
+    return (
+      list.filter((row) => matchAssignmentId(row, asgnId)).sort(sortNewestCheck)[0] ||
+      null
+    );
+  };
+
+  const latestAi = pickLatest(aiDetectionChecks, true);
+  const latestPlag = pickLatest(plagiarismChecks, true);
+
+  return {
+    aiProbability: scoreFromCompletedCheck(latestAi, "aiProbability"),
+    similarityPercent: scoreFromCompletedCheck(latestPlag, "similarityPercent"),
     aiStatus: latestAi?.status || null,
     plagiarismStatus: latestPlag?.status || null,
     latestAiRow: latestAi,

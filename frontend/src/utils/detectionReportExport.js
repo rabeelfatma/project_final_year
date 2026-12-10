@@ -235,6 +235,10 @@ export async function shareDetectionReport(row, reportKind = "combined") {
 }
 
 export function formatPercentDisplay(value, status) {
+  if (!status || status === "not_checked") return "Not checked";
+  if (status === "queued" || status === "processing") return "Pending";
+  if (status === "failed") return "Failed";
+  if (status === "provider_not_connected") return "Unavailable";
   if (status !== "completed") return "—";
   if (value === null || value === undefined) return "—";
   if (!Number.isFinite(Number(value))) return "—";

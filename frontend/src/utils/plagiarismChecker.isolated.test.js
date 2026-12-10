@@ -48,19 +48,45 @@ describe("Plagiarism & AI Detection hub", () => {
     expect(teacherDash).toMatch(/CONTENT_CHECK_TYPES/);
     expect(teacherDash).toMatch(/name=["']content-check-type["']/);
     expect(teacherDash).toMatch(/Run Check/);
+    expect(teacherDash).toMatch(/Refresh/);
+    expect(teacherDash).toMatch(/downloadDetectionReportPdf/);
+    expect(teacherDash).toMatch(/DetectionReportModal/);
+    expect(teacherDash).toMatch(/getAiDetectionReport/);
+    expect(teacherDash).toMatch(/viewDetectionReportDetails/);
+    expect(teacherDash).toMatch(
+      /AI detection service is ready to analyze student submissions\./
+    );
+    expect(teacherDash).toMatch(
+      /Student submissions can be checked against web sources\./
+    );
+    expect(teacherDash).toMatch(
+      /AI detection service is currently unavailable\./
+    );
+    expect(teacherDash).toMatch(
+      /Plagiarism check against web sources is currently unavailable\./
+    );
+    expect(teacherDash).not.toMatch(
+      /No plagiarism provider is connected\. Configure a supported provider to enable plagiarism checks/
+    );
+    expect(teacherDash).not.toMatch(
+      /No AI detection provider is connected\. Configure a supported provider to enable AI detection checks/
+    );
+    expect(teacherDash).not.toMatch(/AI Detection Provider Connected/);
+    expect(teacherDash).not.toMatch(/Plagiarism Provider Connected/);
+    // Send Report remains on Detection History only — not the main checker toolbar.
     expect(teacherDash).toMatch(/Send AI Reports/);
     expect(teacherDash).toMatch(/Send Plagiarism Reports/);
     expect(teacherDash).toMatch(/Send Combined Reports/);
-    expect(teacherDash).toMatch(/downloadDetectionReportPdf/);
-    expect(teacherDash).toMatch(/AI Detection:/);
-    expect(teacherDash).toMatch(/Plagiarism:/);
-    expect(teacherDash).toMatch(
-      /No plagiarism provider is connected\. Configure a supported provider to enable plagiarism checks/
-    );
-    expect(teacherDash).toMatch(
-      /No AI detection provider is connected\. Configure a supported provider to enable AI detection checks/
-    );
+    expect(teacherDash).not.toMatch(/label=["']Send Report["']/);
     expect(teacherDash).not.toMatch(/Turnitin/i);
+  });
+
+  it("hides Access denied role banners and keeps Refresh + Run Check on the checker page", () => {
+    expect(teacherDash).toMatch(/isRoleAccessDeniedMessage/);
+    expect(teacherDash).toMatch(/Access denied for role:/i);
+    expect(teacherDash).toMatch(/loadPlagiarismWorkspace\(\);\s*loadSimilarityHub\(\);/);
+    expect(teacherDash).toMatch(/onClick=\{handlePlagiarismCheck\}/);
+    expect(teacherDash).toMatch(/disabled=\{checkingPlagiarism\}/);
   });
 
   it("wires provider APIs and detection-report send without client secrets", () => {

@@ -117,4 +117,79 @@ describe("contentCheckSelection helpers", () => {
       })
     ).toBe("in_progress");
   });
+
+  it("Both-mode completed history keeps independent AI and plagiarism scores", () => {
+    const merged = mergeContentCheckHistory({
+      plagiarismChecks: [
+        {
+          _id: "p-ok",
+          runId: "run-both",
+          submission: "s1",
+          assignment: "a1",
+          assignmentTitle: "Lab",
+          student: { name: "Isolated Student" },
+          status: "completed",
+          similarityPercent: 41,
+          checkKind: "both",
+          reportAvailable: true,
+          requestedAt: "2026-12-08T00:00:00.000Z",
+        },
+      ],
+      aiDetectionChecks: [
+        {
+          _id: "a-ok",
+          runId: "run-both",
+          submission: "s1",
+          assignment: "a1",
+          assignmentTitle: "Lab",
+          student: { name: "Isolated Student" },
+          status: "completed",
+          aiProbability: 72,
+          checkKind: "both",
+          reportAvailable: true,
+          requestedAt: "2026-12-08T00:00:00.000Z",
+        },
+      ],
+    });
+    expect(merged).toHaveLength(1);
+    expect(merged[0].checkType).toBe(CONTENT_CHECK_TYPES.BOTH);
+    expect(merged[0].aiProbability).toBe(72);
+    expect(merged[0].similarityPercent).toBe(41);
+    expect(merged[0].aiDetectionCheckId).toBe("a-ok");
+    expect(merged[0].plagiarismCheckId).toBe("p-ok");
+    expect(merged[0].status).toBe("completed");
+  });
+
+  it("partial failure history keeps successful AI score while plagiarism stays failed", () => {
+    const merged = mergeContentCheckHistory({
+      plagiarismChecks: [
+        {
+          _id: "p-fail",
+          runId: "run-partial",
+          submission: "s1",
+          assignment: "a1",
+          status: "failed",
+          similarityPercent: null,
+          checkKind: "both",
+          requestedAt: "2026-12-08T00:00:00.000Z",
+        },
+      ],
+      aiDetectionChecks: [
+        {
+          _id: "a-ok",
+          runId: "run-partial",
+          submission: "s1",
+          assignment: "a1",
+          status: "completed",
+          aiProbability: 72,
+          checkKind: "both",
+          requestedAt: "2026-12-08T00:00:00.000Z",
+        },
+      ],
+    });
+    expect(merged[0].checkType).toBe(CONTENT_CHECK_TYPES.BOTH);
+    expect(merged[0].aiProbability).toBe(72);
+    expect(merged[0].similarityPercent).toBeNull();
+    expect(merged[0].status).toBe("failed");
+  });
 });

@@ -42,6 +42,44 @@ describe("AI detection provider (isolated)", () => {
     assert.equal(publicRow.checkType, "ai_detection");
   });
 
+  it("toPublicCheck never exposes hostedReport or openUrl (list/student-safe DTO)", () => {
+    const publicRow = aiDetectionProvider.toPublicCheck({
+      _id: "abc",
+      status: "completed",
+      aiProbability: 72.5,
+      reportAvailable: true,
+      provider: "sapling",
+      providerMeta: {
+        verdict: "mixed",
+        aiFraction: 0.5,
+        version: "20261202",
+        lowConfidence: false,
+        hostedReport: {
+          id: "secret-rpt",
+          url: "https://sapling.ai/report/secret-rpt",
+        },
+        reportSkipReason: null,
+      },
+      reportEvidence: {
+        hostedReport: {
+          url: "https://sapling.ai/report/secret-rpt",
+        },
+      },
+    });
+    assert.equal(publicRow.aiProbability, 72.5);
+    assert.equal(publicRow.verdict, "mixed");
+    assert.equal(publicRow.openUrl, undefined);
+    assert.equal(publicRow.providerMeta.hostedReport, undefined);
+    assert.equal(publicRow.providerMeta.reportSkipReason, undefined);
+    assert.equal(publicRow.reportEvidence, undefined);
+    assert.deepEqual(publicRow.providerMeta, {
+      verdict: "mixed",
+      aiFraction: 0.5,
+      version: "20261202",
+      lowConfidence: false,
+    });
+  });
+
   it("routes and model declare AI detection ownership APIs", () => {
     const routes = fs.readFileSync(
       path.join(root, "routes/aiDetectionRoutes.js"),
