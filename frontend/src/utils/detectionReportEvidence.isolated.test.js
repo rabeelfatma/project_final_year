@@ -1,232 +1,33 @@
+/**
+ * Isolated Teacher detection-report evidence helpers + modal wiring.
+ */
 import { describe, it, expect } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  buildAiHighlightRanges,
-  buildFlaggedAiPassages,
-  buildHighlightTokens,
-  buildPlagiarismHighlightRanges,
-  buildProfessionalReportHtml,
-  describeOverallAiResult,
-  describeOverallPlagiarismResult,
   extractDetailedDetectionReport,
-  formatPercentOrNA,
-  formatProfessionalVerdict,
-  formatScoreCircleValue,
-  formatVerdictLabel,
-  hasAiPassageEvidence,
-  hasPlagiarismPassageEvidence,
   hydrateDetailedDetectionReportFromCheck,
-  normalizeMatchedSources,
-  scoreCircleTone,
-  unicodeSlice,
-} from "./detectionReportEvidence";
+  buildHighlightTokens,
+  buildAiHighlightRanges,
+  buildPlagiarismHighlightRanges,
+  passageHasNavigableOffsets,
+  resolvePlagiarismPassages,
+  resolveUnicodeOffsetRange,
+} from "./detectionReportEvidence.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const teacherDash = fs.readFileSync(
-  path.resolve(__dirname, "../pages/dashboards/TeacherDashboard.jsx"),
+  path.join(__dirname, "../pages/dashboards/TeacherDashboard.jsx"),
   "utf8"
 );
 const modalSrc = fs.readFileSync(
-  path.resolve(__dirname, "../components/detection/DetectionReportModal.jsx"),
+  path.join(__dirname, "../components/detection/DetectionReportModal.jsx"),
   "utf8"
 );
 
-describe("detectionReportEvidence", () => {
-  it("slices by Unicode code points like Sapling offsets", () => {
-    expect(unicodeSlice("A😀B", 1, 2)).toBe("😀");
-  });
-
-  it("builds AI highlight tokens only from provider segments", () => {
-    const text = "Hello world from Sapling.";
-    const report = {
-      evidence: {
-        segments: [{ start: 0, end: 5, score: 0.9 }],
-        sentenceScores: [],
-      },
-    };
-    const tokens = buildHighlightTokens(text, buildAiHighlightRanges(report));
-    expect(tokens.some((t) => t.type === "mark" && t.text === "Hello")).toBe(true);
-    expect(hasAiPassageEvidence(report)).toBe(true);
-  });
-
-  it("does not invent AI highlights when evidence is missing", () => {
-    const report = { evidence: { segments: [], sentenceScores: [] } };
-    expect(hasAiPassageEvidence(report)).toBe(false);
-    expect(buildAiHighlightRanges(report)).toEqual([]);
-    expect(formatVerdictLabel(null)).toBeNull();
-    expect(formatPercentOrNA(null)).toBe("N/A");
-    expect(formatProfessionalVerdict(null)).toBeNull();
-    expect(formatScoreCircleValue(null)).toBeNull();
-  });
-
-  it("maps Sapling-style professional verdicts from provider evidence only", () => {
-    expect(formatProfessionalVerdict("ai")).toBe("Likely AI-generated");
-    expect(formatProfessionalVerdict("human")).toBe("Human-written");
-    expect(formatProfessionalVerdict("mixed", { flaggedCount: 2 })).toBe(
-      "Mixed: 2 passages likely AI-generated"
-    );
-    expect(scoreCircleTone(72, "ai")).toBe("alert");
-    expect(scoreCircleTone(8, "ai")).toBe("ok");
-  });
-
-  it("builds flagged passages from segment offsets without fabricating text", () => {
-    const documentText = "Alpha beta gamma delta.";
-    const report = {
-      documentText,
-      evidence: {
-        segments: [{ start: 0, end: 5, score: 0.91 }],
-      },
-      summary: { aiProbability: 72, verdict: "ai" },
-    };
-    const flagged = buildFlaggedAiPassages(report);
-    expect(flagged).toHaveLength(1);
-    expect(flagged[0].text).toBe("Alpha");
-    expect(flagged[0].scorePercent).toBe(91);
-    expect(describeOverallAiResult(report)).toMatch(/72%/);
-  });
-
-  it("maps plagiarism sources and passage ranges without fabrication", () => {
-    const report = {
-      matchedSources: [
-        {
-          title: "Photosynthesis - Wikipedia",
-          url: "https://en.wikipedia.org/wiki/Photosynthesis",
-          percent: 67.4,
-          excerpt: "is a system of biological processes",
-        },
-      ],
-      highlightedPassages: [
-        {
-          start: 0,
-          end: 10,
-          matchType: "exact",
-          title: "Photosynthesis - Wikipedia",
-          url: "https://en.wikipedia.org/wiki/Photosynthesis",
-        },
-      ],
-      summary: { similarityPercent: 41 },
-    };
-    expect(normalizeMatchedSources(report)).toHaveLength(1);
-    expect(normalizeMatchedSources(report)[0].url).toMatch(/wikipedia/);
-    expect(hasPlagiarismPassageEvidence(report)).toBe(true);
-    expect(buildPlagiarismHighlightRanges(report)[0].level).toBe("plag-exact");
-    expect(describeOverallPlagiarismResult(report)).toMatch(/Web-source similarity/);
-  });
-
-  it("builds printable professional HTML with circle score and checked text", () => {
-    const documentText = "Hello flagged world.";
-    const aiHtml = buildProfessionalReportHtml(
-      {
-        documentText,
-        assignmentTitle: "Essay 1",
-        student: { name: "Ada" },
-        provider: "sapling",
-        summary: { aiProbability: 88, verdict: "ai", version: "2024.1" },
-        evidence: { segments: [{ start: 6, end: 13, score: 0.9 }] },
-      },
-      "ai"
-    );
-    expect(aiHtml).toMatch(/88%/);
-    expect(aiHtml).toMatch(/Likely AI-generated/);
-    expect(aiHtml).toMatch(/Checked Text/);
-    expect(aiHtml).toMatch(/Flagged Passages/);
-    expect(aiHtml).toMatch(/not proof/);
-
-    const plagHtml = buildProfessionalReportHtml(
-      {
-        documentText,
-        summary: { similarityPercent: 33, matchedWords: 12 },
-        matchedSources: [
-          {
-            title: "Example Source",
-            url: "https://example.com/page",
-            percent: 33,
-            excerpt: "flagged",
-          },
-        ],
-        highlightedPassages: [{ start: 6, end: 13, matchType: "exact" }],
-      },
-      "plagiarism"
-    );
-    expect(plagHtml).toMatch(/33%/);
-    expect(plagHtml).toMatch(/Matched Sources/);
-    expect(plagHtml).toMatch(/example\.com/);
-    expect(plagHtml).toMatch(/not peer/);
-  });
-
-  it("hydrates card scores 69.15% / 11% into detailed reports without fabricating text", () => {
-    const apiAi = extractDetailedDetectionReport({
-      success: true,
-      report: {
-        reportKind: "ai_detection",
-        provider: "none",
-        assignmentTitle: "",
-        student: null,
-        documentText: "",
-        summary: { aiProbability: null, verdict: null },
-        evidence: { segments: [], sentenceScores: [] },
-      },
-    });
-    const ai = hydrateDetailedDetectionReportFromCheck(apiAi, {
-      kind: "ai",
-      checkRow: {
-        aiProbability: 69.15,
-        provider: "sapling",
-        verdict: "ai",
-        assignmentTitle: "Biology Essay",
-        student: { name: "Ada Lovelace", registrationNumber: "REG-100" },
-        completedAt: "2026-12-09T10:00:00.000Z",
-      },
-      cardRow: {
-        aiProbability: 69.15,
-        assignmentTitle: "Biology Essay",
-        student: { name: "Ada Lovelace" },
-      },
-    });
-    expect(ai.summary.aiProbability).toBe(69.15);
-    expect(ai.provider).toBe("sapling");
-    expect(ai.assignmentTitle).toBe("Biology Essay");
-    expect(ai.student.name).toBe("Ada Lovelace");
-    expect(ai.summary.verdict).toBe("ai");
-    expect(ai.documentText).toBe("");
-
-    const apiPlag = extractDetailedDetectionReport({
-      success: true,
-      report: {
-        reportKind: "plagiarism",
-        provider: "none",
-        summary: { similarityPercent: null },
-        matchedSources: [],
-        highlightedPassages: [],
-        documentText: "",
-      },
-    });
-    const plag = hydrateDetailedDetectionReportFromCheck(apiPlag, {
-      kind: "plagiarism",
-      checkRow: {
-        similarityPercent: 11,
-        provider: "sapling",
-        assignmentTitle: "Biology Essay",
-        student: { name: "Ada Lovelace" },
-        matchedSources: [
-          {
-            title: "Photosynthesis - Wikipedia",
-            url: "https://en.wikipedia.org/wiki/Photosynthesis",
-            percent: 11,
-          },
-        ],
-      },
-      cardRow: { similarityPercent: 11 },
-    });
-    expect(plag.summary.similarityPercent).toBe(11);
-    expect(plag.provider).toBe("sapling");
-    expect(plag.matchedSources).toHaveLength(1);
-    expect(plag.matchedSources[0].url).toMatch(/wikipedia/);
-  });
-
-  it("does not invent scores when API and check row both lack them", () => {
+describe("detectionReportEvidence (isolated)", () => {
+  it("hydrates null AI percent without inventing scores", () => {
     const report = hydrateDetailedDetectionReportFromCheck(
       {
         summary: {},
@@ -239,7 +40,7 @@ describe("detectionReportEvidence", () => {
     expect(report.provider).toBe("none");
   });
 
-  it("wires detailed report modal instead of browser alert for AI/Plagiarism Report", () => {
+  it("wires original-only Sapling modal (no QuickCheck duplicate AI report UI)", () => {
     expect(teacherDash).toMatch(/DetectionReportModal/);
     expect(teacherDash).toMatch(/getAiDetectionReport/);
     expect(teacherDash).toMatch(/getSimilarityReport/);
@@ -252,23 +53,125 @@ describe("detectionReportEvidence", () => {
     expect(teacherDash).not.toMatch(
       /alert\(\s*resolvedKind === 'ai'\s*\?\s*'AI Detection report data/
     );
-    expect(modalSrc).toMatch(/AI Detection Report/);
-    expect(modalSrc).toMatch(/Plagiarism Report/);
-    expect(modalSrc).toMatch(/Matched sources/);
-    expect(modalSrc).toMatch(/Web sources \(not peer plagiarism\)/);
-    expect(modalSrc).toMatch(/Passage highlighting is unavailable/);
-    expect(modalSrc).toMatch(/Flagged Passages/);
+
+    expect(modalSrc).toMatch(/Sapling AI Detection/);
+    expect(modalSrc).toMatch(/Sapling Plagiarism Results/);
+    expect(modalSrc).toMatch(/Original Sapling AI Report/);
+    expect(modalSrc).toMatch(/Open Original Sapling AI Report/);
+    expect(modalSrc).toMatch(/Open Original Sapling Plagiarism Report/);
+    expect(modalSrc).toMatch(/getAiDetectionOriginalReportHtml/);
+    expect(modalSrc).toMatch(/getPlagiarismOriginalReportHtml/);
+    expect(modalSrc).toMatch(/embedToken/);
+    expect(modalSrc).toMatch(/framePath/);
+    expect(modalSrc).toMatch(/originalFrameUrl/);
+    expect(modalSrc).toMatch(/getApiBaseUrl/);
+    expect(modalSrc).toMatch(/failureCategory/);
+    expect(modalSrc).toMatch(/missing an id, so the original Sapling report/);
+    expect(modalSrc).toMatch(/Original Sapling hosted report unavailable/);
+    expect(modalSrc).toMatch(/does not invent a Sapling|QuickCheck Hub does not invent/);
+    expect(modalSrc).toMatch(/Download PDF[\s\S]*control inside the report/);
+
+    // AI: original hosted report only — no QuickCheck duplicate AI evidence UI.
+    expect(modalSrc).not.toMatch(/Flagged Passages/);
+    expect(modalSrc).not.toMatch(/buildFlaggedAiPassages/);
+    expect(modalSrc).not.toMatch(/buildAiHighlightRanges/);
+    expect(modalSrc).not.toMatch(/printProfessionalDetectionReport/);
+    expect(modalSrc).not.toMatch(/downloadProfessionalDetectionReportPdf/);
+    expect(modalSrc).not.toMatch(/downloadDetectionReportPdf/);
+    expect(modalSrc).not.toMatch(/>\s*PDF\s*</);
+
+    // Plagiarism: professional Sapling API results report (no hosted-error clutter).
+    expect(modalSrc).toMatch(/Web-source similarity report/);
+    expect(modalSrc).toMatch(/Assignment Information/);
+    expect(modalSrc).toMatch(/Overall Results/);
+    expect(modalSrc).toMatch(/StatCard/);
+    expect(modalSrc).toMatch(/Overall Web-Source Similarity/);
+    expect(modalSrc).toMatch(/Matched Sources/);
+    expect(modalSrc).toMatch(/Matched Passages/);
     expect(modalSrc).toMatch(/Checked Text/);
-    expect(modalSrc).toMatch(/printProfessionalDetectionReport/);
-    expect(modalSrc).toMatch(/downloadProfessionalDetectionReportPdf/);
-    expect(modalSrc).toMatch(/ScoreCircle|qc-detection-report__circle/);
+    expect(modalSrc).toMatch(/Sentence-level Evidence/);
+    // Final academic section order: Sources → Passages → Checked Text.
+    expect(modalSrc).toMatch(
+      /Matched Sources[\s\S]*Matched Passages[\s\S]*Checked Text/
+    );
+    expect(modalSrc).toMatch(/Show All Sentences/);
+    expect(modalSrc).toMatch(/matchedSentences/);
+    expect(modalSrc).toMatch(/formatSentenceSimilarity/);
+    expect(modalSrc).toMatch(/sentence\.similarity/);
+    expect(modalSrc).toMatch(/Search Coverage/);
+    expect(modalSrc).toMatch(/pages_failed/);
+    expect(modalSrc).toMatch(/snippet_fallbacks/);
+    expect(modalSrc).toMatch(/describeSearchCoverageStatus/);
+    expect(modalSrc).toMatch(/Advanced Search Details/);
+    expect(modalSrc).toMatch(/Detection Status/);
+    expect(modalSrc).toMatch(/Detected/);
+    expect(modalSrc).toMatch(/Not Detected/);
+    expect(modalSrc).toMatch(/humanizePlagiarismMatchType/);
+    expect(modalSrc).toMatch(/Exact Match/);
+    expect(modalSrc).toMatch(/Minor Changes/);
+    expect(modalSrc).toMatch(/normalizeMatchedSources/);
+    expect(modalSrc).toMatch(/buildPlagiarismHighlightRanges/);
+    expect(modalSrc).toMatch(/hasPlagiarismProviderEvidence/);
+    expect(modalSrc).toMatch(/No Sapling plagiarism evidence available/);
+    expect(modalSrc).not.toMatch(/Provider evidence notes/);
+    expect(modalSrc).not.toMatch(/QuickCheck-generated PDF/);
+    expect(modalSrc).not.toMatch(/rejected create_report/);
+    expect(modalSrc).not.toMatch(/HTTP \$\{plagHostedError/);
+    expect(modalSrc).not.toMatch(/Advanced Provider Details/);
+    expect(modalSrc).not.toMatch(/label=\"Characters\"/);
+    expect(modalSrc).toMatch(/resolvePlagiarismPassages/);
+    expect(modalSrc).toMatch(
+      /No passage-level evidence was returned by Sapling for this/
+    );
+    expect(modalSrc).toMatch(/doc-panel--full/);
+    expect(modalSrc).toMatch(/sources--full/);
+    expect(modalSrc).toMatch(/handlePassageClick/);
+    expect(modalSrc).toMatch(/selectedPassageIndex/);
+    expect(modalSrc).toMatch(/scrollIntoView/);
+    expect(modalSrc).toMatch(/data-passage-index/);
+    expect(modalSrc).toMatch(/passageHasNavigableOffsets/);
+    expect(modalSrc).toMatch(/0% web-source similarity/);
+    expect(modalSrc).toMatch(/Exact Similarity/);
+    expect(modalSrc).toMatch(/Minor-Changes Similarity/);
+    expect(modalSrc).toMatch(/ScoreCircle/);
+    expect(modalSrc).toMatch(/qc-detection-report__circle/);
+    expect(modalSrc).toMatch(/Original Sapling AI Report/);
+    expect(modalSrc).toMatch(/getAiDetectionOriginalReportHtml/);
+    expect(teacherDash).toMatch(
+      /prefer plagiarism when present[\s\S]*resolveDetectionCheckId\(row, 'plagiarism'\)/
+    );
+
     expect(teacherDash).toMatch(/extractDetailedDetectionReport/);
     expect(teacherDash).toMatch(/hydrateDetailedDetectionReportFromCheck/);
-    expect(modalSrc).toMatch(/Open Original Sapling Report/);
-    expect(modalSrc).toMatch(/saplingOpenUrl/);
-    expect(modalSrc).toMatch(/not private to\s*\n?\s*QuickCheck Hub|not private to QuickCheck Hub/);
-    expect(modalSrc).toMatch(/report\.openUrl/);
-    expect(modalSrc).toMatch(/\^https:\\\/\\\/\/i/);
+    expect(teacherDash).not.toMatch(/Download Report \(PDF\)/);
+    expect(teacherDash).not.toMatch(/label: 'Download PDF'/);
+    expect(teacherDash).not.toMatch(/handleDetectionPdf/);
+  });
+
+  it("resolvePlagiarismPassages keeps genuine spans and drops blank shells", () => {
+    const passages = resolvePlagiarismPassages({
+      highlightedPassages: [
+        {
+          text: "A linked list is a dynamic data structure",
+          matchType: "minor_changes",
+          start: 171,
+          end: 293,
+          percent: 73.5,
+        },
+        { text: "", sourceExcerpt: "", start: null, end: null },
+        {
+          text: "data and a reference",
+          matchType: "exact",
+          start: 240,
+          end: 293,
+          percent: 100,
+        },
+      ],
+    });
+    expect(passages).toHaveLength(2);
+    expect(passages[0].matchType).toBe("minor_changes");
+    expect(passages[1].matchType).toBe("exact");
+    expect(resolvePlagiarismPassages({ highlightedPassages: [] })).toEqual([]);
   });
 
   it("preserves Teacher openUrl through extract/hydrate and hides when absent", () => {
@@ -324,35 +227,118 @@ describe("detectionReportEvidence", () => {
       documentText,
       matchedSources: [
         {
-          title: "Photosynthesis - Wikipedia",
-          url: "https://en.wikipedia.org/wiki/Photosynthesis",
-          percent: 67.4,
-          excerpt: "is a system of biological processes",
+          id: "s1",
+          title: "Example",
+          url: "https://example.com/page",
+          percent: 12,
         },
       ],
       highlightedPassages: [
-        {
-          start: 16,
-          end: 48,
-          matchType: "exact",
-          title: "Photosynthesis - Wikipedia",
-          url: "https://en.wikipedia.org/wiki/Photosynthesis",
-          sourceExcerpt: "is a system of biological processes",
-        },
+        { start: 0, end: 15, similarity: 1, sourceIndex: 0 },
       ],
-      summary: { similarityPercent: 41 },
     };
     const plagTokens = buildHighlightTokens(
       documentText,
       buildPlagiarismHighlightRanges(plagReport)
     );
-    expect(plagTokens.some((t) => t.type === "mark" && t.level === "plag-exact")).toBe(
+    expect(plagTokens.some((t) => t.type === "mark")).toBe(true);
+  });
+
+  it("navigates overlapping Assignment-2 style offsets independently when selected", () => {
+    // Synthetic document long enough for offsets 171–293 and 240–293.
+    const prefix = "A".repeat(171);
+    const mid = "B".repeat(240 - 171);
+    const tail = "C".repeat(293 - 240);
+    const rest = "D".repeat(20);
+    const documentText = `${prefix}${mid}${tail}${rest}`;
+
+    expect(resolveUnicodeOffsetRange(documentText, 171, 293)).toEqual({
+      start: 171,
+      end: 293,
+      length: documentText.length,
+    });
+    expect(resolveUnicodeOffsetRange(documentText, 240, 293)).toEqual({
+      start: 240,
+      end: 293,
+      length: documentText.length,
+    });
+    expect(resolveUnicodeOffsetRange(documentText, 500, 520)).toBeNull();
+    expect(resolveUnicodeOffsetRange(documentText, 10, 10)).toBeNull();
+
+    const report = {
+      documentText,
+      highlightedPassages: [
+        {
+          start: 171,
+          end: 293,
+          matchType: "exact",
+          text: mid + tail,
+          title: "Source A",
+        },
+        {
+          start: 240,
+          end: 293,
+          matchType: "minor_changes",
+          text: tail,
+          title: "Source B",
+        },
+        {
+          start: null,
+          end: null,
+          matchType: "exact",
+          text: "missing offsets",
+        },
+      ],
+    };
+
+    expect(passageHasNavigableOffsets(report.highlightedPassages[0], documentText)).toBe(
       true
     );
-    const sources = normalizeMatchedSources(plagReport);
-    expect(sources[0].url).toBe(
-      "https://en.wikipedia.org/wiki/Photosynthesis"
+    expect(passageHasNavigableOffsets(report.highlightedPassages[2], documentText)).toBe(
+      false
     );
-    expect(sources[0].excerpt).toMatch(/biological processes/);
+
+    const selectedFirst = buildHighlightTokens(
+      documentText,
+      buildPlagiarismHighlightRanges(report, {
+        selectedIndex: 0,
+        documentText,
+      })
+    );
+    const firstMark = selectedFirst.find(
+      (t) => t.type === "mark" && t.selected && t.passageIndex === 0
+    );
+    expect(firstMark).toBeTruthy();
+    expect(firstMark.level).toBe("plag-selected-exact");
+    expect(firstMark.rangeStart).toBe(171);
+    expect(firstMark.rangeEnd).toBe(293);
+    expect(firstMark.text).toBe(`${mid}${tail}`);
+
+    const selectedSecond = buildHighlightTokens(
+      documentText,
+      buildPlagiarismHighlightRanges(report, {
+        selectedIndex: 1,
+        documentText,
+      })
+    );
+    const secondMark = selectedSecond.find(
+      (t) => t.type === "mark" && t.selected && t.passageIndex === 1
+    );
+    expect(secondMark).toBeTruthy();
+    expect(secondMark.level).toBe("plag-selected-minor");
+    expect(secondMark.rangeStart).toBe(240);
+    expect(secondMark.rangeEnd).toBe(293);
+    expect(secondMark.text).toBe(tail);
+
+    // Overlap: selecting passage 2 still paints its range even though it overlaps passage 1.
+    expect(
+      selectedSecond.some(
+        (t) =>
+          t.type === "mark" &&
+          t.passageIndex === 1 &&
+          t.rangeStart === 240 &&
+          t.rangeEnd === 293
+      )
+    ).toBe(true);
   });
 });

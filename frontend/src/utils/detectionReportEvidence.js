@@ -144,9 +144,16 @@ export function hydrateDetailedDetectionReportFromCheck(
     card?.requestedAt ||
     null;
 
+  const checkId =
+    report.checkId ||
+    check?._id ||
+    check?.id ||
+    null;
+
   return {
     ...report,
     reportKind: report.reportKind || (isAi ? "ai_detection" : "plagiarism"),
+    checkId,
     provider: provider || report.provider || "none",
     assignmentTitle,
     student,
@@ -257,14 +264,37 @@ export function describeOverallPlagiarismResult(report) {
   const matched = Array.isArray(report?.matchedSources)
     ? report.matchedSources.length
     : 0;
+  const zeroNote =
+    Number(report?.summary?.similarityPercent) === 0
+      ? " A 0% web-source score is not proof that no plagiarism exists."
+      : "";
   return `Web-source similarity ${pct}${
     matched ? ` across ${matched} matched source${matched === 1 ? "" : "s"}` : ""
-  }. This is not peer/student-repository plagiarism.`;
+  }. This is not peer/student-repository plagiarism.${zeroNote}`;
 }
 
 /**
- * Build non-overlapping highlight tokens from provider ranges.
- * ranges: [{ start, end, level, title, meta }]
+ * Resolve a Unicode code-point offset range against the exact document text
+ * used for highlighting. Returns null for missing/invalid/out-of-range offsets.
+ */
+export function resolveUnicodeOffsetRange(documentText, start, end) {
+  const chars = Array.from(String(documentText || ""));
+  const s = Number(start);
+  const e = Number(end);
+  if (!chars.length) return null;
+  if (!Number.isFinite(s) || !Number.isFinite(e) || e <= s) return null;
+  if (s < 0 || s >= chars.length) return null;
+  const startIdx = Math.max(0, Math.floor(s));
+  const endIdx = Math.min(chars.length, Math.ceil(e));
+  if (endIdx <= startIdx) return null;
+  return { start: startIdx, end: endIdx, length: chars.length };
+}
+
+/**
+ * Build highlight tokens from provider ranges using Unicode code-point offsets.
+ * ranges: [{ start, end, level, title, meta, selected, passageIndex }]
+ * Selected ranges paint on top so overlapping passages remain clickable.
+ * Does not invent offsets; invalid ranges are skipped.
  */
 export function buildHighlightTokens(documentText, ranges) {
   const text = String(documentText || "");
@@ -273,48 +303,86 @@ export function buildHighlightTokens(documentText, ranges) {
 
   const valid = (Array.isArray(ranges) ? ranges : [])
     .map((range) => {
-      const start = Number(range?.start);
-      const end = Number(range?.end);
-      if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
-        return null;
-      }
-      if (start < 0 || start >= chars.length) return null;
+      const resolved = resolveUnicodeOffsetRange(text, range?.start, range?.end);
+      if (!resolved) return null;
       return {
-        start: Math.max(0, Math.floor(start)),
-        end: Math.min(chars.length, Math.ceil(end)),
+        start: resolved.start,
+        end: resolved.end,
         level: range.level || "match",
         title: range.title || "",
         meta: range.meta || null,
+        selected: Boolean(range.selected),
+        passageIndex:
+          range.passageIndex != null && Number.isFinite(Number(range.passageIndex))
+            ? Number(range.passageIndex)
+            : null,
       };
     })
-    .filter(Boolean)
-    .sort((a, b) => a.start - b.start || b.end - a.end);
+    .filter(Boolean);
 
   if (!valid.length) {
     return [{ type: "text", text }];
   }
 
+  // Paint non-selected first, then selected on top (supports overlapping spans).
+  const ordered = [...valid].sort((a, b) => {
+    if (a.selected !== b.selected) return a.selected ? 1 : -1;
+    return a.start - b.start || b.end - a.end;
+  });
+
+  const paint = Array.from({ length: chars.length }, () => null);
+  for (const range of ordered) {
+    for (let i = range.start; i < range.end; i += 1) {
+      paint[i] = {
+        level: range.level,
+        title: range.title,
+        meta: range.meta,
+        selected: range.selected,
+        passageIndex: range.passageIndex,
+        rangeStart: range.start,
+        rangeEnd: range.end,
+      };
+    }
+  }
+
   const tokens = [];
-  let cursor = 0;
-  for (const range of valid) {
-    if (range.start < cursor) continue;
-    if (range.start > cursor) {
+  let i = 0;
+  while (i < chars.length) {
+    const cell = paint[i];
+    if (!cell) {
+      let j = i + 1;
+      while (j < chars.length && !paint[j]) j += 1;
       tokens.push({
         type: "text",
-        text: chars.slice(cursor, range.start).join(""),
+        text: chars.slice(i, j).join(""),
       });
+      i = j;
+      continue;
+    }
+    let j = i + 1;
+    while (
+      j < chars.length &&
+      paint[j] &&
+      paint[j].level === cell.level &&
+      paint[j].selected === cell.selected &&
+      paint[j].passageIndex === cell.passageIndex &&
+      paint[j].rangeStart === cell.rangeStart &&
+      paint[j].rangeEnd === cell.rangeEnd
+    ) {
+      j += 1;
     }
     tokens.push({
       type: "mark",
-      text: chars.slice(range.start, range.end).join(""),
-      level: range.level,
-      title: range.title,
-      meta: range.meta,
+      text: chars.slice(i, j).join(""),
+      level: cell.level,
+      title: cell.title,
+      meta: cell.meta,
+      selected: cell.selected,
+      passageIndex: cell.passageIndex,
+      rangeStart: cell.rangeStart,
+      rangeEnd: cell.rangeEnd,
     });
-    cursor = range.end;
-  }
-  if (cursor < chars.length) {
-    tokens.push({ type: "text", text: chars.slice(cursor).join("") });
+    i = j;
   }
   return tokens.filter((token) => token.text);
 }
@@ -442,32 +510,65 @@ export function buildFlaggedAiPassages(report) {
     });
 }
 
-export function buildPlagiarismHighlightRanges(report) {
-  const passages = Array.isArray(report?.highlightedPassages)
-    ? report.highlightedPassages
-    : [];
+export function plagiarismMatchLevel(matchType, { selected = false } = {}) {
+  const minor = String(matchType || "").toLowerCase() === "minor_changes";
+  if (selected) return minor ? "plag-selected-minor" : "plag-selected-exact";
+  return minor ? "plag-minor" : "plag-exact";
+}
+
+/**
+ * Build plagiarism highlight ranges from genuine provider offsets only.
+ * @param {object} report
+ * @param {{ selectedIndex?: number|null, documentText?: string }} [options]
+ */
+export function buildPlagiarismHighlightRanges(
+  report,
+  { selectedIndex = null, documentText = "" } = {}
+) {
+  const passages = resolvePlagiarismPassages(report);
+  const text =
+    documentText ||
+    report?.documentText ||
+    report?.submissionText ||
+    "";
   return passages
-    .map((passage, index) => ({
-      start: passage.start,
-      end: passage.end,
-      level:
-        String(passage.matchType || "").toLowerCase() === "minor_changes"
-          ? "plag-minor"
-          : "plag-exact",
-      title:
-        passage.title ||
-        passage.sourceTitle ||
-        passage.url ||
-        `Matched source ${index + 1}`,
-      meta: {
-        kind: "passage",
-        url: passage.url || "",
-        matchType: passage.matchType || "",
-        sourceExcerpt: passage.sourceExcerpt || "",
-        text: passage.text || "",
-      },
-    }))
-    .filter((r) => Number.isFinite(Number(r.start)) && Number.isFinite(Number(r.end)));
+    .map((passage, index) => {
+      const resolved = resolveUnicodeOffsetRange(text, passage?.start, passage?.end);
+      if (!resolved) return null;
+      const selected =
+        selectedIndex != null &&
+        Number.isFinite(Number(selectedIndex)) &&
+        Number(selectedIndex) === index;
+      return {
+        start: resolved.start,
+        end: resolved.end,
+        selected,
+        passageIndex: index,
+        level: plagiarismMatchLevel(passage.matchType, { selected }),
+        title:
+          passage.title ||
+          passage.sourceTitle ||
+          passage.url ||
+          `Matched source ${index + 1}`,
+        meta: {
+          kind: "passage",
+          url: passage.url || "",
+          matchType: passage.matchType || "",
+          sourceExcerpt: passage.sourceExcerpt || "",
+          text: passage.text || "",
+          passageIndex: index,
+          selected,
+        },
+      };
+    })
+    .filter(Boolean);
+}
+
+/** Whether a passage has usable offsets inside the report document text. */
+export function passageHasNavigableOffsets(passage, documentText) {
+  return Boolean(
+    resolveUnicodeOffsetRange(documentText, passage?.start, passage?.end)
+  );
 }
 
 export function normalizeMatchedSources(report) {
@@ -503,12 +604,33 @@ export function hasAiPassageEvidence(report) {
 }
 
 export function hasPlagiarismPassageEvidence(report) {
-  return (
-    Array.isArray(report?.highlightedPassages) &&
-    report.highlightedPassages.some(
-      (p) => Number.isFinite(Number(p?.start)) && Number.isFinite(Number(p?.end))
-    )
+  const passages = resolvePlagiarismPassages(report);
+  return passages.some(
+    (p) => Number.isFinite(Number(p?.start)) && Number.isFinite(Number(p?.end))
   );
+}
+
+/**
+ * Genuine Sapling passage-level matches only.
+ * Uses report.highlightedPassages (mapped from sources[].spans on the server).
+ * Never fabricates passages from sentences or source blurbs.
+ */
+export function resolvePlagiarismPassages(report) {
+  const rows = Array.isArray(report?.highlightedPassages)
+    ? report.highlightedPassages
+    : [];
+  return rows.filter((passage) => {
+    if (!passage || typeof passage !== "object") return false;
+    const hasText =
+      (typeof passage.text === "string" && passage.text.trim()) ||
+      (typeof passage.sourceExcerpt === "string" &&
+        passage.sourceExcerpt.trim());
+    const hasOffsets =
+      Number.isFinite(Number(passage.start)) &&
+      Number.isFinite(Number(passage.end)) &&
+      Number(passage.end) > Number(passage.start);
+    return Boolean(hasText || hasOffsets);
+  });
 }
 
 function tokensToHtml(tokens) {

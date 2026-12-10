@@ -17,6 +17,7 @@ const {
   toPercent,
 } = require("../sapling/client");
 const { loadStudentSolutionFile } = require("../sapling/submissionFile");
+const { isAllowedSaplingReportUrl } = require("../../utils/saplingHostedReport");
 
 const PROVIDER_ID = "sapling";
 const reportCache = new Map();
@@ -87,14 +88,14 @@ function getConnectionState(env = process.env) {
 
 /**
  * Sapling shareable report object from create_report: true.
- * Never invents a URL — only keeps https URLs returned by Sapling.
+ * Never invents a URL — only keeps genuine Sapling https report URLs.
  */
 function sanitizeHostedReport(report) {
   if (!report || typeof report !== "object" || Array.isArray(report)) {
     return null;
   }
   const url = typeof report.url === "string" ? report.url.trim() : "";
-  if (!url || !/^https:\/\//i.test(url)) {
+  if (!isAllowedSaplingReportUrl(url)) {
     return null;
   }
   return {

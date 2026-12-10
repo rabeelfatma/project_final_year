@@ -115,6 +115,241 @@ describe("detectionReportPayload", () => {
     assert.equal(report.openUrl, null);
   });
 
+  it("explains genuine 0% similarity and partial Sapling search coverage", () => {
+    const report = buildPlagiarismDetailedReport({
+      row: {
+        _id: "p3",
+        status: "completed",
+        similarityPercent: 0,
+        provider: "sapling",
+        matchedSources: [],
+        highlightedPassages: [],
+      },
+      evidence: {
+        plagiarism_detected: false,
+        similarity: 0,
+        exact_similarity: 0,
+        minor_changes_similarity: 0,
+        matched_words: 0,
+        text_words: 100,
+        sources: [],
+        sentences: [{ text: "Hello.", start: 0, end: 6, matched: false, similarity: 0 }],
+        search_coverage: {
+          status: "partial",
+          provider: "serper",
+          candidate_urls: 15,
+          pages_fetched: 4,
+          pages_failed: 11,
+          snippet_fallbacks: 11,
+        },
+      },
+      context: {
+        submissionText: "Hello.",
+        assignmentTitle: "Lab",
+        student: { name: "Ada" },
+        originalFileName: "a.txt",
+      },
+      fromCache: false,
+    });
+    assert.equal(report.summary.similarityPercent, 0);
+    assert.equal(report.openUrl, null);
+    assert.ok(
+      report.limitations.some((line) => /Provider overall web-source similarity is 0%/i.test(line))
+    );
+    assert.ok(
+      report.limitations.some((line) =>
+        /search coverage is partial/i.test(line) &&
+        /page fetches failed/i.test(line)
+      )
+    );
+    assert.equal(report.searchCoverage?.pages_failed, 11);
+  });
+
+  it("rebuilds highlightedPassages from evidence sources[].spans when row passages are empty", () => {
+    const report = buildPlagiarismDetailedReport({
+      row: {
+        _id: "p-spans",
+        status: "completed",
+        similarityPercent: 14.8,
+        provider: "sapling",
+        matchedSources: [
+          {
+            title: "Application of Linked List in Data Structure",
+            url: "https://www.almabetter.com/bytes/articles/application-of-linked-list",
+            percent: 13.5,
+            domain: "almabetter.com",
+            matchedWords: 41,
+            excerpt: "A linked list is a fundamental data structure",
+          },
+        ],
+        highlightedPassages: [],
+      },
+      evidence: {
+        plagiarism_detected: true,
+        similarity: 0.148,
+        exact_similarity: 0.076,
+        minor_changes_similarity: 0.072,
+        matched_words: 45,
+        text_words: 304,
+        sources: [
+          {
+            title: "Application of Linked List in Data Structure",
+            url: "https://www.almabetter.com/bytes/articles/application-of-linked-list",
+            domain: "almabetter.com",
+            matched_words: 41,
+            spans: [
+              {
+                start: 171,
+                end: 293,
+                text: "A linked list is a dynamic data structure in which every node stores data and a reference to the next node in the sequence",
+                match_type: "minor_changes",
+                similarity: 0.735,
+                source_excerpt:
+                  "A linked list is a fundamental data structure used in computer science",
+                verified: "page",
+              },
+              {
+                start: 240,
+                end: 293,
+                text: "data and a reference to the next node in the sequence",
+                match_type: "exact",
+                similarity: 1,
+                source_excerpt: "data and a reference to the next node in the sequence",
+                verified: "page",
+              },
+            ],
+          },
+          {
+            title: "Linked List Data Structure",
+            url: "https://www.geeksforgeeks.org/linked-list-data-structure/",
+            domain: "geeksforgeeks.org",
+            matched_words: 4,
+            spans: [
+              {
+                start: 10,
+                end: 40,
+                text: "linked list is a dynamic",
+                match_type: "exact",
+                similarity: 1,
+                source_excerpt: "linked list is a dynamic",
+              },
+            ],
+          },
+        ],
+        sentences: [{ text: "Hello.", start: 0, end: 6, matched: true, similarity: 0.9 }],
+      },
+      context: {
+        submissionText: "x".repeat(300),
+        assignmentTitle: "assignment no 2",
+        student: { name: "rabeel fatima" },
+        originalFileName: "a.txt",
+      },
+      fromCache: false,
+    });
+    assert.equal(report.highlightedPassages.length, 3);
+    assert.equal(report.highlightedPassages[0].matchType, "minor_changes");
+    assert.equal(report.highlightedPassages[0].start, 171);
+    assert.equal(report.highlightedPassages[0].end, 293);
+    assert.match(report.highlightedPassages[0].text, /linked list is a dynamic/i);
+    assert.equal(report.highlightedPassages[1].matchType, "exact");
+    assert.equal(report.matchedSources.length, 1);
+  });
+
+  it("ignores blank row passage shells and rebuilds from sources[].spans", () => {
+    const report = buildPlagiarismDetailedReport({
+      row: {
+        _id: "p-blank",
+        status: "completed",
+        similarityPercent: 10,
+        provider: "sapling",
+        matchedSources: [],
+        highlightedPassages: [{ text: "", sourceExcerpt: "", start: null, end: null }],
+      },
+      evidence: {
+        similarity: 0.1,
+        sources: [
+          {
+            title: "Source A",
+            url: "https://example.com/a",
+            spans: [
+              {
+                start: 0,
+                end: 12,
+                text: "Hello world.",
+                match_type: "exact",
+                similarity: 1,
+              },
+            ],
+          },
+        ],
+      },
+      context: {
+        submissionText: "Hello world.",
+        assignmentTitle: "Lab",
+        student: { name: "Ada" },
+        originalFileName: "a.txt",
+      },
+      fromCache: false,
+    });
+    assert.equal(report.highlightedPassages.length, 1);
+    assert.equal(report.highlightedPassages[0].text, "Hello world.");
+    assert.equal(report.highlightedPassages[0].matchType, "exact");
+  });
+
+  it("normalizes exact/minor fractions and rebuilds document text from sentences", () => {
+    const report = buildPlagiarismDetailedReport({
+      row: {
+        _id: "p2",
+        status: "completed",
+        similarityPercent: 67.4,
+        provider: "sapling",
+        matchedSources: [],
+        highlightedPassages: [
+          {
+            text: "biological processes",
+            start: 15,
+            end: 35,
+            matchType: "exact",
+            percent: 100,
+            title: "Photosynthesis - Wikipedia",
+            url: "https://en.wikipedia.org/wiki/Photosynthesis",
+          },
+        ],
+      },
+      evidence: {
+        plagiarism_detected: true,
+        similarity: 0.674,
+        exact_similarity: 0.5,
+        minor_changes_similarity: 0.174,
+        matched_words: 20,
+        text_words: 40,
+        sentences: [
+          { text: "Photosynthesis is cool.", start: 0, end: 23 },
+          { text: "Plants convert light.", start: 24, end: 45 },
+        ],
+        sources: [],
+      },
+      context: {
+        submissionText: "",
+        assignmentTitle: "Lab",
+        student: { name: "Ada" },
+        originalFileName: "a.txt",
+      },
+      fromCache: false,
+    });
+    assert.equal(report.summary.exactSimilarity, 50);
+    assert.equal(report.summary.minorChangesSimilarity, 17.4);
+    assert.equal(report.summary.matchedWords, 20);
+    assert.equal(report.summary.textWords, 40);
+    assert.match(report.documentText, /Photosynthesis is cool/);
+    assert.ok(
+      report.textSource === "provider" ||
+        report.textSource === "provider_sentences"
+    );
+    assert.equal(report.highlightedPassages.length, 1);
+    assert.equal(report.openUrl, null);
+  });
+
   it("returns Teacher openUrl only when Sapling hosted https URL was persisted", () => {
     const withUrl = buildAiDetailedReport({
       row: {

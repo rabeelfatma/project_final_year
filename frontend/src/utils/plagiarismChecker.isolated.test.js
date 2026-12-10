@@ -49,7 +49,10 @@ describe("Plagiarism & AI Detection hub", () => {
     expect(teacherDash).toMatch(/name=["']content-check-type["']/);
     expect(teacherDash).toMatch(/Run Check/);
     expect(teacherDash).toMatch(/Refresh/);
-    expect(teacherDash).toMatch(/downloadDetectionReportPdf/);
+    expect(teacherDash).not.toMatch(/downloadDetectionReportPdf/);
+    expect(teacherDash).not.toMatch(/Download Report \(PDF\)/);
+    expect(teacherDash).toMatch(/View Sapling Results/);
+    expect(teacherDash).toMatch(/DetectionReportModal/);
     expect(teacherDash).toMatch(/DetectionReportModal/);
     expect(teacherDash).toMatch(/getAiDetectionReport/);
     expect(teacherDash).toMatch(/viewDetectionReportDetails/);
@@ -73,11 +76,12 @@ describe("Plagiarism & AI Detection hub", () => {
     );
     expect(teacherDash).not.toMatch(/AI Detection Provider Connected/);
     expect(teacherDash).not.toMatch(/Plagiarism Provider Connected/);
-    // Send Report remains on Detection History only — not the main checker toolbar.
-    expect(teacherDash).toMatch(/Send AI Reports/);
-    expect(teacherDash).toMatch(/Send Plagiarism Reports/);
-    expect(teacherDash).toMatch(/Send Combined Reports/);
+    // Score notifications remain on Detection History only — not QC Sapling PDF exports.
+    expect(teacherDash).toMatch(/Notify AI scores/);
+    expect(teacherDash).toMatch(/Notify Plagiarism scores/);
+    expect(teacherDash).toMatch(/Notify Combined scores/);
     expect(teacherDash).not.toMatch(/label=["']Send Report["']/);
+    expect(teacherDash).not.toMatch(/Download Report \(PDF\)/);
     expect(teacherDash).not.toMatch(/Turnitin/i);
   });
 

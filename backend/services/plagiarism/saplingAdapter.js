@@ -2,6 +2,11 @@
  * Sapling Plagiarism adapter — POST /api/v1/file-plagiarism
  * Docs: https://sapling.ai/docs/api/plagiarism/
  *
+ * Experimental: mirrors AI Detection by requesting create_report: true.
+ * If Sapling rejects the option (HTTP 400 unknown jsonParams), retries without
+ * it so structured plagiarism evidence still persists, and records the real
+ * hosted-report rejection for Teacher UI. Never invents report URLs.
+ *
  * Web/document search only (external_sources). Student-paper repository is
  * not supported by this Sapling endpoint (use Source Match for private docs).
  */
@@ -17,6 +22,7 @@ const {
   toPercent,
 } = require("../sapling/client");
 const { loadStudentSolutionFile } = require("../sapling/submissionFile");
+const { isAllowedSaplingReportUrl } = require("../../utils/saplingHostedReport");
 
 const PROVIDER_ID = "sapling";
 const reportCache = new Map();
@@ -94,6 +100,56 @@ function getConnectionState(env = process.env) {
   };
 }
 
+/**
+ * Sapling shareable report object (same shape as AI create_report when present).
+ * Never invents a URL — only keeps genuine Sapling https report URLs.
+ * Also scans nested keys in case plagiarism uses a different envelope.
+ */
+function sanitizeHostedReport(report) {
+  if (!report || typeof report !== "object" || Array.isArray(report)) {
+    return null;
+  }
+  const url = typeof report.url === "string" ? report.url.trim() : "";
+  if (!isAllowedSaplingReportUrl(url)) {
+    return null;
+  }
+  return {
+    id: report.id != null && String(report.id).trim() ? String(report.id) : null,
+    url,
+    shared_at: report.shared_at ?? null,
+    expires_at: report.expires_at ?? null,
+  };
+}
+
+/**
+ * Look for a genuine hosted report object under documented or nested keys.
+ * Does not invent URLs from ids.
+ */
+function extractHostedReportFromBody(body) {
+  if (!body || typeof body !== "object") return null;
+  const candidates = [
+    body.report,
+    body.hosted_report,
+    body.hostedReport,
+    body.shareable_report,
+    body.plagiarism_report,
+  ];
+  for (const candidate of candidates) {
+    const hosted = sanitizeHostedReport(candidate);
+    if (hosted) return hosted;
+  }
+  // Top-level url only if it already looks like a Sapling report URL.
+  if (typeof body.url === "string" && isAllowedSaplingReportUrl(body.url)) {
+    return sanitizeHostedReport({
+      id: body.report_id ?? body.reportId ?? body.id ?? null,
+      url: body.url,
+      shared_at: body.shared_at ?? null,
+      expires_at: body.expires_at ?? null,
+    });
+  }
+  return null;
+}
+
 function mapSources(body) {
   const sources = Array.isArray(body?.sources) ? body.sources : [];
   return sources.map((s) => {
@@ -149,8 +205,14 @@ function mapHighlightedPassages(body) {
   return passages;
 }
 
-function sanitizePlagiarismBody(body) {
+function sanitizePlagiarismBody(body, { hostedReport = null, reportSkipReason = null } = {}) {
   if (!body || typeof body !== "object") return null;
+  const skipReason =
+    reportSkipReason ||
+    (typeof body.report_skip_reason === "string" && body.report_skip_reason.trim()
+      ? body.report_skip_reason.trim()
+      : undefined);
+  const hosted = hostedReport || extractHostedReportFromBody(body);
   return {
     plagiarism_detected: body.plagiarism_detected,
     similarity: body.similarity,
@@ -165,6 +227,32 @@ function sanitizePlagiarismBody(body) {
     search_coverage: body.search_coverage,
     version: body.version,
     document: body.document,
+    // Hosted shareable report only when Sapling returned a real https URL.
+    hostedReport: hosted || undefined,
+    report_skip_reason: skipReason,
+  };
+}
+
+function isCreateReportUnsupportedError(error) {
+  if (!error) return false;
+  const status = Number(error.status);
+  const message = String(error.message || "");
+  const code = String(error.code || "").toUpperCase();
+  if (status !== 400) return false;
+  if (!/create_report/i.test(message)) return false;
+  return (
+    code === "INVALID_REQUEST" ||
+    /unknown jsonParams option/i.test(message) ||
+    /invalid argument/i.test(message)
+  );
+}
+
+function sanitizeHostedReportError(error) {
+  if (!error) return null;
+  return {
+    status: Number(error.status) || null,
+    code: error.code ? String(error.code) : null,
+    message: String(error.message || "Sapling rejected create_report.").slice(0, 300),
   };
 }
 
@@ -186,20 +274,58 @@ async function createSubmission({ submission, mode }, env = process.env) {
   }
 
   const { buffer, fileName } = await loadStudentSolutionFile(submission);
-  // file-plagiarism: only documented options in jsonParams (Bearer supplies key).
-  const body = await postSaplingFile({
-    path: "/file-plagiarism",
-    buffer,
-    fileName,
-    jsonParams: {
-      include_minor_changes: true,
-      exclude_bibliography: true,
-    },
-    env,
-  });
+  const baseJsonParams = {
+    include_minor_changes: true,
+    exclude_bibliography: true,
+  };
+
+  // Experimental: same create_report approach as working AI Detection.
+  // Do not invent other undocumented options.
+  let body;
+  let hostedReportError = null;
+  let usedCreateReport = true;
+  try {
+    body = await postSaplingFile({
+      path: "/file-plagiarism",
+      buffer,
+      fileName,
+      jsonParams: {
+        ...baseJsonParams,
+        create_report: true,
+      },
+      env,
+    });
+  } catch (firstError) {
+    if (!isCreateReportUnsupportedError(firstError)) {
+      throw firstError;
+    }
+    // Provider rejected create_report — retry without it for structured evidence.
+    hostedReportError = sanitizeHostedReportError(firstError);
+    usedCreateReport = false;
+    body = await postSaplingFile({
+      path: "/file-plagiarism",
+      buffer,
+      fileName,
+      jsonParams: baseJsonParams,
+      env,
+    });
+  }
 
   const ids = newProviderIds("sapling_plagiarism");
-  const report = sanitizePlagiarismBody(body);
+  const hostedReport = extractHostedReportFromBody(body);
+  const skipReason =
+    hostedReportError
+      ? `create_report_rejected_http_${hostedReportError.status || 400}`
+      : typeof body?.report_skip_reason === "string" && body.report_skip_reason.trim()
+        ? body.report_skip_reason.trim()
+        : !hostedReport && usedCreateReport
+          ? "no_hosted_report_in_response"
+          : null;
+
+  const report = sanitizePlagiarismBody(body, {
+    hostedReport,
+    reportSkipReason: skipReason,
+  });
   cacheReport(ids.providerSubmissionId, report);
 
   return {
@@ -215,6 +341,12 @@ async function createSubmission({ submission, mode }, env = process.env) {
       version: body?.version ?? null,
       plagiarismDetected: Boolean(body?.plagiarism_detected),
       matchCount: Array.isArray(body?.sources) ? body.sources.length : 0,
+      // Persist hosted report for Teacher openUrl; list DTO must not expose this.
+      hostedReport: hostedReport || null,
+      reportSkipReason: skipReason,
+      hostedReportError: hostedReportError || null,
+      createReportRequested: true,
+      createReportAccepted: Boolean(hostedReport) && !hostedReportError,
     },
     report,
   };
@@ -236,6 +368,8 @@ async function getSubmissionStatus(providerSubmissionIdOrPayload) {
         version: report.version ?? null,
         plagiarismDetected: Boolean(report.plagiarism_detected),
         matchCount: Array.isArray(report.sources) ? report.sources.length : 0,
+        hostedReport: report.hostedReport || null,
+        reportSkipReason: report.report_skip_reason || null,
       },
     };
   }
@@ -271,5 +405,9 @@ module.exports = {
   createSubmission,
   getSubmissionStatus,
   getReport,
+  sanitizeHostedReport,
+  sanitizePlagiarismBody,
+  extractHostedReportFromBody,
+  isCreateReportUnsupportedError,
   _clearReportCacheForTests,
 };

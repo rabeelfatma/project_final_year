@@ -209,5 +209,45 @@ describe("detailed detection report API shape (isolated)", () => {
     assert.ok(
       report.limitations.some((line) => /web-source similarity/i.test(line))
     );
+    assert.ok(
+      report.limitations.some((line) => /hosted plagiarism report/i.test(line))
+    );
+  });
+
+  it("Plagiarism detailed report returns openUrl only from persisted hostedReport", () => {
+    const report = buildPlagiarismDetailedReport({
+      row: {
+        _id: "507f1f77bcf86cd799439077",
+        status: "completed",
+        similarityPercent: 40,
+        provider: "sapling",
+        providerMeta: {
+          hostedReport: {
+            id: "plag_hosted",
+            url: "https://sapling.ai/report/plag_hosted",
+          },
+          createReportAccepted: true,
+        },
+      },
+      evidence: {
+        plagiarism_detected: true,
+        similarity: 0.4,
+        hostedReport: {
+          id: "plag_hosted",
+          url: "https://sapling.ai/report/plag_hosted",
+        },
+      },
+      context: {
+        submissionText: "Sample",
+        assignmentTitle: "Essay",
+        student: { name: "Ada" },
+        originalFileName: "essay.txt",
+      },
+      fromCache: false,
+    });
+    assert.equal(report.openUrl, "https://sapling.ai/report/plag_hosted");
+    assert.ok(
+      report.limitations.some((line) => /original Sapling-hosted plagiarism/i.test(line))
+    );
   });
 });

@@ -1,8 +1,10 @@
 const mongoose = require("mongoose");
 const crypto = require("crypto");
+const jwt = require("jsonwebtoken");
 const Submission = require("../models/Submission");
 const Assignment = require("../models/Assignment");
 const AiDetectionCheck = require("../models/AiDetectionCheck");
+const User = require("../models/User");
 const aiDetectionProvider = require("../services/aiDetectionProvider");
 const {
   evaluateSaplingDetectionSubmission,
@@ -13,9 +15,105 @@ const {
   loadOwnedSubmissionContext,
   buildAiDetailedReport,
   asEvidenceObject,
+  resolveAiHostedOpenUrl,
 } = require("../utils/detectionReportPayload");
+const {
+  fetchSaplingOriginalReportHtml,
+  userMessageForFetchFailure,
+} = require("../utils/saplingHostedReport");
 
 const MAX_BATCH = 40;
+const ORIGINAL_FRAME_PURPOSE = "sapling_ai_original_frame";
+const ORIGINAL_FRAME_TTL_SEC = 5 * 60;
+
+function mintOriginalFrameEmbedToken(userId, checkId) {
+  return jwt.sign(
+    {
+      id: String(userId),
+      checkId: String(checkId),
+      purpose: ORIGINAL_FRAME_PURPOSE,
+    },
+    process.env.JWT_SECRET,
+    { expiresIn: ORIGINAL_FRAME_TTL_SEC }
+  );
+}
+
+function verifyOriginalFrameEmbedToken(token, checkId) {
+  if (!token || !process.env.JWT_SECRET) return null;
+  try {
+    const decoded = jwt.verify(String(token), process.env.JWT_SECRET);
+    if (!decoded || decoded.purpose !== ORIGINAL_FRAME_PURPOSE) return null;
+    if (String(decoded.checkId) !== String(checkId)) return null;
+    if (!decoded.id) return null;
+    return decoded;
+  } catch (_) {
+    return null;
+  }
+}
+
+async function loadOwnedCompletedAiCheck(user, checkId) {
+  return AiDetectionCheck.findOne({
+    _id: checkId,
+    ...ownershipFilter(user),
+  }).lean();
+}
+
+async function fetchOwnedOriginalHtml(row) {
+  const evidence = asEvidenceObject(row.reportEvidence) || {};
+  const meta =
+    row.providerMeta && typeof row.providerMeta === "object"
+      ? row.providerMeta
+      : {};
+  const openUrl = resolveAiHostedOpenUrl(evidence, meta);
+  if (!openUrl) {
+    return {
+      ok: false,
+      status: 404,
+      body: {
+        success: false,
+        code: "ORIGINAL_REPORT_NOT_AVAILABLE",
+        failureCategory: "MISSING_STORED_URL",
+        message:
+          "No original Sapling-hosted AI report URL is stored for this check.",
+      },
+    };
+  }
+
+  const fetched = await fetchSaplingOriginalReportHtml(openUrl);
+  if (!fetched?.ok || !fetched.html) {
+    const fetchMeta = fetched?.meta || {};
+    console.warn(
+      JSON.stringify({
+        event: "sapling_original_report_fetch_failed",
+        failureCategory:
+          fetchMeta.failureCategory || "ORIGINAL_REPORT_FETCH_FAILED",
+        httpStatus: fetchMeta.httpStatus,
+        contentType: fetchMeta.contentType,
+        redirected: fetchMeta.redirected,
+        responseBytes: fetchMeta.responseBytes,
+      })
+    );
+    return {
+      ok: false,
+      status: 502,
+      body: {
+        success: false,
+        code: "ORIGINAL_REPORT_FETCH_FAILED",
+        failureCategory:
+          fetchMeta.failureCategory || "ORIGINAL_REPORT_FETCH_FAILED",
+        message: userMessageForFetchFailure(fetchMeta),
+        diagnostics: {
+          httpStatus: fetchMeta.httpStatus,
+          contentType: fetchMeta.contentType,
+          redirected: fetchMeta.redirected,
+          responseBytes: fetchMeta.responseBytes,
+        },
+      },
+    };
+  }
+
+  return { ok: true, html: fetched.html, meta: fetched.meta || {} };
+}
 
 function isObjectId(value) {
   return mongoose.Types.ObjectId.isValid(String(value || ""));
@@ -583,5 +681,118 @@ exports.getReport = async (req, res) => {
       message: "Unable to load AI detection report.",
       error: error.message,
     });
+  }
+};
+
+/**
+ * GET /api/ai-detection/checks/:id/original-report
+ * Teacher-owned bootstrap for the in-app Sapling frame.
+ * Returns a short-lived embed token + diagnostics (and html for compatibility).
+ * Never invents URLs; never logs report URL, HTML, tokens, or student text.
+ */
+exports.getOriginalReportHtml = async (req, res) => {
+  try {
+    const id = String(req.params.id || "").trim();
+    if (!isObjectId(id)) {
+      return res.status(400).json({ success: false, message: "Invalid check id." });
+    }
+
+    const row = await loadOwnedCompletedAiCheck(req.user, id);
+    if (!row) {
+      return res.status(404).json({
+        success: false,
+        code: "CHECK_NOT_FOUND",
+        message: "AI detection check not found.",
+      });
+    }
+
+    if (row.status !== aiDetectionProvider.STATUSES.COMPLETED) {
+      return res.status(404).json({
+        success: false,
+        code: "REPORT_NOT_AVAILABLE",
+        message: "No provider report is available for this check yet.",
+      });
+    }
+
+    const fetched = await fetchOwnedOriginalHtml(row);
+    if (!fetched.ok) {
+      return res.status(fetched.status).json(fetched.body);
+    }
+
+    const embedToken = mintOriginalFrameEmbedToken(req.user._id, row._id);
+    return res.json({
+      success: true,
+      checkId: row._id,
+      embedToken,
+      framePath: `/ai-detection/checks/${row._id}/original-report/frame`,
+      // Kept for compatibility/tests; Teacher UI prefers the frame document URL.
+      html: fetched.html,
+      diagnostics: {
+        httpStatus: fetched.meta?.httpStatus ?? null,
+        contentType: fetched.meta?.contentType ?? null,
+        redirected: Boolean(fetched.meta?.redirected),
+        responseBytes: fetched.meta?.responseBytes ?? null,
+      },
+    });
+  } catch (_error) {
+    return res.status(500).json({
+      success: false,
+      code: "ORIGINAL_REPORT_INTERNAL_ERROR",
+      failureCategory: "INTERNAL_ERROR",
+      message: "Unable to load original Sapling AI report.",
+    });
+  }
+};
+
+/**
+ * GET /api/ai-detection/checks/:id/original-report/frame?embed=...
+ * Returns genuine Sapling report HTML as a document for iframe src.
+ * Auth via short-lived embed token minted by getOriginalReportHtml (iframe cannot send Bearer).
+ */
+exports.getOriginalReportFrame = async (req, res) => {
+  try {
+    const id = String(req.params.id || "").trim();
+    if (!isObjectId(id)) {
+      return res.status(400).type("text/plain").send("Invalid check id.");
+    }
+
+    const embed = String(req.query.embed || "").trim();
+    const decoded = verifyOriginalFrameEmbedToken(embed, id);
+    if (!decoded) {
+      return res
+        .status(401)
+        .type("text/plain")
+        .send("Original report frame token missing or expired.");
+    }
+
+    const user = await User.findById(decoded.id).select("_id role");
+    if (!user || (user.role !== "teacher" && user.role !== "admin")) {
+      return res.status(401).type("text/plain").send("Unauthorized.");
+    }
+
+    const row = await loadOwnedCompletedAiCheck(user, id);
+    if (!row || row.status !== aiDetectionProvider.STATUSES.COMPLETED) {
+      return res.status(404).type("text/plain").send("Report not found.");
+    }
+
+    const fetched = await fetchOwnedOriginalHtml(row);
+    if (!fetched.ok) {
+      return res
+        .status(fetched.status)
+        .type("text/plain")
+        .send(fetched.body?.message || "Unable to load original report.");
+    }
+
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    // Do not send X-Frame-Options / frame-ancestors denial: Teacher UI embeds this
+    // same-API document in a sandboxed iframe. Access is gated by embed token.
+    return res.status(200).send(fetched.html);
+  } catch (_error) {
+    return res
+      .status(500)
+      .type("text/plain")
+      .send("Unable to load original Sapling AI report.");
   }
 };

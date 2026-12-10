@@ -391,6 +391,44 @@ const teacherService = {
     }
   },
 
+  /** Teacher-owned proxy of genuine Sapling-hosted AI report HTML (never invents URLs). */
+  getAiDetectionOriginalReportHtml: async (id) => {
+    try {
+      const response = await api.get(
+        `/ai-detection/checks/${id}/original-report`
+      );
+      return { ...response.data, httpStatus: response.status };
+    } catch (error) {
+      if (error.response?.data) {
+        return {
+          ...error.response.data,
+          httpStatus: error.response.status,
+          thrown: true,
+        };
+      }
+      throw error;
+    }
+  },
+
+  /** Teacher-owned proxy of genuine Sapling-hosted plagiarism report HTML (never invents URLs). */
+  getPlagiarismOriginalReportHtml: async (id) => {
+    try {
+      const response = await api.get(
+        `/plagiarism/checks/${id}/original-report`
+      );
+      return { ...response.data, httpStatus: response.status };
+    } catch (error) {
+      if (error.response?.data) {
+        return {
+          ...error.response.data,
+          httpStatus: error.response.status,
+          thrown: true,
+        };
+      }
+      throw error;
+    }
+  },
+
   // Gemini AI evaluation history (existing Submission records — does not re-run Gemini).
   getEvaluationHistory: async (params = {}) => {
     const response = await api.get('/teacher/evaluation-history', { params });

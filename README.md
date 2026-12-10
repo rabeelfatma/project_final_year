@@ -78,7 +78,8 @@ Production merge (Logout header): `8e9f1c3` on `main`. Intended Vercel projects 
 - Unarchive Rule 2 (block when Active title already exists for same Teacher): **CODE COMPLETE** + **MOCK TESTED** (isolated suite); **ISOLATED INTEGRATION VERIFIED** via mocked HTTP API; live Teacher rename→retry **NOT TESTED** / **LIVE VERIFIED** pending. No global title unique index added.
 - LMS dashboard redesign (selection mode + AI question-file dialog, Review Publish buttons, Student My Assignments, directory avatar): **CODE COMPLETE** + isolated UI/auth tests; live click-through **NOT TESTED** / **LIVE VERIFIED** pending.
 - JWT malformed console spam: **CODE COMPLETE** (token normalize + Bearer extract before verify + 401 session clear); live three-role login **NOT TESTED**.
-- Sapling AI original hosted report (`create_report: true` → Teacher `openUrl` + in-app modal link): **CODE COMPLETE** + **MOCK TESTED** + **ISOLATED INTEGRATION VERIFIED** + **PROVIDER VERIFIED** + **LIVE VERIFIED** on isolated app (DB `quickcheck_hub_sapling_e2e_iso` only — never `quickcheck_rabeel_demo`; synthetic Teacher → Detection History → modal → Open Original Sapling Report; matching 58.2% AI hosted page; ownership 404; list API hid URLs; cleanup done). Shipped on `main` `ec6cb0a` to Vercel FE/BE Production (**deploy LIVE VERIFIED** for `/` + `/api/health` + Mongo auth-path). Production Vercel backend env currently lacks `SAPLING_API_KEY` / `AI_DETECTION_PROVIDER` / `PLAGIARISM_PROVIDER` names in `vercel env ls` — **do not add without operator approval**; Production Teacher Sapling re-check **NOT TESTED**. Hosted Sapling links are shareable by URL possession — not private.
+- Sapling AI original hosted report (`create_report: true` → Teacher `openUrl` + **Open Original Sapling AI Report**): **CODE COMPLETE** + **MOCK TESTED** + **ISOLATED INTEGRATION VERIFIED** + **PROVIDER VERIFIED** + **LIVE VERIFIED** (prior isolated run). Working AI hosted-report path preserved; QuickCheck-generated AI/Plagiarism PDF/Print/Share export actions removed from Teacher detection UI and DetectionReportModal (**CODE COMPLETE** + **MOCK TESTED**). In-app Sapling scores/evidence remain visible; QC PDFs are never labelled as Sapling reports.
+- Sapling Plagiarism original hosted report/PDF: **PROVIDER LIMITATION** — official docs (`/plagiarism`, `/file-plagiarism`) document no `create_report`, hosted `report.url`, or PDF endpoint; live `file-plagiarism` HTTP 200 returned similarity + sources and **no** report/url/pdf fields (**PROVIDER VERIFIED** absence). UI shows Sapling evidence only; no fake plagiarism report link. Draft Sapling Support ask prepared — **not sent** pending approval. Production Sapling env still missing on Vercel — do not add without approval.
 
 ### BLOCKED
 - Preview Mongo isolation vs Production DB `quickcheck_rabeel_demo` — **UNVERIFIED**.
@@ -87,9 +88,10 @@ Production merge (Logout header): `8e9f1c3` on `main`. Intended Vercel projects 
 - Changing Production `PASSWORD_RESET_FROM_EMAIL` (historically duke-associated) — needs separate approval.
 - Orphan Vercel project `frontend` CI noise — do not modify that project in-repo.
 - True visual preview for legacy `.ppt` / `.doc` / `.xls` and OpenDocument `.odp` / `.ods` — no safe in-browser engine; Download Original only.
+- Original Sapling Plagiarism hosted report/PDF — unsupported in current public API docs + live response; needs Sapling Support confirmation if any academic/enterprise enablement exists.
 
 ### NEXT
-1. Operator approval to add Production backend env names only (`AI_DETECTION_PROVIDER=sapling`, `PLAGIARISM_PROVIDER=sapling`, `SAPLING_API_KEY`) if live Sapling checks are required on Vercel; then optionally re-run one authorized non-student AI Detection Teacher click-through (one API credit).
+1. Approve (or reject) sending the drafted Sapling Support request asking whether any account/plan can enable a hosted Plagiarism report URL or PDF export comparable to AI Detector `create_report`.
 
 ### FUTURE
 - Replace non-desired Resend From domain after a verified sender is ready.

@@ -5,6 +5,7 @@
 const Submission = require("../models/Submission");
 const Assignment = require("../models/Assignment");
 const User = require("../models/User");
+const { isAllowedSaplingReportUrl } = require("./saplingHostedReport");
 
 function asPlain(doc) {
   if (!doc) return null;
@@ -211,6 +212,32 @@ function mapEvidencePassages(evidence) {
   return passages;
 }
 
+/** True when a passage has real provider text and/or navigable offsets. */
+function passageHasDisplayableEvidence(passage) {
+  if (!passage || typeof passage !== "object") return false;
+  const hasText =
+    (typeof passage.text === "string" && passage.text.trim()) ||
+    (typeof passage.sourceExcerpt === "string" &&
+      passage.sourceExcerpt.trim());
+  const hasOffsets =
+    Number.isFinite(Number(passage.start)) &&
+    Number.isFinite(Number(passage.end)) &&
+    Number(passage.end) > Number(passage.start);
+  return Boolean(hasText || hasOffsets);
+}
+
+/**
+ * Prefer durable row passages when they contain real evidence; otherwise rebuild
+ * from Sapling reportEvidence.sources[].spans. Never invents spans.
+ */
+function selectHighlightedPassages(rowPassages, evidenceBody) {
+  const fromRow = (Array.isArray(rowPassages) ? rowPassages : []).filter(
+    passageHasDisplayableEvidence
+  );
+  if (fromRow.length > 0) return fromRow;
+  return mapEvidencePassages(evidenceBody).filter(passageHasDisplayableEvidence);
+}
+
 /**
  * Load assignment / student / submission text for an ownership-scoped check.
  * Prefer denormalized check refs so metadata is not lost when answerText is empty
@@ -348,21 +375,106 @@ function buildAiReportLimitations(evidence, documentText, { legacyMissingEvidenc
   return limitations;
 }
 
+function resolveHostedOpenUrl(evidenceBody, meta) {
+  const candidates = [
+    evidenceBody?.hostedReport,
+    meta?.hostedReport,
+  ];
+  for (const hosted of candidates) {
+    if (!hosted || typeof hosted !== "object") continue;
+    const url = typeof hosted.url === "string" ? hosted.url.trim() : "";
+    if (isAllowedSaplingReportUrl(url)) return url;
+  }
+  return null;
+}
+
 function buildPlagiarismReportLimitations(
   evidence,
   passages,
   sources,
   documentText,
-  { legacyMissingEvidence = false } = {}
+  {
+    legacyMissingEvidence = false,
+    openUrl = null,
+    reportSkipReason = null,
+    hostedReportError = null,
+    searchCoverage = null,
+    similarityPercent = null,
+  } = {}
 ) {
   const limitations = [];
   limitations.push(
     "This report shows web-source similarity from the plagiarism provider. It is not peer-to-peer plagiarism against other students."
   );
+  if (openUrl) {
+    limitations.push(
+      "An original Sapling-hosted plagiarism report URL was returned by the provider and can be shown in-app when embeddable. Anyone with the provider link can also open it externally; it is not private to QuickCheck Hub. QuickCheck Hub does not generate Sapling PDF reports."
+    );
+  } else if (hostedReportError && typeof hostedReportError === "object") {
+    const status = hostedReportError.status != null ? `HTTP ${hostedReportError.status}` : "HTTP error";
+    const code = hostedReportError.code ? ` ${hostedReportError.code}` : "";
+    const msg = hostedReportError.message
+      ? String(hostedReportError.message).slice(0, 200)
+      : "unknown jsonParams option \"create_report\"";
+    limitations.push(
+      `Sapling rejected plagiarism create_report (${status}${code}): ${msg}. No original hosted plagiarism report URL was generated. QuickCheck Hub shows provider API evidence as a fallback and does not invent a Sapling report link or PDF.`
+    );
+  } else if (reportSkipReason) {
+    limitations.push(
+      `Sapling did not create a hosted plagiarism report (${reportSkipReason}). In-app similarity and sources still use stored Sapling API results when available. QuickCheck Hub does not invent a report URL.`
+    );
+  } else {
+    limitations.push(
+      "No original Sapling-hosted plagiarism report URL is stored for this check. QuickCheck Hub shows provider API evidence only and does not invent a Sapling plagiarism report link or PDF."
+    );
+  }
   if (legacyMissingEvidence) {
     limitations.push(
       "Detailed plagiarism evidence was not saved for this check. Re-run Plagiarism Check to persist matched sources and passage offsets."
     );
+  }
+  if (
+    similarityPercent != null &&
+    Number.isFinite(Number(similarityPercent)) &&
+    Number(similarityPercent) === 0
+  ) {
+    limitations.push(
+      "Provider overall web-source similarity is 0%. That is Sapling’s returned score for this submission, not a QuickCheck invention, and it is not proof that no plagiarism exists."
+    );
+  }
+  const coverage =
+    searchCoverage && typeof searchCoverage === "object" ? searchCoverage : null;
+  if (coverage) {
+    const status = String(coverage.status || "").toLowerCase();
+    const pagesFailed = Number(coverage.pages_failed);
+    const candidates = Number(coverage.candidate_urls);
+    const fetched = Number(coverage.pages_fetched);
+    const snippets = Number(coverage.snippet_fallbacks);
+    if (status === "partial" || (Number.isFinite(pagesFailed) && pagesFailed > 0)) {
+      limitations.push(
+        `Sapling search coverage is partial${
+          coverage.provider ? ` (provider: ${coverage.provider})` : ""
+        }: ${
+          Number.isFinite(fetched) ? fetched : "N/A"
+        } of ${
+          Number.isFinite(candidates) ? candidates : "N/A"
+        } candidate pages fetched; ${
+          Number.isFinite(pagesFailed) ? pagesFailed : "N/A"
+        } page fetches failed${
+          Number.isFinite(snippets) && snippets > 0
+            ? `; ${snippets} snippet fallback(s) used when sites blocked full-page fetch`
+            : ""
+        }. Partial coverage is a provider web-fetch limitation, not a QuickCheck mapping error.`
+      );
+    } else if (status === "skipped") {
+      limitations.push(
+        "Sapling search coverage status is skipped (text too short or lacked distinctive phrases)."
+      );
+    } else if (status === "failed") {
+      limitations.push(
+        "Sapling search coverage status is failed (web search could not complete for this check)."
+      );
+    }
   }
   if (!Array.isArray(sources) || sources.length === 0) {
     limitations.push("The provider did not return matched web sources for this check.");
@@ -385,16 +497,12 @@ function buildPlagiarismReportLimitations(
  * Never constructs URLs from ids.
  */
 function resolveAiHostedOpenUrl(evidenceBody, meta) {
-  const candidates = [
-    evidenceBody?.hostedReport,
-    meta?.hostedReport,
-  ];
-  for (const hosted of candidates) {
-    if (!hosted || typeof hosted !== "object") continue;
-    const url = typeof hosted.url === "string" ? hosted.url.trim() : "";
-    if (url && /^https:\/\//i.test(url)) return url;
-  }
-  return null;
+  return resolveHostedOpenUrl(evidenceBody, meta);
+}
+
+/** Plagiarism hosted URL — same HTTPS allowlist; never invents URLs. */
+function resolvePlagiarismHostedOpenUrl(evidenceBody, meta) {
+  return resolveHostedOpenUrl(evidenceBody, meta);
 }
 
 function buildAiDetailedReport({ row, evidence, context, fromCache }) {
@@ -442,11 +550,15 @@ function buildAiDetailedReport({ row, evidence, context, fromCache }) {
   });
   if (openUrl) {
     limitations.push(
-      "An original Sapling-hosted report link is available. Anyone who has that link can view it on Sapling; it is not private to QuickCheck Hub."
+      "An original Sapling-hosted AI report is available and can be shown in-app (Sapling HTML). Anyone with the provider link can also open it externally; it is not private to QuickCheck Hub. QuickCheck Hub does not generate Sapling PDF reports."
     );
   } else if (reportSkipReason) {
     limitations.push(
-      `Sapling did not create a hosted report (${reportSkipReason}). The in-app report still uses stored scores and evidence when available.`
+      `Sapling did not create a hosted AI report (${reportSkipReason}). In-app scores and evidence still use stored Sapling results when available. QuickCheck Hub does not invent a report URL.`
+    );
+  } else {
+    limitations.push(
+      "No original Sapling AI report URL is stored for this check. Re-run AI Detection when create_report is enabled to obtain one. QuickCheck Hub does not invent report URLs or Sapling PDFs."
     );
   }
 
@@ -511,12 +623,35 @@ function buildPlagiarismDetailedReport({ row, evidence, context, fromCache }) {
     : [];
   const matchedSources =
     rowSources.length > 0 ? rowSources : mapEvidenceSources(evidenceBody);
-  const highlightedPassages =
-    rowPassages.length > 0 ? rowPassages : mapEvidencePassages(evidenceBody);
+  // Sapling passage evidence lives in sources[].spans; rebuild when the row
+  // array is empty or only contains blank shells.
+  const highlightedPassages = selectHighlightedPassages(
+    rowPassages,
+    evidenceBody
+  );
+  const providerText = resolveProviderDocumentText(evidenceBody);
+  const sentenceText = reconstructTextFromSentences(evidenceBody?.sentences);
+  const passageFallbackText = (() => {
+    // Display-only join of real provider passage strings — never invents content.
+    if (!Array.isArray(highlightedPassages) || !highlightedPassages.length) {
+      return "";
+    }
+    return highlightedPassages
+      .map((p) =>
+        p && typeof p.text === "string" && p.text.trim()
+          ? p.text.trim()
+          : p && typeof p.sourceExcerpt === "string" && p.sourceExcerpt.trim()
+            ? p.sourceExcerpt.trim()
+            : ""
+      )
+      .filter(Boolean)
+      .join(" ");
+  })();
   const documentText =
-    resolveProviderDocumentText(evidenceBody) ||
-    reconstructTextFromSentences(evidenceBody?.sentences) ||
+    providerText ||
+    sentenceText ||
     ctx.submissionText ||
+    passageFallbackText ||
     "";
   const legacyMissingEvidence = !hasDetailedPlagiarismEvidence(evidenceBody, {
     ...plain,
@@ -545,6 +680,20 @@ function buildPlagiarismDetailedReport({ row, evidence, context, fromCache }) {
     providerCandidates[0] ||
     "none";
 
+  const openUrl = resolvePlagiarismHostedOpenUrl(evidenceBody, meta);
+  const reportSkipReason =
+    (typeof evidenceBody?.report_skip_reason === "string" &&
+      evidenceBody.report_skip_reason) ||
+    (typeof meta?.reportSkipReason === "string" && meta.reportSkipReason) ||
+    null;
+  const hostedReportError =
+    meta?.hostedReportError && typeof meta.hostedReportError === "object"
+      ? meta.hostedReportError
+      : evidenceBody?.hostedReportError &&
+          typeof evidenceBody.hostedReportError === "object"
+        ? evidenceBody.hostedReportError
+        : null;
+
   return {
     reportKind: "plagiarism",
     checkId: plain?._id || null,
@@ -559,31 +708,28 @@ function buildPlagiarismDetailedReport({ row, evidence, context, fromCache }) {
     submissionText: ctx.submissionText || "",
     documentText,
     textSource: (() => {
-      if (typeof evidenceBody?.text === "string" && evidenceBody.text.trim()) {
-        return "provider";
-      }
-      if (Array.isArray(evidenceBody?.sentences) && evidenceBody.sentences.length) {
-        return "provider_sentences";
-      }
+      if (providerText) return "provider";
+      if (sentenceText) return "provider_sentences";
       if (ctx.submissionText) return "submission_answer";
+      if (passageFallbackText) return "provider_passages";
       return "unavailable";
     })(),
     summary: {
       similarityPercent,
       plagiarismDetected:
         evidenceBody?.plagiarism_detected ?? meta.plagiarismDetected ?? null,
-      exactSimilarity:
-        evidenceBody?.exact_similarity != null
-          ? Number(evidenceBody.exact_similarity)
-          : null,
-      minorChangesSimilarity:
-        evidenceBody?.minor_changes_similarity != null
-          ? Number(evidenceBody.minor_changes_similarity)
-          : null,
+      exactSimilarity: toPercentFromFraction(evidenceBody?.exact_similarity),
+      minorChangesSimilarity: toPercentFromFraction(
+        evidenceBody?.minor_changes_similarity
+      ),
       matchedWords: evidenceBody?.matched_words ?? null,
       textWords: evidenceBody?.text_words ?? null,
       version: evidenceBody?.version ?? meta.version ?? null,
       matchCount: matchedSources.length || meta.matchCount || 0,
+      reportSkipReason,
+      hostedReportError,
+      createReportRequested: Boolean(meta?.createReportRequested),
+      createReportAccepted: Boolean(meta?.createReportAccepted),
     },
     matchedSources,
     highlightedPassages,
@@ -597,11 +743,23 @@ function buildPlagiarismDetailedReport({ row, evidence, context, fromCache }) {
       highlightedPassages,
       matchedSources,
       documentText,
-      { legacyMissingEvidence }
+      {
+        legacyMissingEvidence,
+        openUrl,
+        reportSkipReason,
+        hostedReportError,
+        searchCoverage:
+          evidenceBody?.search_coverage &&
+          typeof evidenceBody.search_coverage === "object"
+            ? evidenceBody.search_coverage
+            : null,
+        similarityPercent,
+      }
     ),
     evidenceFromCache: Boolean(fromCache),
     evidencePersisted: Boolean(asEvidenceObject(plain?.reportEvidence)),
-    openUrl: null,
+    // Only a real Sapling https URL — never constructed from report id.
+    openUrl,
     downloadUrl: null,
   };
 }
@@ -620,4 +778,5 @@ module.exports = {
   mapEvidenceSources,
   mapEvidencePassages,
   resolveAiHostedOpenUrl,
+  resolvePlagiarismHostedOpenUrl,
 };

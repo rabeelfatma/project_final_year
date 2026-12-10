@@ -318,17 +318,34 @@ describe("Sapling adapters (isolated mocks)", () => {
       result.highlightedPassages[0].text,
       "is a system of biological processes"
     );
+    // create_report accepted (mock 200) but no report object → honest skip reason.
     assert.equal(result.report?.hostedReport, undefined);
-    assert.equal(result.providerMeta?.hostedReport, undefined);
+    assert.equal(result.providerMeta?.hostedReport, null);
+    assert.equal(result.providerMeta?.createReportRequested, true);
+    assert.equal(result.providerMeta?.reportSkipReason, "no_hosted_report_in_response");
   });
 
-  it("Plagiarism request never sends create_report", async () => {
-    let capturedJsonParams = null;
+  it("Plagiarism requests create_report:true then retries without it on 400", async () => {
+    const capturedParams = [];
     globalThis.fetch = mock.fn(async (_url, options) => {
+      let jsonParams = null;
       for (const [key, value] of options.body.entries()) {
         if (key === "jsonParams") {
-          capturedJsonParams = JSON.parse(String(value));
+          jsonParams = JSON.parse(String(value));
         }
+      }
+      capturedParams.push(jsonParams);
+      if (jsonParams?.create_report === true) {
+        return {
+          ok: false,
+          status: 400,
+          async text() {
+            return JSON.stringify({
+              code: "INVALID_REQUEST",
+              msg: 'Invalid argument: unknown jsonParams option "create_report".',
+            });
+          },
+        };
       }
       return {
         ok: true,
@@ -344,12 +361,59 @@ describe("Sapling adapters (isolated mocks)", () => {
     });
     const adapter = loadFresh("services/plagiarism/saplingAdapter.js");
     adapter._clearReportCacheForTests();
-    await adapter.createSubmission(
+    const result = await adapter.createSubmission(
       { submission: sampleSubmission, mode: "external_sources" },
       env
     );
-    assert.ok(capturedJsonParams == null || capturedJsonParams.create_report == null);
-    assert.notEqual(capturedJsonParams?.create_report, true);
+    assert.equal(capturedParams.length, 2);
+    assert.equal(capturedParams[0].create_report, true);
+    assert.equal(capturedParams[1].create_report, undefined);
+    assert.equal(result.status, "completed");
+    assert.equal(result.similarityPercent, 2);
+    assert.equal(result.providerMeta.hostedReport, null);
+    assert.equal(result.providerMeta.createReportAccepted, false);
+    assert.match(String(result.providerMeta.reportSkipReason), /create_report_rejected/);
+    assert.equal(result.providerMeta.hostedReportError.status, 400);
+    assert.match(
+      String(result.providerMeta.hostedReportError.message),
+      /create_report/
+    );
+  });
+
+  it("Plagiarism persists hostedReport when Sapling returns a genuine report URL", async () => {
+    globalThis.fetch = mock.fn(async () => ({
+      ok: true,
+      status: 200,
+      async text() {
+        return JSON.stringify({
+          plagiarism_detected: true,
+          similarity: 0.5,
+          sources: [],
+          report: {
+            id: "plag_rpt_1",
+            url: "https://sapling.ai/report/plag_rpt_1",
+            shared_at: "2026-04-01T00:00:00Z",
+            expires_at: null,
+            extra_secret: "omit-me",
+          },
+        });
+      },
+    }));
+    const adapter = loadFresh("services/plagiarism/saplingAdapter.js");
+    adapter._clearReportCacheForTests();
+    const result = await adapter.createSubmission(
+      { submission: sampleSubmission, mode: "external_sources" },
+      env
+    );
+    assert.deepEqual(result.report.hostedReport, {
+      id: "plag_rpt_1",
+      url: "https://sapling.ai/report/plag_rpt_1",
+      shared_at: "2026-04-01T00:00:00Z",
+      expires_at: null,
+    });
+    assert.equal(result.report.hostedReport.extra_secret, undefined);
+    assert.deepEqual(result.providerMeta.hostedReport, result.report.hostedReport);
+    assert.equal(result.providerMeta.createReportAccepted, true);
   });
 
   it("rejects student_paper_repository for Sapling plagiarism", async () => {

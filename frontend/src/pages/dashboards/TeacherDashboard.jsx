@@ -82,13 +82,7 @@ import {
   SAPLING_DETECTION_EXTENSIONS,
   saplingSupportedExtensionsLabel,
 } from '../../utils/saplingDetectionSelection';
-import {
-  downloadDetectionReportPdf,
-  printDetectionReport,
-  shareDetectionReport,
-  formatPercentDisplay,
-  buildDetectionReportModel,
-} from '../../utils/detectionReportExport';
+import { formatPercentDisplay } from '../../utils/detectionReportExport';
 import {
   extractDetailedDetectionReport,
   hydrateDetailedDetectionReportFromCheck,
@@ -200,7 +194,6 @@ export default function TeacherDashboard() {
   const [savingEval, setSavingEval]             = useState(false);
   const [reviewContent, setReviewContent]       = useState({ loading: false, text: '', strengths: [], improvements: [] });
   const [reviewExportBusy, setReviewExportBusy] = useState('');
-  const [detectionReportPrompt, setDetectionReportPrompt] = useState(null);
   const [detectionReportViewer, setDetectionReportViewer] = useState({
     open: false,
     loading: false,
@@ -1358,12 +1351,13 @@ export default function TeacherDashboard() {
     const wantAi = kind === 'ai' || kind === 'ai_detection';
     const wantPlag = kind === 'plagiarism' || kind === 'plagiarism_check';
 
-    // Combined history "View Report" opens the available detailed report
-    // (prefer AI when both exist; otherwise whichever check is present).
+    // Combined "View Sapling Results": prefer plagiarism when present so
+    // structured Sapling API evidence is not skipped by the AI original-only modal.
+    // Dedicated AI Report / Plagiarism Report buttons still open the requested kind.
     let resolvedKind = wantAi ? 'ai' : wantPlag ? 'plagiarism' : 'ai';
     if (kind === 'combined') {
-      if (resolveDetectionCheckId(row, 'ai')) resolvedKind = 'ai';
-      else if (resolveDetectionCheckId(row, 'plagiarism')) resolvedKind = 'plagiarism';
+      if (resolveDetectionCheckId(row, 'plagiarism')) resolvedKind = 'plagiarism';
+      else if (resolveDetectionCheckId(row, 'ai')) resolvedKind = 'ai';
       else {
         // Never use a summary browser alert for report viewing.
         setDetectionReportViewer({
@@ -1465,61 +1459,6 @@ export default function TeacherDashboard() {
     }
   };
 
-  const detectionReportAvailability = (row) => ({
-    ai: Boolean(row?.aiRow || row?.aiDetectionCheckId),
-    plagiarism: Boolean(row?.plagiarismRow || row?.plagiarismCheckId),
-  });
-
-  const requestDetectionReportAction = (action, row) => {
-    if (!row) {
-      alert('No detection report is available for this assignment.');
-      return;
-    }
-    const availability = detectionReportAvailability(row);
-    if (!availability.ai && !availability.plagiarism) {
-      alert('No AI Detection or Plagiarism report data is available yet for this item.');
-      return;
-    }
-    setDetectionReportPrompt({ action, row, availability });
-  };
-
-  const runDetectionReportAction = async (reportKind) => {
-    const prompt = detectionReportPrompt;
-    if (!prompt?.row || !prompt?.action) return;
-    const availability = prompt.availability || detectionReportAvailability(prompt.row);
-    if (reportKind === 'ai' && !availability.ai) {
-      alert('AI Detection report data is not available for this item.');
-      return;
-    }
-    if (reportKind === 'plagiarism' && !availability.plagiarism) {
-      alert('Plagiarism report data is not available for this item.');
-      return;
-    }
-    if (reportKind === 'combined' && !(availability.ai && availability.plagiarism)) {
-      alert('Both AI Detection and Plagiarism reports are required for the combined output. One or both are unavailable.');
-      return;
-    }
-
-    setDetectionReportPrompt(null);
-    try {
-      if (prompt.action === 'pdf') {
-        await downloadDetectionReportPdf(prompt.row, reportKind);
-      } else if (prompt.action === 'print') {
-        printDetectionReport(prompt.row, reportKind);
-      } else if (prompt.action === 'share') {
-        const result = await shareDetectionReport(prompt.row, reportKind);
-        if (result?.toast === 'error') alert(result.message || 'Sharing failed.');
-        else if (result?.toast === 'info' && result.message) alert(result.message);
-      }
-    } catch (err) {
-      alert(err?.message || 'Unable to complete the report action.');
-    }
-  };
-
-  const handleDetectionPdf = (row) => requestDetectionReportAction('pdf', row);
-  const handleDetectionPrint = (row) => requestDetectionReportAction('print', row);
-  const handleDetectionShare = (row) => requestDetectionReportAction('share', row);
-
   const buildSendItemsFromRows = (rows, reportType) => {
     return (Array.isArray(rows) ? rows : [])
       .map((row) => {
@@ -1560,10 +1499,10 @@ export default function TeacherDashboard() {
     }
     const typeLabel =
       reportType === 'ai'
-        ? 'AI Reports'
+        ? 'AI score notifications'
         : reportType === 'plagiarism'
-          ? 'Plagiarism Reports'
-          : 'Combined Reports';
+          ? 'Plagiarism score notifications'
+          : 'Combined score notifications';
     const recipients = [
       ...new Set(
         (rows || [])
@@ -1572,12 +1511,12 @@ export default function TeacherDashboard() {
       ),
     ];
     setConfirmState({
-      title: `Send ${typeLabel}?`,
-      description: `Send ${items.length} ${typeLabel.toLowerCase()} to the selected student(s). Only existing owned reports will be sent.`,
+      title: `Notify students (${typeLabel})?`,
+      description: `Send ${items.length} in-app/email score notification(s) to the selected student(s). This does not attach a QuickCheck-generated Sapling PDF.`,
       detail: recipients.length
         ? `Recipients: ${recipients.slice(0, 8).join(', ')}${recipients.length > 8 ? '…' : ''}`
-        : `${items.length} report(s)`,
-      confirmLabel: 'Send Reports',
+        : `${items.length} notification(s)`,
+      confirmLabel: 'Notify Students',
       cancelLabel: 'Cancel',
       onConfirm: async () => {
         if (sendingDetectionReports) return;
@@ -3973,25 +3912,12 @@ export default function TeacherDashboard() {
                               buttonLabel={<MoreHorizontal size={16} aria-hidden="true" />}
                               items={[
                                 {
-                                  id: `share-${assignmentId}-${submissionId}`,
-                                  label: 'Share Report',
-                                  icon: <Share2 size={14} />,
+                                  id: `view-${assignmentId}-${submissionId}`,
+                                  label: 'View Sapling Results',
+                                  icon: <Eye size={14} />,
                                   disabled: !(hasAiReport || hasPlagReport),
-                                  onSelect: () => handleDetectionShare(mergedRow),
-                                },
-                                {
-                                  id: `pdf-${assignmentId}-${submissionId}`,
-                                  label: 'Download Report (PDF)',
-                                  icon: <Download size={14} />,
-                                  disabled: !(hasAiReport || hasPlagReport),
-                                  onSelect: () => handleDetectionPdf(mergedRow),
-                                },
-                                {
-                                  id: `print-${assignmentId}-${submissionId}`,
-                                  label: 'Print Report',
-                                  icon: <Printer size={14} />,
-                                  disabled: !(hasAiReport || hasPlagReport),
-                                  onSelect: () => handleDetectionPrint(mergedRow),
+                                  onSelect: () =>
+                                    viewDetectionReportDetails(mergedRow, 'combined'),
                                 },
                                 {
                                   id: `content-check-delete-${assignmentId}-${submissionId}`,
@@ -4079,13 +4005,13 @@ export default function TeacherDashboard() {
                   Refresh
                 </button>
                 <OverflowMenu
-                  label="Send selected detection reports"
-                  buttonLabel={sendingDetectionReports ? 'Sending…' : 'Send Report'}
+                  label="Notify students of detection scores"
+                  buttonLabel={sendingDetectionReports ? 'Sending…' : 'Notify Students'}
                   disabled={sendingDetectionReports || !contentHistorySelectedIds.length}
                   items={[
                     {
                       id: 'hist-send-ai',
-                      label: 'Send AI Reports',
+                      label: 'Notify AI scores',
                       icon: <Send size={14} />,
                       onSelect: () =>
                         confirmAndSendDetectionReports(
@@ -4097,7 +4023,7 @@ export default function TeacherDashboard() {
                     },
                     {
                       id: 'hist-send-plag',
-                      label: 'Send Plagiarism Reports',
+                      label: 'Notify Plagiarism scores',
                       icon: <Send size={14} />,
                       onSelect: () =>
                         confirmAndSendDetectionReports(
@@ -4109,7 +4035,7 @@ export default function TeacherDashboard() {
                     },
                     {
                       id: 'hist-send-combined',
-                      label: 'Send Combined Reports',
+                      label: 'Notify Combined scores',
                       icon: <Send size={14} />,
                       onSelect: () =>
                         confirmAndSendDetectionReports(
@@ -4314,42 +4240,21 @@ export default function TeacherDashboard() {
                               items={[
                                 {
                                   id: `hist-view-${row.id}`,
-                                  label: 'View Report',
+                                  label: 'View Sapling Results',
                                   icon: <Eye size={14} />,
                                   disabled: !hasAny,
                                   onSelect: () => viewDetectionReportDetails(row, 'combined'),
                                 },
                                 {
-                                  id: `hist-pdf-${row.id}`,
-                                  label: 'Download PDF',
-                                  icon: <Download size={14} />,
-                                  disabled: !hasAny,
-                                  onSelect: () => handleDetectionPdf(row),
-                                },
-                                {
-                                  id: `hist-print-${row.id}`,
-                                  label: 'Print',
-                                  icon: <Printer size={14} />,
-                                  disabled: !hasAny,
-                                  onSelect: () => handleDetectionPrint(row),
-                                },
-                                {
-                                  id: `hist-share-${row.id}`,
-                                  label: 'Share',
-                                  icon: <Share2 size={14} />,
-                                  disabled: !hasAny,
-                                  onSelect: () => handleDetectionShare(row),
-                                },
-                                {
                                   id: `hist-send-ai-${row.id}`,
-                                  label: 'Send AI Report',
+                                  label: 'Notify Student (AI scores)',
                                   icon: <Send size={14} />,
                                   disabled: !row.aiRow,
                                   onSelect: () => confirmAndSendDetectionReports('ai', [row]),
                                 },
                                 {
                                   id: `hist-send-plag-${row.id}`,
-                                  label: 'Send Plagiarism Report',
+                                  label: 'Notify Student (Plagiarism scores)',
                                   icon: <Send size={14} />,
                                   disabled: !row.plagiarismRow,
                                   onSelect: () =>
@@ -4357,22 +4262,11 @@ export default function TeacherDashboard() {
                                 },
                                 {
                                   id: `hist-send-combined-${row.id}`,
-                                  label: 'Send Combined Report',
+                                  label: 'Notify Student (Combined scores)',
                                   icon: <Send size={14} />,
                                   disabled: !(row.aiRow && row.plagiarismRow),
                                   onSelect: () =>
                                     confirmAndSendDetectionReports('combined', [row]),
-                                },
-                                {
-                                  id: `hist-provider-${row.id}`,
-                                  label: 'Open Provider Report',
-                                  icon: <ExternalLink size={14} />,
-                                  disabled: !(
-                                    row.plagiarismRow?.reportAvailable &&
-                                    row.plagiarismRow?.status === 'completed'
-                                  ),
-                                  onSelect: () =>
-                                    handleOpenProviderReport(row.plagiarismRow),
                                 },
                               ]}
                             />
@@ -4722,68 +4616,6 @@ export default function TeacherDashboard() {
         report={detectionReportViewer.report}
         onClose={closeDetectionReportViewer}
       />
-
-      {detectionReportPrompt ? (
-        <div
-          className="qc-modal-backdrop qc-modal-backdrop--elevated"
-          role="presentation"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) setDetectionReportPrompt(null);
-          }}
-        >
-          <div
-            className="qc-modal qc-confirm-dialog qc-detection-report-prompt"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="qc-detection-report-prompt-title"
-          >
-            <h3 id="qc-detection-report-prompt-title" className="qc-confirm-dialog__title">
-              Which report would you like to use?
-            </h3>
-            <p className="qc-confirm-dialog__description">
-              Choose the report type for{' '}
-              {detectionReportPrompt.action === 'pdf'
-                ? 'Download PDF'
-                : detectionReportPrompt.action === 'print'
-                  ? 'Print'
-                  : 'Share'}
-              .
-            </p>
-            <div className="qc-detection-report-prompt__choices">
-              <button
-                type="button"
-                className="qc-btn qc-btn-primary"
-                onClick={() => runDetectionReportAction('ai')}
-              >
-                AI Detection Report
-              </button>
-              <button
-                type="button"
-                className="qc-btn qc-btn-primary"
-                onClick={() => runDetectionReportAction('plagiarism')}
-              >
-                Plagiarism Report
-              </button>
-              <button
-                type="button"
-                className="qc-btn qc-btn-primary"
-                onClick={() => runDetectionReportAction('combined')}
-              >
-                Both Reports
-              </button>
-            </div>
-            <div className="qc-confirm-dialog__actions">
-              <button
-                type="button"
-                className="qc-btn qc-btn-secondary"
-                onClick={() => setDetectionReportPrompt(null)}
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
 
       {aiQuestionFilePrompt?.open && (
         <div

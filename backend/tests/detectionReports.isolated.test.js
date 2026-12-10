@@ -40,12 +40,16 @@ describe("Detection report send API (isolated)", () => {
     assert.match(dash, /Detection History/);
     assert.doesNotMatch(dash, /label=["']Content Check["']/);
     assert.doesNotMatch(dash, /AI Evaluation History/);
-    assert.match(dash, /Send AI Reports/);
-    assert.match(dash, /Send Plagiarism Reports/);
-    assert.match(dash, /Send Combined Reports/);
-    assert.match(dash, /downloadDetectionReportPdf/);
-    assert.match(dash, /printDetectionReport/);
-    assert.match(dash, /shareDetectionReport/);
+    assert.match(dash, /confirmAndSendDetectionReports/);
+    assert.match(dash, /AI score notifications/);
+    assert.match(dash, /Plagiarism score notifications/);
+    assert.match(dash, /Combined score notifications/);
+    // QC-generated detection PDF / Print / Share removed — original Sapling only.
+    assert.doesNotMatch(dash, /downloadDetectionReportPdf/);
+    assert.doesNotMatch(dash, /printDetectionReport/);
+    assert.doesNotMatch(dash, /shareDetectionReport/);
     assert.match(service, /detection-reports\/send/);
+    assert.match(service, /getAiDetectionOriginalReportHtml/);
+    assert.match(service, /original-report/);
   });
 });
