@@ -78,7 +78,7 @@ Production merge (Logout header): `8e9f1c3` on `main`. Intended Vercel projects 
 - Unarchive Rule 2 (block when Active title already exists for same Teacher): **CODE COMPLETE** + **MOCK TESTED** (isolated suite); **ISOLATED INTEGRATION VERIFIED** via mocked HTTP API; live Teacher rename→retry **NOT TESTED** / **LIVE VERIFIED** pending. No global title unique index added.
 - LMS dashboard redesign (selection mode + AI question-file dialog, Review Publish buttons, Student My Assignments, directory avatar): **CODE COMPLETE** + isolated UI/auth tests; live click-through **NOT TESTED** / **LIVE VERIFIED** pending.
 - JWT malformed console spam: **CODE COMPLETE** (token normalize + Bearer extract before verify + 401 session clear); live three-role login **NOT TESTED**.
-- Sapling AI original hosted report (`create_report: true` → Teacher `openUrl` + in-app modal link): **CODE COMPLETE** + **MOCK TESTED** + **ISOLATED INTEGRATION VERIFIED** + **PROVIDER VERIFIED** + **LIVE VERIFIED** (isolated DB `quickcheck_hub_sapling_e2e_iso` only — never `quickcheck_rabeel_demo`; synthetic Teacher login → Detection History → AI Detection Report modal → Open Original Sapling Report; Sapling hosted page showed matching 58.2% AI; ownership 404 for other Teacher; list API hid hosted URLs; synthetic records cleaned up). Exact Sapling credit units **unknown** (≥2 AI detect calls across verification). Hosted Sapling links are shareable by URL possession — not private; Teacher-only exposure in QuickCheck Hub. Plagiarism remains structured evidence only. Production Teacher click-through on the live Vercel site **NOT TESTED** in this release (requires authorized non-student re-check after deploy).
+- Sapling AI original hosted report (`create_report: true` → Teacher `openUrl` + in-app modal link): **CODE COMPLETE** + **MOCK TESTED** + **ISOLATED INTEGRATION VERIFIED** + **PROVIDER VERIFIED** + **LIVE VERIFIED** on isolated app (DB `quickcheck_hub_sapling_e2e_iso` only — never `quickcheck_rabeel_demo`; synthetic Teacher → Detection History → modal → Open Original Sapling Report; matching 58.2% AI hosted page; ownership 404; list API hid URLs; cleanup done). Shipped on `main` `ec6cb0a` to Vercel FE/BE Production (**deploy LIVE VERIFIED** for `/` + `/api/health` + Mongo auth-path). Production Vercel backend env currently lacks `SAPLING_API_KEY` / `AI_DETECTION_PROVIDER` / `PLAGIARISM_PROVIDER` names in `vercel env ls` — **do not add without operator approval**; Production Teacher Sapling re-check **NOT TESTED**. Hosted Sapling links are shareable by URL possession — not private.
 
 ### BLOCKED
 - Preview Mongo isolation vs Production DB `quickcheck_rabeel_demo` — **UNVERIFIED**.
@@ -89,7 +89,7 @@ Production merge (Logout header): `8e9f1c3` on `main`. Intended Vercel projects 
 - True visual preview for legacy `.ppt` / `.doc` / `.xls` and OpenDocument `.odp` / `.ods` — no safe in-browser engine; Download Original only.
 
 ### NEXT
-1. After this release reaches Production, optionally re-run one authorized non-student AI Detection check on the live Teacher Dashboard and confirm the deployed modal’s “Open Original Sapling Report” link (expects one additional API credit).
+1. Operator approval to add Production backend env names only (`AI_DETECTION_PROVIDER=sapling`, `PLAGIARISM_PROVIDER=sapling`, `SAPLING_API_KEY`) if live Sapling checks are required on Vercel; then optionally re-run one authorized non-student AI Detection Teacher click-through (one API credit).
 
 ### FUTURE
 - Replace non-desired Resend From domain after a verified sender is ready.
