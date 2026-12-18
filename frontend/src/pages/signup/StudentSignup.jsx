@@ -11,6 +11,7 @@ import {
   PASSWORD_HINT,
 } from "../../utils/validators";
 import { getApiBaseUrl } from "../../utils/apiBase";
+import "../../styles/borderOnlyHover.css";
 
 export default function StudentSignup() {
   const navigate = useNavigate();
@@ -130,6 +131,7 @@ export default function StudentSignup() {
             placeholder="Full Name"
             value={form.name}
             onChange={handleChange}
+            className="auth-field"
           />
 
           <InputField
@@ -137,6 +139,7 @@ export default function StudentSignup() {
             placeholder="Email Address"
             value={form.email}
             onChange={handleChange}
+            className="auth-field"
           />
 
           <div className="relative">
@@ -146,6 +149,7 @@ export default function StudentSignup() {
               placeholder="Password"
               value={form.password}
               onChange={handleChange}
+              className="auth-field"
             />
             <span
               onClick={() => setShowPassword(!showPassword)}
@@ -162,6 +166,7 @@ export default function StudentSignup() {
             value={form.confirmPassword}
             onChange={handleChange}
             autoComplete="new-password"
+            className="auth-field"
           />
 
           <div className="flex flex-col gap-1">
@@ -172,7 +177,8 @@ export default function StudentSignup() {
               name="department"
               value={form.department}
               onChange={handleChange}
-              className="w-full p-4 rounded-2xl text-slate-300 border" style={{ background: "var(--input-bg)", borderColor: "var(--border)", color: "var(--text-secondary)" }}
+              className="auth-field w-full p-4 rounded-2xl text-slate-300 border"
+              style={{ background: "var(--input-bg)", color: "var(--text-secondary)" }}
             >
               <option value="CS">Computer Science (CS)</option>
               <option value="SE">Software Engineering (SE)</option>
@@ -187,7 +193,8 @@ export default function StudentSignup() {
               name="program"
               value={form.program}
               onChange={handleChange}
-              className="w-full p-4 rounded-2xl text-slate-300 border" style={{ background: "var(--input-bg)", borderColor: "var(--border)", color: "var(--text-secondary)" }}
+              className="auth-field w-full p-4 rounded-2xl text-slate-300 border"
+              style={{ background: "var(--input-bg)", color: "var(--text-secondary)" }}
             >
               <option value="Computer Science">BS Computer Science</option>
               <option value="Software Engineering">BS Software Engineering</option>
@@ -197,7 +204,7 @@ export default function StudentSignup() {
           <Button
             text={loading ? "Generating Registration ID..." : "ADD STUDENT"}
             type="submit"
-            className="w-full bg-sky-500 hover:bg-sky-400 text-black font-black py-4 rounded-2xl mt-4"
+            className="auth-field w-full bg-sky-500 text-black font-black py-4 rounded-2xl mt-4"
           />
         </div>
 

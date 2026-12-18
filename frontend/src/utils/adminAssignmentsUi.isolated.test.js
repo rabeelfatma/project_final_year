@@ -43,9 +43,20 @@ describe("Admin Assignments compact UI", () => {
     expect(adminDash).toContain("adminAssignmentSelectMode");
     expect(adminDash).toContain("onDoubleClick");
     expect(adminDash).toContain("Exit Selection Mode");
-    expect(adminDash).toContain("Double-click a row to enter selection mode");
+    // Instruction copy removed; double-click handlers remain.
+    expect(adminDash).not.toContain("Double-click a row to enter selection mode");
+    expect(adminDash).not.toContain("Double-click the table header");
     expect(adminDash).toMatch(
       /adminAssignmentSelectMode \? \([\s\S]*Select All[\s\S]*\) : null/
+    );
+  });
+
+  it("admin table wraps use border-only hover accent", () => {
+    expect(css).toMatch(
+      /\.qc-admin-dashboard \.qc-table-wrap:hover\s*\{[^}]*border-color:\s*var\(--accent\)/s
+    );
+    expect(css).toMatch(
+      /\.qc-admin-dashboard \.qc-table-wrap:hover\s*\{[^}]*background:\s*var\(--surface\)/s
     );
   });
 
@@ -75,17 +86,23 @@ describe("Admin Assignments compact UI", () => {
     expect(adminDash).toContain("qc-table-wrap--assignments");
   });
 
-  it("shows full Department and Program names with wrap (no ellipsis)", () => {
+  it("keeps equal-height assignment rows with truncated Department/Program text", () => {
     expect(adminDash).toContain("qc-admin-col-department");
     expect(adminDash).toContain("qc-admin-col-program");
     expect(adminDash).toContain("qc-admin-cell-text--wrap");
     expect(css).toMatch(/\.qc-admin-col-department[\s\S]*?width:\s*28%/);
     expect(css).toMatch(/\.qc-admin-col-program[\s\S]*?width:\s*30%/);
     expect(css).toMatch(
-      /\.qc-admin-cell-text--wrap[\s\S]*?white-space:\s*normal/
+      /\.qc-admin-assignments-table\s+\.qc-admin-cell-text--wrap[\s\S]*?white-space:\s*nowrap/
     );
     expect(css).toMatch(
-      /\.qc-admin-cell-text--wrap[\s\S]*?text-overflow:\s*clip/
+      /\.qc-admin-assignments-table\s+\.qc-admin-cell-text--wrap[\s\S]*?text-overflow:\s*ellipsis/
+    );
+    expect(css).toMatch(
+      /\.qc-admin-assignments-table tbody tr\.qc-admin-assignment-row\s*\{[^}]*height:\s*3\.25rem/s
+    );
+    expect(css).toMatch(
+      /\.qc-admin-assignments-table tbody tr\.qc-admin-assignment-row:hover[\s\S]*?outline-color:\s*var\(--accent\)/
     );
     expect(css).toMatch(/table-layout:\s*fixed/);
     expect(css).toMatch(
@@ -93,6 +110,23 @@ describe("Admin Assignments compact UI", () => {
     );
     expect(css).toMatch(
       /\.qc-admin-assignments-table\s*\{[\s\S]*?min-width:\s*0;/
+    );
+  });
+
+  it("registration rows stay equal height and use accent border hover only", () => {
+    expect(adminDash).toContain("qc-admin-registration-row");
+    expect(adminDash).toContain("qc-admin-reg-cell");
+    expect(css).toMatch(
+      /\.qc-table--registration tbody tr:not\(\.qc-table-empty\)\s*\{[^}]*height:\s*3\.35rem/s
+    );
+    expect(css).toMatch(
+      /\.qc-table--registration tbody tr:hover:not\(\.qc-table-empty\)[\s\S]*?outline-color:\s*var\(--accent\)/
+    );
+    expect(css).toMatch(
+      /\.qc-table--registration tbody tr:hover:not\(\.qc-table-empty\)[\s\S]*?background:\s*transparent/
+    );
+    expect(css).toMatch(
+      /\.qc-table--registration tbody tr:focus-within:not\(\.qc-table-empty\):not\(:hover\)[\s\S]*?outline-color:\s*transparent/
     );
   });
 });

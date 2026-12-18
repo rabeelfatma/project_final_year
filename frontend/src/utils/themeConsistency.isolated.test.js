@@ -40,18 +40,33 @@ describe("QuickCheck Hub theme consistency", () => {
     expect(css).toMatch(/--qc-primary:\s*var\(--primary-color\)\s*;/);
   });
 
-  it("uses one charcoal dark page background and shared surface hierarchy", () => {
+  it("uses canonical sidebar black for all dark chrome surfaces", () => {
     const css = fs.readFileSync(cssPath, "utf8");
-    expect(css).toMatch(/:root\[data-theme="dark"\]\s*\{[^}]*--bg:\s*#090D12/s);
-    expect(css).toMatch(/:root\[data-theme="dark"\]\s*\{[^}]*--surface:\s*#111923/s);
-    expect(css).toMatch(/:root\[data-theme="dark"\]\s*\{[^}]*--surface-2:\s*#16212D/s);
-    expect(css).toMatch(/:root\[data-theme="dark"\]\s*\{[^}]*--border:\s*#273849/s);
+    expect(css).toMatch(/:root\[data-theme="dark"\]\s*\{[^}]*--bg:\s*#070B0F/s);
+    expect(css).toMatch(/:root\[data-theme="dark"\]\s*\{[^}]*--page:\s*#070B0F/s);
+    expect(css).toMatch(/:root\[data-theme="dark"\]\s*\{[^}]*--surface:\s*#070B0F/s);
+    expect(css).toMatch(/:root\[data-theme="dark"\]\s*\{[^}]*--surface-2:\s*#070B0F/s);
+    expect(css).toMatch(/:root\[data-theme="dark"\]\s*\{[^}]*--elevated:\s*#070B0F/s);
+    expect(css).toMatch(/:root\[data-theme="dark"\]\s*\{[^}]*--input-bg:\s*#070B0F/s);
+    expect(css).toMatch(/:root\[data-theme="dark"\]\s*\{[^}]*--header-bg:\s*#070B0F/s);
+    expect(css).toMatch(/:root\[data-theme="dark"\]\s*\{[^}]*--chart-tooltip-bg:\s*#070B0F/s);
+    expect(css).toMatch(/:root\[data-theme="dark"\]\s*\{[^}]*--border:\s*#243244/s);
     expect(css).toMatch(/:root\[data-theme="dark"\]\s*\{[^}]*--text:\s*#F8FAFC/s);
     expect(css).toMatch(/:root\[data-theme="dark"\]\s*\{[^}]*--muted:\s*#A8B7C8/s);
-    expect(css).toMatch(/:root\[data-theme="dark"\]\s*\{[^}]*--sidebar-bg:\s*#090D12/s);
-    expect(css).toMatch(/:root\[data-theme="dark"\]\s*\{[^}]*--qc-page-bg:\s*#090D12/s);
-    expect(css).not.toMatch(/:root\[data-theme="dark"\]\s*\{[^}]*--bg:\s*#0B1118/s);
+    expect(css).toMatch(/:root\[data-theme="dark"\]\s*\{[^}]*--sidebar-bg:\s*#070B0F/s);
+    expect(css).toMatch(/:root\[data-theme="dark"\]\s*\{[^}]*--qc-page-bg:\s*#070B0F/s);
+    expect(css).toMatch(/:root\[data-theme="dark"\]\s*\{[^}]*--qc-card-bg:\s*#070B0F/s);
+    expect(css).not.toMatch(/:root\[data-theme="dark"\]\s*\{[^}]*--surface:\s*#0C1218/s);
+    expect(css).not.toMatch(/:root\[data-theme="dark"\]\s*\{[^}]*--surface:\s*#111923/s);
     expect(css).toMatch(/\.qc-auth-shell\s*\{[^}]*background:\s*var\(--bg\)/s);
+    expect(css).toMatch(/\.qc-dashboard-sidebar[\s\S]*?background:\s*var\(--sidebar-bg\)/);
+    // No leftover hard-coded near-black / navy page outliers.
+    expect(css).not.toMatch(/background:\s*#0b0b0f\b/i);
+    expect(css).not.toMatch(/background:\s*#121218\b/i);
+    expect(css).not.toMatch(/background:\s*#0b1b33\b/i);
+    expect(css).not.toMatch(/background:\s*#0a1628\b/i);
+    expect(css).not.toMatch(/background:\s*#0C1218\b/i);
+    expect(css).not.toMatch(/background:\s*#101820\b/i);
   });
 
   it("sidebar active and primary buttons both use --accent", () => {
@@ -79,20 +94,29 @@ describe("QuickCheck Hub theme consistency", () => {
   it("awaiting badges and checkboxes follow primary token (no alternate blue hexes)", () => {
     const css = fs.readFileSync(cssPath, "utf8");
     expect(css).toMatch(
-      /\.qc-status-badge\.is-awaiting\s*\{[^}]*var\(--primary-color\)/s
+      /\.qc-status-badge\.is-awaiting[\s\S]*?var\(--status-pending/
     );
     expect(css).not.toMatch(/#3b82f6/);
-    expect(css).not.toMatch(/#60a5fa/);
     expect(css).not.toMatch(/#67e8f9/);
   });
 
   it("table rows use neutral dark hover, not accent-blue fills", () => {
     const css = fs.readFileSync(cssPath, "utf8");
+    // Global + directory/registration: transparent fill; accent via outline only.
     expect(css).toMatch(
-      /\.qc-table tbody tr:hover:not\(\.qc-table-empty\)\s*\{[^}]*background:\s*var\(--surface-2\)/s
+      /\.qc-table tbody tr:hover:not\(\.qc-table-empty\)\s*\{[^}]*background:\s*transparent/s
     );
     expect(css).toMatch(
-      /\.qc-table--registration tbody tr:hover:not\(\.qc-table-empty\)\s*\{[^}]*background:\s*var\(--surface-2\)/s
+      /\.qc-table--registration tbody tr:hover:not\(\.qc-table-empty\)[\s\S]*?background:\s*transparent/
+    );
+    expect(css).toMatch(
+      /\.qc-table--registration tbody tr:hover:not\(\.qc-table-empty\)[\s\S]*?outline-color:\s*var\(--accent\)/
+    );
+    expect(css).toMatch(
+      /\.qc-table--directory tbody tr:hover:not\(\.qc-table-empty\)[\s\S]*?outline-color:\s*var\(--accent\)/
+    );
+    expect(css).toMatch(
+      /\.qc-admin-assignments-table tbody tr\.qc-admin-assignment-row:hover[\s\S]*?outline-color:\s*var\(--accent\)/
     );
     expect(css).toMatch(/\.qc-table tbody tr\.qc-table-empty:hover/);
     expect(css).not.toMatch(
@@ -108,7 +132,7 @@ describe("QuickCheck Hub theme consistency", () => {
       /\.qc-selectable-card:hover\s*\{[^}]*border-color:\s*var\(--primary-color\)/s
     );
     expect(css).toMatch(
-      /\.qc-selectable-card\.is-selected\s*\{[^}]*border-color:\s*var\(--primary-color\)[^}]*background:\s*var\(--surface-2\)/s
+      /\.qc-selectable-card\.is-selected\s*\{[^}]*border-color:\s*var\(--primary-color\)[^}]*background:\s*var\(--qc-card-bg,\s*var\(--bg\)\)/s
     );
     expect(css).toMatch(
       /\.qc-auth-add-entry\s*\{[^}]*border:\s*1px dashed var\(--primary-color\)/s

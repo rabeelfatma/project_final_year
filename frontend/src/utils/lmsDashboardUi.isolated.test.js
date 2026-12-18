@@ -59,7 +59,10 @@ describe("LMS dashboard redesign contracts", () => {
     expect(teacherDash).not.toMatch(/AI GRADED \/ REVIEW/);
     expect(teacherDash).toMatch(/Teacher grade saved/);
     expect(teacherDash).toMatch(/Keep Review Evaluation open after Save Teacher Grade/);
-    expect(teacherDash).toMatch(/Submission \(Solution\)/);
+    expect(teacherDash).toMatch(/>Solution File</);
+    expect(teacherDash).not.toMatch(/Submission \(Solution\)/);
+    expect(teacherDash).toMatch(/SubmissionFileBlock/);
+    expect(teacherDash).toMatch(/qc-submissions-file-link/);
     expect(teacherDash).toMatch(/openLabel="View"/);
     expect(teacherDash).toMatch(/boxed/);
     expect(teacherDash).not.toMatch(/>\s*Check Plagiarism\s*</);
@@ -83,16 +86,15 @@ describe("LMS dashboard redesign contracts", () => {
     expect(teacherDash).toMatch(/downloadLabel:\s*['"]Download Submission['"]/);
     expect(teacherDash).toMatch(/>\s*Actions\s*</);
     expect(teacherDash).not.toMatch(/qc-fill-scroll qc-lms-table-wrap/);
-    expect(teacherDash).toMatch(/Which report would you like to use\?/);
-    expect(teacherDash).toMatch(/AI Detection Report/);
-    expect(teacherDash).toMatch(/Plagiarism Report/);
-    expect(teacherDash).toMatch(/Both Reports/);
+    expect(teacherDash).toMatch(/>\s*AI Report\s*</);
+    expect(teacherDash).toMatch(/>\s*Plagiarism Report\s*</);
+    expect(teacherDash).toMatch(/viewDetectionReportDetails/);
     expect(teacherDash).toMatch(/handlePlagiarismAssignmentClick/);
     expect(teacherDash).not.toMatch(/Double-click an assignment to start selection/);
     expect(teacherDash).not.toMatch(/SAPLING_DETECTION_EXTENSIONS\.map/);
     expect(teacherDash).toMatch(/filterAssignmentsWithEligibleSubmissions/);
     expect(teacherDash).toMatch(/buildEligibleDetectionSubmissionRows/);
-    expect(teacherDash).toMatch(/qc-assignment-card__file-label/);
+    expect(teacherDash).toMatch(/qc-asgn-box__file-label/);
     expect(teacherDash).toMatch(/>Question File</);
     expect(teacherDash).not.toMatch(/roleLabel="Teacher question"/);
     expect(teacherDash).not.toMatch(/TEACHER QUESTION/);
@@ -154,11 +156,10 @@ describe("LMS dashboard redesign contracts", () => {
     expect(studentDash).toMatch(/Number\(aiScoreRaw\)/);
     expect(studentDash).toMatch(/Number\(teacherMarksRaw\)/);
     expect(studentDash).not.toMatch(/marks\s*\?\?\s*s\.aiScore|marks\s*\?\?\s*asgn\.aiScore|marks\s*\?\?\s*item\.aiScore/);
-    expect(studentDash).toMatch(/label:\s*["']SUBMITTED["']/);
-    expect(studentDash).toMatch(/studentActivityState/);
+    expect(studentDash).toMatch(/StatusBadge/);
+    expect(studentDash).toMatch(/getPrimarySubmissionStatus|getActivityStatus/);
     expect(studentDash).toMatch(/countActiveStudentAssignments/);
     expect(studentDash).toMatch(/Not Submitted|Awaiting Evaluation|Published/);
-    expect(studentDash).toMatch(/INACTIVE|ACTIVE/);
     expect(studentDash).toMatch(/qc-assignment-summary--student/);
     expect(studentDash).toMatch(/showDuplicateNotice/);
     expect(studentDash).toMatch(/Recent Assignments/);
@@ -180,10 +181,10 @@ describe("LMS dashboard redesign contracts", () => {
     expect(teacherDash).toMatch(/<Folder/);
     expect(teacherDash).toMatch(/>\s*Active\s*</);
     expect(teacherDash).toMatch(/>\s*Archived\s*</);
-    expect(teacherDash).toMatch(/View File/);
-    expect(teacherDash).toMatch(/qc-assignment-card__doc-icon/);
-    expect(teacherDash).toMatch(/qc-status-badge__dot/);
-    expect(teacherDash).toMatch(/INACTIVE/);
+    expect(teacherDash).toMatch(/qc-asgn-box--teacher/);
+    expect(teacherDash).toMatch(/qc-asgn-box__file-link/);
+    expect(teacherDash).toMatch(/StatusBadge/);
+    expect(teacherDash).toMatch(/label="Inactive"/);
     expect(teacherDash).toMatch(/Archive All Active/);
     expect(teacherDash).toMatch(/Restore All Archived/);
     expect(teacherDash).toMatch(/manageAssignments &&/);
@@ -194,6 +195,8 @@ describe("LMS dashboard redesign contracts", () => {
     expect(teacherDash).not.toMatch(/>\s*Done\s*</);
     expect(teacherDash).not.toMatch(/Active \(\{assignments/);
     expect(teacherDash).not.toMatch(/Archived \(\{assignments/);
+    expect(teacherDash).not.toMatch(/qc-asgn-box__file--submitted/);
+    expect(teacherDash).not.toMatch(/openLabel="View File"/);
   });
 
   it("Auth middleware rejects empty/malformed Bearer before jwt.verify", () => {

@@ -158,19 +158,36 @@ const teacherService = {
   },
 
   // 🔥 PUBLISH RESULTS — scope: 'ai' | 'full' (default full)
+  // Optional aiReportShared / plagiarismReportShared (default true when omitted).
   publishBulkResults: async (data) => {
     try {
       if (!data?.submissionIds?.length) throw new Error("No submission IDs provided");
       const scope = data.scope === 'ai' ? 'ai' : 'full';
-      const response = await api.post('/teacher/publish-results', {
+      const payload = {
         submissionIds: data.submissionIds,
         scope,
-      });
+      };
+      if (typeof data.aiReportShared === 'boolean') {
+        payload.aiReportShared = data.aiReportShared;
+      }
+      if (typeof data.plagiarismReportShared === 'boolean') {
+        payload.plagiarismReportShared = data.plagiarismReportShared;
+      }
+      const response = await api.post('/teacher/publish-results', payload);
       return response.data;
     } catch (error) {
       console.error("Publish Error:", error.response?.data || error.message);
       throw error;
     }
+  },
+
+  /** Update AI / plagiarism report share flags on a published submission. */
+  updateReportShareFlags: async (submissionId, flags) => {
+    const response = await api.patch(`/teacher/submissions/${submissionId}/report-share`, {
+      aiReportShared: flags?.aiReportShared,
+      plagiarismReportShared: flags?.plagiarismReportShared,
+    });
+    return response.data;
   },
 
   getSubmissionContent: async (id) => {

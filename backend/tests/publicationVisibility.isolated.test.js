@@ -15,6 +15,8 @@ describe("independent AI / Teacher publication visibility", () => {
     assert.match(src, /aiPublished/);
     assert.match(src, /teacherMarksPublished/);
     assert.match(src, /teacherFeedbackPublished/);
+    assert.match(src, /aiReportShared/);
+    assert.match(src, /plagiarismReportShared/);
   });
 
   it("publishResults supports AI-only and full scopes without copying AI into Teacher", () => {
@@ -23,8 +25,22 @@ describe("independent AI / Teacher publication visibility", () => {
     assert.match(src, /applyAiPublication/);
     assert.match(src, /applyTeacherMarksPublication/);
     assert.match(src, /applyTeacherFeedbackPublication/);
+    assert.match(src, /applyReportShareFlags/);
     assert.match(src, /Already published/);
     assert.doesNotMatch(src, /submission\.marks\s*=\s*submission\.aiScore/);
+  });
+
+  it("applyReportShareFlags updates only provided booleans", () => {
+    const row = { aiReportShared: false, plagiarismReportShared: false };
+    util.applyReportShareFlags(row, {
+      aiReportShared: true,
+      plagiarismReportShared: false,
+    });
+    assert.equal(row.aiReportShared, true);
+    assert.equal(row.plagiarismReportShared, false);
+    util.applyReportShareFlags(row, { plagiarismReportShared: true });
+    assert.equal(row.aiReportShared, true);
+    assert.equal(row.plagiarismReportShared, true);
   });
 
   it("student routes redact using granular publication helpers", () => {

@@ -115,6 +115,7 @@ export default function OverflowMenu({
                 role="menuitem"
                 className={`qc-overflow-item ${item.danger ? "is-danger" : ""} ${item.disabled ? "is-disabled" : ""}`}
                 disabled={Boolean(item.disabled)}
+                title={item.title || undefined}
                 onClick={(event) => {
                   event.stopPropagation();
                   if (item.disabled) return;

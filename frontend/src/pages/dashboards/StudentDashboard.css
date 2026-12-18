@@ -1,0 +1,13 @@
+/**
+ * Student-dashboard-only overrides.
+ * Imported solely by StudentDashboard.jsx (does not affect teacher dashboard).
+ */
+
+/* Recent Assignments outer wrapper: fixed border, no hover/focus-within change. */
+.qc-student-dashboard .recent-assignments-wrapper,
+.qc-student-dashboard .recent-assignments-wrapper:hover,
+.qc-student-dashboard .recent-assignments-wrapper:focus-within {
+  border-color: var(--border) !important;
+  box-shadow: none !important;
+  cursor: default;
+}

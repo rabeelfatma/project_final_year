@@ -27,7 +27,13 @@ const NOTIFICATION_TYPE_LABELS = {
   assignment: "Assignment",
   grade: "Grade",
   registration_pending: "Registration",
+  registration_request: "Registration",
 };
+
+function isRegistrationNotification(type) {
+  const key = String(type || "").toLowerCase();
+  return key === "registration_request" || key === "registration_pending";
+}
 
 function NotificationsPanel({
   role,
@@ -425,7 +431,7 @@ export default function DashboardTopBar({
       }
     }
     if (
-      item.type === "registration_pending" &&
+      isRegistrationNotification(item.type) &&
       typeof onRegistrationNotificationClick === "function"
     ) {
       onRegistrationNotificationClick(item);
@@ -534,7 +540,7 @@ export default function DashboardTopBar({
               <button
                 type="button"
                 role="menuitem"
-                className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-qc text-sm font-medium theme-muted hover:bg-[var(--accent-soft)] hover:text-[var(--accent)] text-left"
+                className="qc-topbar-menu__item"
                 onClick={() => {
                   setMenuOpen(false);
                   onOpenProfile?.();
@@ -546,7 +552,7 @@ export default function DashboardTopBar({
               <button
                 type="button"
                 role="menuitem"
-                className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-qc text-sm font-medium theme-muted hover:bg-[var(--accent-soft)] hover:text-[var(--accent)] text-left"
+                className="qc-topbar-menu__item"
                 onClick={() => {
                   setMenuOpen(false);
                   onOpenSettings?.();

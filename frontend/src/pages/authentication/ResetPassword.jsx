@@ -10,6 +10,7 @@ import {
   PASSWORD_HINT,
 } from "../../utils/validators";
 import { getApiBaseUrl } from "../../utils/apiBase";
+import "../../styles/borderOnlyHover.css";
 
 function readTokenFromHash() {
   const raw =
@@ -147,6 +148,7 @@ export default function ResetPassword() {
                 onChange={(e) => setPassword(e.target.value)}
                 disabled={busy}
                 autoComplete="new-password"
+                className="auth-field"
               />
               <button
                 type="button"
@@ -175,6 +177,7 @@ export default function ResetPassword() {
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 disabled={busy}
                 autoComplete="new-password"
+                className="auth-field"
               />
               <button
                 type="button"
@@ -193,6 +196,7 @@ export default function ResetPassword() {
               text={busy ? "Updating…" : "Update Password"}
               type="submit"
               disabled={busy}
+              className="auth-field"
             />
           </>
         )}
@@ -202,6 +206,7 @@ export default function ResetPassword() {
             text="Return to Login"
             type="button"
             onClick={() => navigate("/login")}
+            className="auth-field"
           />
         )}
 

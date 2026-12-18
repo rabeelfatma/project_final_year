@@ -9,6 +9,7 @@ import { getApiBaseUrl } from "../../utils/apiBase";
 import { setAuthToken } from "../../utils/authToken";
 import api from "../../utils/api";
 import { flushDeferredProfilePicture } from "../../utils/deferredProfilePicture";
+import "../../styles/borderOnlyHover.css";
 
 const ROLES = [
   {
@@ -143,10 +144,13 @@ export default function Login() {
         return setMsg("Login succeeded but the session token was invalid. Please try again.");
       }
       localStorage.setItem("role", authenticatedRole);
-      localStorage.setItem("userName", data.name || "");
-      localStorage.setItem("userRegNo", data.regNo || "");
-      if (data.profilePicture) {
-        localStorage.setItem("userProfilePicture", data.profilePicture);
+      localStorage.setItem("userName", data.name || data.user?.name || "");
+      localStorage.setItem("userRegNo", data.regNo || data.user?.registrationNumber || "");
+      // Login payload nests the public user under `user` (profilePicture is not top-level).
+      const loginPicture =
+        data.user?.profilePicture || data.profilePicture || "";
+      if (loginPicture) {
+        localStorage.setItem("userProfilePicture", loginPicture);
       }
 
       // Upload any image selected during signup (deferred until approved login).
@@ -223,6 +227,7 @@ export default function Login() {
                 placeholder="EMAIL ADDRESS"
                 value={form.email}
                 onChange={handleChange}
+                className="auth-field"
               />
             </div>
 
@@ -236,6 +241,7 @@ export default function Login() {
                 placeholder="PASSWORD"
                 value={form.password}
                 onChange={handleChange}
+                className="auth-field"
               />
               <button
                 type="button"
@@ -275,6 +281,7 @@ export default function Login() {
               }
               type="submit"
               disabled={submitting}
+              className="auth-field"
             />
 
             <button

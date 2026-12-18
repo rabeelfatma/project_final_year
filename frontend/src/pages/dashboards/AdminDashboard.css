@@ -1,0 +1,150 @@
+/**
+ * Admin-dashboard-only overrides.
+ * Imported solely by AdminDashboard.jsx (does not affect teacher/student dashboards).
+ */
+
+/* Students / Teachers / Assignments / Registration table boxes: fixed border, no hover/focus-within. */
+.qc-admin-dashboard .qc-table-wrap.admin-table-wrapper,
+.qc-admin-dashboard .qc-table-wrap.admin-table-wrapper:hover,
+.qc-admin-dashboard .qc-table-wrap.admin-table-wrapper:focus-within {
+  border-color: var(--border);
+  background: var(--surface);
+  cursor: default;
+  transform: none;
+  box-shadow: var(--shadow);
+}
+
+/* Registration summary trio: keep coloured borders; no hover change. */
+.qc-admin-dashboard .qc-admin-reg-summary-card--pending,
+.qc-admin-dashboard .qc-admin-reg-summary-card--pending:hover,
+.qc-admin-dashboard .qc-admin-reg-summary-card--pending:focus-within {
+  border-color: color-mix(in srgb, #8b5cf6 48%, var(--border));
+  cursor: default;
+  transform: none;
+  box-shadow: none;
+}
+
+.qc-admin-dashboard .qc-admin-reg-summary-card--awaiting,
+.qc-admin-dashboard .qc-admin-reg-summary-card--awaiting:hover,
+.qc-admin-dashboard .qc-admin-reg-summary-card--awaiting:focus-within {
+  border-color: color-mix(in srgb, var(--warning) 35%, var(--border));
+  cursor: default;
+  transform: none;
+  box-shadow: none;
+}
+
+.qc-admin-dashboard .qc-admin-reg-summary-card--ready,
+.qc-admin-dashboard .qc-admin-reg-summary-card--ready:hover,
+.qc-admin-dashboard .qc-admin-reg-summary-card--ready:focus-within {
+  border-color: color-mix(in srgb, var(--success) 35%, var(--border));
+  cursor: default;
+  transform: none;
+  box-shadow: none;
+}
+
+/* Admin popup panels: outer box never picks up accent border on hover/focus-within. */
+.qc-modal.admin-modal-panel,
+.qc-modal.admin-modal-panel:hover,
+.qc-modal.admin-modal-panel:focus-within {
+  border-color: var(--border) !important;
+  cursor: default;
+  transform: none;
+}
+
+/*
+ * Admin detail popups (Student / Teacher / Application Details):
+ * - Header / section divider lines: blue only while that block is hovered.
+ * - Entry boxes + close: full border-only hover (unchanged).
+ * No fill / text / shadow changes.
+ */
+.admin-modal-panel .admin-detail-header {
+  border-bottom: 1px solid var(--border);
+  transition: border-bottom-color 0.2s ease;
+  cursor: default;
+}
+
+.admin-modal-panel .qc-modal__sticky-header.admin-detail-header:hover {
+  border-bottom-color: var(--accent);
+}
+
+.admin-modal-panel .admin-detail-section {
+  border-bottom: 1px solid var(--border);
+  transition: border-bottom-color 0.2s ease;
+  cursor: default;
+}
+
+.admin-modal-panel .qc-detail-section.admin-detail-section:hover {
+  border-bottom-color: var(--accent);
+}
+
+/* Last section keeps no divider at rest; do not invent a hover line. */
+.admin-modal-panel .qc-detail-section.admin-detail-section:last-child,
+.admin-modal-panel .qc-detail-section.admin-detail-section:last-child:hover {
+  border-bottom-color: transparent;
+  border-bottom-width: 0;
+}
+
+/* Nested Entry hover: only the entry border blues; section divider stays grey. */
+.admin-modal-panel .qc-detail-section.admin-detail-section:has(.admin-detail-box:hover) {
+  border-bottom-color: var(--border);
+}
+
+.admin-modal-panel .admin-detail-box {
+  border-color: var(--border);
+  cursor: default;
+  transition: border-color 0.2s ease;
+}
+
+.admin-modal-panel .admin-detail-box:hover {
+  border-color: var(--accent);
+  box-shadow: none;
+  transform: none;
+  cursor: default;
+}
+
+.admin-modal-panel .qc-modal__close-btn.admin-detail-box:hover,
+.admin-modal-panel .qc-modal__close-btn.admin-detail-box:focus-visible {
+  border-color: var(--accent);
+  color: var(--muted);
+  background: transparent;
+  box-shadow: none;
+  transform: none;
+  cursor: default;
+}
+
+/* Admin modal overlay: transparent + no blur (beats shared .qc-modal-backdrop tint/blur). */
+.qc-modal-backdrop.qc-modal-backdrop--admin {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  filter: none;
+}
+
+/* Registration status tabs: border-only hover; keep resting text/background. */
+.qc-admin-dashboard .qc-filter-chip.admin-reg-tab {
+  cursor: default;
+  transition: border-color 0.2s ease;
+}
+
+.qc-admin-dashboard .qc-filter-chip.admin-reg-tab:not(.is-active):hover,
+.qc-admin-dashboard .qc-filter-chip.admin-reg-tab:not(.is-active):focus-visible {
+  border-color: var(--accent);
+  color: var(--muted);
+  background: var(--surface-2);
+  box-shadow: none;
+  transform: none;
+  outline: none;
+  cursor: default;
+}
+
+.qc-admin-dashboard .qc-filter-chip.admin-reg-tab.is-active,
+.qc-admin-dashboard .qc-filter-chip.admin-reg-tab.is-active:hover,
+.qc-admin-dashboard .qc-filter-chip.admin-reg-tab.is-active:focus-visible {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+  box-shadow: none;
+  transform: none;
+  outline: none;
+  cursor: default;
+}

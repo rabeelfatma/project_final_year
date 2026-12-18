@@ -5,6 +5,7 @@ import Alert from "../../components/ui/Alert";
 import InputField from "../../components/ui/InputField";
 import { validateEmail } from "../../utils/validators";
 import { getApiBaseUrl } from "../../utils/apiBase";
+import "../../styles/borderOnlyHover.css";
 
 function statusFromQueryParam(raw) {
   const value = String(raw || "").trim().toLowerCase();
@@ -222,12 +223,14 @@ export default function VerifyEmail() {
               placeholder="EMAIL ADDRESS"
               value={resendEmail}
               onChange={(e) => setResendEmail(e.target.value)}
+              className="auth-field"
             />
             <Button
               text={resending ? "Sending…" : "Resend Verification Email"}
               type="submit"
               disabled={resending}
               aria-label="Resend verification email"
+              className="auth-field"
             />
             <p className="text-center text-[11px] font-bold uppercase tracking-widest text-[var(--text-faint)]">
               <Link to="/login" className="text-sky-400 hover:underline">

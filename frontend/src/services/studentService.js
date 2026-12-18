@@ -48,6 +48,22 @@ const studentService = {
   downloadSubmission: (id) => `${API_ORIGIN}/api/files/submission/${id}`,
   previewAssignment: (id) => `${API_ORIGIN}/api/files/assignment/${id}/preview`,
   previewSubmission: (id) => `${API_ORIGIN}/api/files/submission/${id}/preview`,
+
+  /** Genuine completed AI detection report for the student's own submission. */
+  getAiDetectionReport: async (submissionId) => {
+    const response = await api.get(
+      `/student/submissions/${submissionId}/ai-detection-report`
+    );
+    return response.data;
+  },
+
+  /** Genuine completed plagiarism report for the student's own submission. */
+  getPlagiarismReport: async (submissionId) => {
+    const response = await api.get(
+      `/student/submissions/${submissionId}/plagiarism-report`
+    );
+    return response.data;
+  },
 };
 
 export default studentService;

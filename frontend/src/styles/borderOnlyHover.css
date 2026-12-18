@@ -1,0 +1,185 @@
+/**
+ * Border-only hover for auth fields (.auth-field) and admin modal controls (.modal-field).
+ * Import only from auth pages / AdminDashboard — not used by teacher/student dashboards.
+ */
+
+.modal-field,
+.auth-field {
+  cursor: default !important;
+  transition: border-color 0.2s ease;
+}
+
+/*
+ * Chrome / Safari / Edge autofill paints a light blue/white fill + black text.
+ * Keep auth inputs on the same theme tokens as an empty field.
+ */
+input.auth-field,
+textarea.auth-field,
+select.auth-field {
+  color-scheme: dark;
+}
+
+input.auth-field:-webkit-autofill,
+input.auth-field:-webkit-autofill:hover,
+input.auth-field:-webkit-autofill:focus,
+input.auth-field:-webkit-autofill:active,
+textarea.auth-field:-webkit-autofill,
+textarea.auth-field:-webkit-autofill:hover,
+textarea.auth-field:-webkit-autofill:focus,
+textarea.auth-field:-webkit-autofill:active,
+select.auth-field:-webkit-autofill,
+select.auth-field:-webkit-autofill:hover,
+select.auth-field:-webkit-autofill:focus,
+select.auth-field:-webkit-autofill:active,
+input.auth-field:autofill,
+input.auth-field:autofill:hover,
+input.auth-field:autofill:focus,
+input.auth-field:autofill:active,
+textarea.auth-field:autofill,
+textarea.auth-field:autofill:hover,
+textarea.auth-field:autofill:focus,
+textarea.auth-field:autofill:active,
+select.auth-field:autofill,
+select.auth-field:autofill:hover,
+select.auth-field:autofill:focus,
+select.auth-field:autofill:active {
+  -webkit-box-shadow: 0 0 0 1000px var(--input-bg) inset !important;
+  box-shadow: 0 0 0 1000px var(--input-bg) inset !important;
+  -webkit-text-fill-color: var(--text) !important;
+  caret-color: var(--text);
+  border-color: var(--border);
+  color: var(--text) !important;
+  background-color: var(--input-bg) !important;
+  transition: background-color 9999s ease-in-out 0s;
+}
+
+/* Autofill + hover: keep border-only blue hover (do not drop the inset fill). */
+input.auth-field:-webkit-autofill:hover:not(:focus):not(:focus-visible),
+input.auth-field:autofill:hover:not(:focus):not(:focus-visible),
+textarea.auth-field:-webkit-autofill:hover:not(:focus):not(:focus-visible),
+textarea.auth-field:autofill:hover:not(:focus):not(:focus-visible),
+select.auth-field:-webkit-autofill:hover:not(:focus):not(:focus-visible),
+select.auth-field:autofill:hover:not(:focus):not(:focus-visible) {
+  border-color: var(--accent) !important;
+  -webkit-box-shadow: 0 0 0 1000px var(--input-bg) inset !important;
+  box-shadow: 0 0 0 1000px var(--input-bg) inset !important;
+}
+
+/* Autofill + focus: keep blue focus border / soft ring on top of dark fill. */
+input.auth-field:-webkit-autofill:focus,
+input.auth-field:-webkit-autofill:focus-visible,
+input.auth-field:autofill:focus,
+input.auth-field:autofill:focus-visible,
+textarea.auth-field:-webkit-autofill:focus,
+textarea.auth-field:-webkit-autofill:focus-visible,
+textarea.auth-field:autofill:focus,
+textarea.auth-field:autofill:focus-visible,
+select.auth-field:-webkit-autofill:focus,
+select.auth-field:-webkit-autofill:focus-visible,
+select.auth-field:autofill:focus,
+select.auth-field:autofill:focus-visible {
+  border-color: var(--accent) !important;
+  -webkit-box-shadow:
+    0 0 0 1000px var(--input-bg) inset,
+    0 0 0 3px var(--accent-soft) !important;
+  box-shadow:
+    0 0 0 1000px var(--input-bg) inset,
+    0 0 0 3px var(--accent-soft) !important;
+}
+
+/* Beat global input/textarea border !important; hover only — keep existing :focus rings. */
+.modal-field:hover:not(:focus):not(:focus-visible),
+.auth-field:hover:not(:focus):not(:focus-visible) {
+  border-color: var(--accent) !important;
+  box-shadow: none;
+  transform: none;
+  filter: none;
+}
+
+/* Primary / secondary submit buttons: border only (no brightness / color wash). */
+.modal-field.qc-btn-primary:hover:not(:disabled),
+.auth-field.qc-btn-primary:hover:not(:disabled) {
+  border-color: var(--accent) !important;
+  filter: none;
+  box-shadow: none;
+  transform: none;
+  cursor: default !important;
+}
+
+.modal-field.qc-btn-secondary:hover:not(:disabled),
+.auth-field.qc-btn-secondary:hover:not(:disabled) {
+  border-color: var(--accent) !important;
+  background: var(--surface-2);
+  color: var(--text);
+  filter: none;
+  box-shadow: none;
+  transform: none;
+  cursor: default !important;
+}
+
+/* Confirm Reject: keep red fill/text; only brighten the border. */
+.modal-field.qc-btn-danger:hover:not(:disabled),
+.auth-field.qc-btn-danger:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--danger) 72%, #ffffff) !important;
+  background: var(--danger-bg);
+  color: var(--danger);
+  filter: none;
+  box-shadow: none;
+  transform: none;
+  cursor: default !important;
+}
+
+.modal-field.qc-modal__close-btn:hover,
+.modal-field.qc-modal__close-btn:focus-visible {
+  border-color: var(--accent) !important;
+  color: var(--muted);
+  background: transparent;
+  box-shadow: none;
+  transform: none;
+  cursor: default;
+}
+
+.modal-field.qc-check:hover:not(:disabled),
+.auth-field.qc-check:hover:not(:disabled) {
+  border-color: var(--accent) !important;
+  cursor: default !important;
+}
+
+/* Signup extras that already draw their own border */
+.auth-field.qc-course-type-options:hover,
+.auth-field.qc-course-type-options:focus-within {
+  border-color: var(--accent) !important;
+  background: var(--surface);
+  box-shadow: none;
+}
+
+.auth-field.qc-auth-add-entry:hover,
+.auth-field.qc-auth-add-entry:focus-visible {
+  border-color: var(--accent) !important;
+  border-style: dashed;
+  background: var(--surface-2);
+  color: var(--primary-color);
+  box-shadow: none;
+  cursor: default;
+}
+
+.auth-field.qc-profile-picture-choose:hover,
+.auth-field.qc-profile-picture-choose:focus-visible {
+  border-color: var(--accent) !important;
+  background: var(--surface-2);
+  box-shadow: none;
+  outline: none;
+  cursor: default;
+}
+
+.auth-field.qc-profile-picture-preview:hover {
+  border-color: var(--accent) !important;
+  box-shadow: none;
+  cursor: default;
+}
+
+/* Custom select trigger (border is on the button, not the native select) */
+button.auth-field.qc-select-trigger,
+button.auth-field.qc-select-trigger:hover {
+  cursor: default;
+}

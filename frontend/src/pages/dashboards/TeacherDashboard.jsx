@@ -6,12 +6,13 @@ import {
   ShieldCheck, Clock, Trash2, Edit3, Sparkles, MessageSquare,
   Send, Eye, AlertCircle, ShieldAlert, FileText, Archive,
   Layers, Folder, CalendarDays, Search, ChevronLeft, ChevronRight,
-  ExternalLink, RefreshCw, History, Printer, Share2, Bot, ScanSearch, MoreHorizontal
+  ExternalLink, RefreshCw, History, Printer, Share2
 } from 'lucide-react';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer, PieChart, Pie, Cell, Legend
 } from 'recharts';
+import './TeacherDashboard.css';
 import teacherService from '../../services/teacherService';
 import SidebarControls from '../../components/common/SidebarControls';
 import DashboardNavShell from '../../components/common/DashboardNavShell';
@@ -25,7 +26,7 @@ import DetectionReportModal from '../../components/detection/DetectionReportModa
 import ProfilePage from '../account/ProfilePage';
 import SettingsPage from '../account/SettingsPage';
 import { downloadProtectedFile, openProtectedPreview } from '../../services/fileService';
-import FileMetaDisplay from '../../components/files/FileMetaDisplay';
+import StatusBadge from '../../components/ui/StatusBadge';
 import {
   ACADEMIC_ACCEPT,
   assertAcademicFile,
@@ -100,6 +101,11 @@ import {
   goToNextSubmissionPage,
   submissionPageMeta,
 } from '../../utils/submissionsPagination';
+import { buildFileMeta } from '../../utils/fileMetaDisplay';
+import {
+  assignmentFileTypeBadgeLabelLen,
+  getFileTypeMeta,
+} from '../../utils/assignmentFileTypeMeta';
 
 function newContentCheckRunId() {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -115,7 +121,7 @@ function StatCard({ label, value, icon }) {
       type="button"
       onClick={() => setSelected((current) => !current)}
       aria-pressed={selected}
-      className="qc-stat-card relative"
+      className="qc-stat-card teacher-box relative"
     >
       <div className="flex justify-between items-start mb-3">
         <div className="p-2 rounded-qc border transition-colors" style={{borderColor: selected ? 'var(--accent)' : 'var(--border)', color: selected ? 'var(--accent)' : 'var(--muted)'}}>{icon}</div>
@@ -136,7 +142,7 @@ function LegendItem({ color, label }) {
 
 function NoDataMessage({ icon, message }) {
   return (
-    <div className="qc-card qc-empty w-full">
+    <div className="qc-card qc-empty teacher-box w-full">
       <div className="mx-auto mb-3 opacity-30 flex justify-center">{icon}</div>
       <p>{message}</p>
     </div>
@@ -192,6 +198,8 @@ export default function TeacherDashboard() {
   const [aiInstructions, setAiInstructions]     = useState('');
   const [multimediaFiles, setMultimediaFiles]   = useState([]);
   const [savingEval, setSavingEval]             = useState(false);
+  // Teacher chooses what detection reports the student can see (default both shared).
+  const [shareAiReport, setShareAiReport]       = useState(true);
   const [reviewContent, setReviewContent]       = useState({ loading: false, text: '', strengths: [], improvements: [] });
   const [reviewExportBusy, setReviewExportBusy] = useState('');
   const [detectionReportViewer, setDetectionReportViewer] = useState({
@@ -505,7 +513,11 @@ export default function TeacherDashboard() {
 
     try {
       setIsPublishing(true);
-      const result = await teacherService.publishBulkResults({ submissionIds: ids });
+      const result = await teacherService.publishBulkResults({
+        submissionIds: ids,
+        aiReportShared: true,
+        plagiarismReportShared: true,
+      });
       const published = Number(result?.published);
       alert(
         Number.isFinite(published)
@@ -644,21 +656,42 @@ export default function TeacherDashboard() {
     }
   };
 
-  const similarityStatusClass = (status) => {
-    switch (status) {
-      case 'provider_not_connected':
-        return 'bg-amber-500/15 text-amber-300 border border-amber-500/30';
-      case 'queued':
-        return 'bg-slate-500/15 text-slate-300 border border-slate-500/30';
-      case 'processing':
-        return 'bg-sky-500/15 text-sky-300 border border-sky-500/30';
-      case 'completed':
-        return 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30';
-      case 'failed':
-        return 'bg-red-500/15 text-red-300 border border-red-500/30';
-      default:
-        return 'bg-slate-500/15 text-slate-400 border border-slate-500/30';
+  /** Map detection statuses to student StatusBadge tones (teacher UI only). */
+  const teacherDetectionStatusTone = (status) => {
+    const value = String(status || '').toLowerCase();
+    if (
+      value === 'completed' ||
+      value === ASSIGNMENT_CHECK_STATUS.COMPLETED ||
+      value === 'active'
+    ) {
+      return 'active'; // green (student Active)
     }
+    if (value === 'published') return 'published'; // purple
+    if (
+      value === 'processing' ||
+      value === 'in_progress' ||
+      value === ASSIGNMENT_CHECK_STATUS.IN_PROGRESS ||
+      value === 'queued' ||
+      value === 'running' ||
+      value === 'submitted'
+    ) {
+      return 'submitted'; // blue
+    }
+    if (
+      value === 'failed' ||
+      value === ASSIGNMENT_CHECK_STATUS.FAILED ||
+      value === 'error'
+    ) {
+      return 'deactive'; // red
+    }
+    if (
+      value === 'provider_not_connected' ||
+      value === ASSIGNMENT_CHECK_STATUS.PROVIDER_NOT_CONNECTED
+    ) {
+      return 'in-progress'; // amber warning
+    }
+    // Not checked / pending / awaiting → amber (student Awaiting evaluation)
+    return 'in-progress';
   };
 
   const describePlagiarismApiError = (err, fallback) => {
@@ -1570,6 +1603,13 @@ export default function TeacherDashboard() {
     setSelectedReview(submission);
     setManualScore(submission.marks ?? '');
     setTeacherNote(submission.feedback || '');
+    // Default both checked until published; restore stored flags after publish.
+    const alreadyPublished =
+      submission?.aiPublished === true ||
+      submission?.teacherMarksPublished === true ||
+      submission?.teacherFeedbackPublished === true ||
+      String(submission?.status || '').toUpperCase() === 'PUBLISHED';
+    setShareAiReport(alreadyPublished ? submission.aiReportShared === true : true);
     setReviewContent({
       loading: true,
       text: submission.answerText || '',
@@ -1585,6 +1625,16 @@ export default function TeacherDashboard() {
         student: prev?.student || submission.student,
         assignment: prev?.assignment || submission.assignment,
       }));
+      {
+        const publishedAfterLoad =
+          content?.aiPublished === true ||
+          content?.teacherMarksPublished === true ||
+          content?.teacherFeedbackPublished === true ||
+          String(content?.status || '').toUpperCase() === 'PUBLISHED';
+        if (publishedAfterLoad) {
+          setShareAiReport(content.aiReportShared === true);
+        }
+      }
       setReviewContent({
         loading: false,
         text: content.extractedText || content.answerText || '',
@@ -1703,6 +1753,14 @@ export default function TeacherDashboard() {
       }
       if (components.includes('Teacher Marks')) next.teacherMarksPublished = true;
       if (components.includes('Teacher Feedback')) next.teacherFeedbackPublished = true;
+      if (typeof detail?.aiReportShared === 'boolean') {
+        next.aiReportShared = detail.aiReportShared;
+      } else {
+        next.aiReportShared = shareAiReport;
+      }
+      if (typeof detail?.plagiarismReportShared === 'boolean') {
+        next.plagiarismReportShared = detail.plagiarismReportShared;
+      }
       return next;
     });
     return components;
@@ -1719,13 +1777,14 @@ export default function TeacherDashboard() {
       const result = await teacherService.publishBulkResults({
         submissionIds: [selectedReview._id],
         scope: 'ai',
+        aiReportShared: shareAiReport,
       });
       const components = applyPublishStateToReview(result);
       if (Number(result?.published) > 0) {
         alert('✅ AI Result published to the student (AI Marks + AI Feedback only).');
       } else {
         alert(components.length || selectedReview.aiPublished
-          ? 'AI Result was already published.'
+          ? 'AI Result was already published (report sharing updated).'
           : (result?.details?.[0]?.reason || 'Nothing new to publish.'));
       }
       // Keep modal open for further Teacher publication actions.
@@ -1785,12 +1844,13 @@ export default function TeacherDashboard() {
       const result = await teacherService.publishBulkResults({
         submissionIds: [selectedReview._id],
         scope: 'full',
+        aiReportShared: shareAiReport,
       });
       const components = applyPublishStateToReview(result);
       if (Number(result?.published) > 0) {
         alert(`✅ Published to student: ${components.join(', ') || 'available results'}.`);
       } else {
-        alert(result?.details?.[0]?.reason || 'All available results were already published.');
+        alert(result?.details?.[0]?.reason || 'All available results were already published (report sharing updated).');
       }
       // Keep modal open unless Teacher closes manually.
       fetchAllData();
@@ -2546,7 +2606,7 @@ export default function TeacherDashboard() {
         ) : shellView === 'settings' ? (
           <SettingsPage role="teacher" onBack={() => setShellView('main')} />
         ) : (
-        <>
+        <div className="qc-teacher-dashboard">
         {activeTab === 'dashboard' && (
           <div className="qc-overview">
             <div className="qc-page-header">
@@ -2562,7 +2622,7 @@ export default function TeacherDashboard() {
               <StatCard label="Successful Graded" value={stats.completedCount} icon={<CheckCircle size={16}/>}/>
             </div>
             <div className="qc-overview__charts qc-overview__charts--split">
-              <div className="lg:col-span-1 qc-card qc-overview__panel">
+              <div className="lg:col-span-1 qc-card qc-overview__panel teacher-box">
                 <h3 className="font-semibold mb-2 flex items-center gap-2"><TrendingUp className="accent-text" size={18}/> Activity Insights</h3>
                 <div className="qc-overview__plot">
                   <ResponsiveContainer width="100%" height="100%">
@@ -2577,7 +2637,7 @@ export default function TeacherDashboard() {
                 </div>
               </div>
 
-              <div className="qc-card qc-overview__panel items-center">
+              <div className="qc-card qc-overview__panel items-center teacher-box">
                 <h3 className="font-semibold mb-1">Grading Progress</h3>
                 <p className="theme-muted text-xs mb-2 shrink-0">Click a slice for details</p>
 
@@ -2625,19 +2685,19 @@ export default function TeacherDashboard() {
             <form onSubmit={handleCreateOrUpdate} className="qc-card qc-create-form__body">
               <div className="qc-create-form__field">
                 <label className="qc-label">Assignment Title <span className="text-red-400" aria-hidden="true">*</span></label>
-                <input type="text" className="qc-input" value={form.title} onChange={e => { setForm({...form, title:e.target.value}); setFormErrors((prev) => ({ ...prev, title: undefined })); }} placeholder="e.g. System Design Analysis" maxLength={100} aria-required="true" aria-invalid={Boolean(formErrors.title)}/>
+                <input type="text" className="qc-input teacher-box" value={form.title} onChange={e => { setForm({...form, title:e.target.value}); setFormErrors((prev) => ({ ...prev, title: undefined })); }} placeholder="e.g. System Design Analysis" maxLength={100} aria-required="true" aria-invalid={Boolean(formErrors.title)}/>
                 {formErrors.title ? <p className="text-red-400 text-[11px] mt-1.5 font-semibold" role="alert">{formErrors.title}</p> : null}
               </div>
 
               <div className="qc-create-form__meta">
                 <div className="qc-create-form__field">
                   <label className="qc-label">Total Marks <span className="text-red-400" aria-hidden="true">*</span></label>
-                  <input type="number" min="1" max="100" step="1" className="qc-input" value={form.points} onChange={e => { setForm({...form, points:e.target.value}); setFormErrors((prev) => ({ ...prev, points: undefined })); }} placeholder="e.g. 30" aria-required="true" aria-invalid={Boolean(formErrors.points)}/>
+                  <input type="number" min="1" max="100" step="1" className="qc-input teacher-box" value={form.points} onChange={e => { setForm({...form, points:e.target.value}); setFormErrors((prev) => ({ ...prev, points: undefined })); }} placeholder="e.g. 30" aria-required="true" aria-invalid={Boolean(formErrors.points)}/>
                   {formErrors.points ? <p className="text-red-400 text-[11px] mt-1.5 font-semibold" role="alert">{formErrors.points}</p> : null}
                 </div>
                 <div className="qc-create-form__field">
                   <label className="qc-label">Start date and time <span className="text-red-400" aria-hidden="true">*</span></label>
-                  <input type="datetime-local" className="qc-input" value={form.startDate} onChange={e => { setForm({...form, startDate:e.target.value}); setFormErrors((prev) => ({ ...prev, startDate: undefined })); }} aria-required="true" aria-invalid={Boolean(formErrors.startDate)}/>
+                  <input type="datetime-local" className="qc-input teacher-box" value={form.startDate} onChange={e => { setForm({...form, startDate:e.target.value}); setFormErrors((prev) => ({ ...prev, startDate: undefined })); }} aria-required="true" aria-invalid={Boolean(formErrors.startDate)}/>
                   {formErrors.startDate ? (
                     <div className="mt-1.5 space-y-1.5">
                       <p className="text-red-400 text-[11px] font-semibold" role="alert">{formErrors.startDate}</p>
@@ -2659,7 +2719,7 @@ export default function TeacherDashboard() {
                 </div>
                 <div className="qc-create-form__field">
                   <label className="qc-label">Due date and time <span className="text-red-400" aria-hidden="true">*</span></label>
-                  <input type="datetime-local" className="qc-input" value={form.deadline} onChange={e => { setForm({...form, deadline:e.target.value}); setFormErrors((prev) => ({ ...prev, deadline: undefined })); }} aria-required="true" aria-invalid={Boolean(formErrors.deadline)}/>
+                  <input type="datetime-local" className="qc-input teacher-box" value={form.deadline} onChange={e => { setForm({...form, deadline:e.target.value}); setFormErrors((prev) => ({ ...prev, deadline: undefined })); }} aria-required="true" aria-invalid={Boolean(formErrors.deadline)}/>
                   {formErrors.deadline ? <p className="text-red-400 text-[11px] mt-1.5 font-semibold" role="alert">{formErrors.deadline}</p> : null}
                 </div>
               </div>
@@ -2667,7 +2727,7 @@ export default function TeacherDashboard() {
 
               <div className="qc-create-form__field">
                 <label className="qc-label">Reference File <span className="text-red-400" aria-hidden="true">*</span></label>
-                <div className={`qc-create-form__file ${formErrors.file ? 'is-invalid' : ''}`} onClick={() => fileInputRef.current.click()} role="button" tabIndex={0} aria-invalid={Boolean(formErrors.file)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInputRef.current?.click(); } }}>
+                <div className={`qc-create-form__file teacher-box ${formErrors.file ? 'is-invalid' : ''}`} onClick={() => fileInputRef.current.click()} role="button" tabIndex={0} aria-invalid={Boolean(formErrors.file)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInputRef.current?.click(); } }}>
                   <input type="file" ref={fileInputRef} className="hidden" accept={ACADEMIC_ACCEPT} onChange={handleFileChange}/>
                   {form.file ? (
                     <div className="qc-create-form__file-row">
@@ -2698,10 +2758,10 @@ export default function TeacherDashboard() {
               </div>
 
               <div className="qc-create-form__actions">
-                <button type="button" className="qc-btn qc-btn-secondary" onClick={handleCancelCreate} disabled={savingAssignment}>
+                <button type="button" className="qc-btn qc-btn-secondary teacher-box" onClick={handleCancelCreate} disabled={savingAssignment}>
                   Cancel
                 </button>
-                <button type="submit" className="qc-btn qc-btn-primary" disabled={savingAssignment} aria-busy={savingAssignment}>
+                <button type="submit" className="qc-btn qc-btn-primary teacher-box" disabled={savingAssignment} aria-busy={savingAssignment}>
                   {savingAssignment ? (editingId ? 'Updating…' : 'Uploading…') : (editingId ? 'Update Assignment' : 'Upload Assignment')}
                 </button>
               </div>
@@ -2754,7 +2814,7 @@ export default function TeacherDashboard() {
             </div>
 
             <div className="qc-assignment-summary" aria-label="Assignment summary">
-              <div className="qc-assignment-summary__card">
+              <div className="qc-assignment-summary__card teacher-box">
                 <div className="qc-assignment-summary__icon" aria-hidden="true">
                   <Layers size={16} />
                 </div>
@@ -2763,7 +2823,7 @@ export default function TeacherDashboard() {
                   <p className="qc-assignment-summary__value">{assignments.length}</p>
                 </div>
               </div>
-              <div className="qc-assignment-summary__card">
+              <div className="qc-assignment-summary__card teacher-box">
                 <div className="qc-assignment-summary__icon" aria-hidden="true">
                   <Folder size={16} />
                 </div>
@@ -2774,7 +2834,7 @@ export default function TeacherDashboard() {
                   </p>
                 </div>
               </div>
-              <div className="qc-assignment-summary__card">
+              <div className="qc-assignment-summary__card teacher-box">
                 <div className="qc-assignment-summary__icon" aria-hidden="true">
                   <Archive size={16} />
                 </div>
@@ -2787,7 +2847,7 @@ export default function TeacherDashboard() {
               </div>
             </div>
 
-            <div className="qc-segmented mb-4" role="tablist" aria-label="Assignment shelf">
+            <div className="qc-segmented teacher-box mb-4" role="tablist" aria-label="Assignment shelf">
               <button
                 type="button"
                 role="tab"
@@ -2906,14 +2966,20 @@ export default function TeacherDashboard() {
               );
             })()}
 
-            <div className="qc-assignment-list">
+            <div className="qc-assignment-list qc-asgn-box-list">
               {visibleAssignments.map((asgn) => {
                 const isArchived = asgn.status === 'archived';
                 const isOverdue = !isArchived && new Date(asgn.deadline) < new Date();
                 const isInactive = !isArchived && (asgn.status === 'deactive' || isOverdue);
                 const assignmentId = normalizeAssignmentId(asgn._id);
-                const statusLabel = isArchived ? 'ARCHIVED' : (isInactive ? 'INACTIVE' : 'ACTIVE');
-                const statusClass = isArchived ? 'archived' : (isInactive ? 'inactive' : 'active');
+                const assignmentTitle = String(asgn.title || '').trim() || 'Assignment';
+                const questionFileName = asgn.originalFileName || 'assignment';
+                const hasQuestionFile = Boolean(asgn.file || asgn.originalFileName);
+                const questionType = getFileTypeMeta(questionFileName);
+                const questionSizeMeta = buildFileMeta(
+                  questionFileName,
+                  asgn.questionFile?.size ?? asgn.fileSize ?? asgn.assignmentFileSize ?? null
+                );
                 const overflowItems = isArchived
                   ? [{
                       id: `edit-assignment-${assignmentId}`,
@@ -2950,12 +3016,24 @@ export default function TeacherDashboard() {
                       onSelect: () => handleDeleteAssignment(asgn._id),
                     }];
                 const selected = isAssignmentSelected(selectedAssignments, assignmentId);
+                const openQuestionFile = async () => {
+                  if (!hasQuestionFile) return;
+                  try {
+                    await openProtectedPreview(
+                      teacherService.previewAssignment(asgn._id),
+                      questionFileName,
+                      { downloadUrl: teacherService.downloadAssignment(asgn._id) }
+                    );
+                  } catch (e) {
+                    alert(e.message);
+                  }
+                };
                 return (
                   <article
                     key={assignmentId || asgn._id}
-                    className={`qc-card qc-assignment-card ${selected ? 'is-selected' : ''} ${manageAssignments ? 'is-selecting' : ''}`}
+                    className={`qc-asgn-box qc-asgn-box--teacher teacher-box ${selected ? 'is-selected' : ''} ${manageAssignments ? 'is-selecting' : ''}`}
                     onDoubleClick={(event) => {
-                      if (event.target?.closest?.('button, a, input, label, .qc-file-link, .qc-view-file-btn, .qc-overflow-menu')) return;
+                      if (event.target?.closest?.('button, a, input, label, .qc-asgn-box__file-link, .qc-file-link, .qc-view-file-btn, .qc-overflow-menu')) return;
                       event.preventDefault();
                       if (!manageAssignments) setManageAssignments(true);
                       setSelectedAssignments((prev) => {
@@ -2964,67 +3042,89 @@ export default function TeacherDashboard() {
                       });
                     }}
                   >
-                    <div className="qc-assignment-card__main">
-                      {manageAssignments && (
-                        <input
-                          type="checkbox"
-                          className="qc-check"
-                          aria-label={`Select assignment ${asgn.title || assignmentId}`}
-                          checked={selected}
-                          onClick={(event) => event.stopPropagation()}
-                          onChange={() =>
-                            setSelectedAssignments((prev) =>
-                              toggleAssignmentSelection(prev, assignmentId)
-                            )
-                          }
-                        />
-                      )}
-                      <div className="qc-assignment-card__doc-icon" aria-hidden="true">
-                        <FileText size={16} />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <h3 className="qc-assignment-card__title">{asgn.title}</h3>
-                        <div className="qc-assignment-card__meta">
-                          <p className="qc-assignment-card__meta-item">
-                            <CalendarDays size={12} aria-hidden="true"/> Start: {asgn.startDate ? new Date(asgn.startDate).toLocaleString() : '—'}
-                          </p>
-                          <p className={`qc-assignment-card__meta-item ${isOverdue ? 'is-danger' : ''}`}>
-                            <Clock size={12} aria-hidden="true"/> Due: {asgn.deadline ? new Date(asgn.deadline).toLocaleString() : '—'}
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-                    <div className="qc-assignment-card__aside" onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
-                      {asgn.file || asgn.originalFileName ? (
-                        <div className="qc-assignment-card__file">
-                          <p className="qc-assignment-card__file-label">Question File</p>
-                          <FileMetaDisplay
-                            boxed
-                            showFullName
-                            fileName={asgn.originalFileName || 'assignment'}
-                            openLabel="View File"
-                            onOpen={async () => {
-                              try {
-                                await openProtectedPreview(
-                                  teacherService.previewAssignment(asgn._id),
-                                  asgn.originalFileName || 'assignment',
-                                  { downloadUrl: teacherService.downloadAssignment(asgn._id) }
-                                );
-                              } catch (e) {
-                                alert(e.message);
-                              }
-                            }}
+                    <div className="qc-asgn-box__grid">
+                      {manageAssignments ? (
+                        <div className="qc-asgn-box__select">
+                          <input
+                            type="checkbox"
+                            className="qc-check"
+                            aria-label={`Select assignment ${assignmentTitle}`}
+                            checked={selected}
+                            onClick={(event) => event.stopPropagation()}
+                            onChange={() =>
+                              setSelectedAssignments((prev) =>
+                                toggleAssignmentSelection(prev, assignmentId)
+                              )
+                            }
                           />
                         </div>
                       ) : null}
-                      <span className={`qc-status-badge is-${statusClass}`}>
-                        <span className="qc-status-badge__dot" aria-hidden="true" />
-                        {statusLabel}
-                      </span>
-                      <OverflowMenu
-                        label={`More actions for ${asgn.title || 'assignment'}`}
-                        items={overflowItems}
-                      />
+                      <div className="qc-asgn-box__icon" aria-hidden="true">
+                        <FileText size={20} strokeWidth={2.2} />
+                      </div>
+                      <div className="qc-asgn-box__copy min-w-0">
+                        <h3 className="qc-asgn-box__title" title={assignmentTitle}>
+                          {assignmentTitle}
+                        </h3>
+                        <p className="qc-asgn-box__date">
+                          <CalendarDays size={11} aria-hidden="true" />
+                          Start: {formatAssignmentCardDate(asgn.startDate)}
+                        </p>
+                        <p className={`qc-asgn-box__date${isOverdue ? ' is-danger' : ''}`}>
+                          <CalendarDays size={11} aria-hidden="true" />
+                          Due: {formatAssignmentCardDate(asgn.deadline)}
+                        </p>
+                      </div>
+                      <div className="qc-asgn-box__files min-w-0">
+                        <div className="qc-asgn-box__file qc-asgn-box__file--question min-w-0">
+                          <p className="qc-asgn-box__file-label">Question File</p>
+                          {hasQuestionFile ? (
+                            <button
+                              type="button"
+                              className="qc-asgn-box__file-link min-w-0"
+                              onClick={openQuestionFile}
+                            >
+                              <span
+                                className={`qc-asgn-box__type qc-asgn-box__type--len-${assignmentFileTypeBadgeLabelLen(questionType.label)}`}
+                                style={{ background: questionType.bg, color: questionType.color }}
+                                aria-hidden="true"
+                              >
+                                {questionType.label}
+                              </span>
+                              <div className="qc-asgn-box__file-meta min-w-0">
+                                <p className="qc-asgn-box__file-name">
+                                  {questionFileName}
+                                </p>
+                                <p className="qc-asgn-box__file-sub">
+                                  {questionType.metaLabel}
+                                  {questionSizeMeta.sizeKnown ? ` • ${questionSizeMeta.sizeLabel}` : ''}
+                                </p>
+                              </div>
+                            </button>
+                          ) : (
+                            <p className="qc-asgn-box__empty">— <strong>No attachment</strong></p>
+                          )}
+                        </div>
+                      </div>
+                      <div className="qc-asgn-box__status min-w-0">
+                        <div className="qc-asgn-box__badges">
+                          {isArchived ? (
+                            <StatusBadge label="Archived" tone="pending" />
+                          ) : isInactive ? (
+                            <StatusBadge status="deactive" label="Inactive" />
+                          ) : (
+                            <StatusBadge status="active" />
+                          )}
+                        </div>
+                      </div>
+                      <div className="qc-asgn-box__menu" onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+                          <div className="qc-asgn-box__menu-wrap">
+                          <OverflowMenu
+                            label={`More actions for ${assignmentTitle}`}
+                            items={overflowItems}
+                          />
+                        </div>
+                      </div>
                     </div>
                   </article>
                 );
@@ -3129,7 +3229,7 @@ export default function TeacherDashboard() {
                 <textarea
                   value={aiInstructions}
                   onChange={(e) => setAiInstructions(e.target.value)}
-                  className="qc-submissions-ai-panel__textarea theme-input"
+                  className="qc-submissions-ai-panel__textarea theme-input teacher-box"
                   placeholder="Example: Evaluate out of 30 marks. Check correctness, completeness and clarity."
                 />
               </div>
@@ -3138,7 +3238,7 @@ export default function TeacherDashboard() {
                   <FileUp size={14} aria-hidden="true" /> Reference Files (Optional)
                 </div>
                 <div
-                  className="qc-submissions-choose-files"
+                  className="qc-submissions-choose-files teacher-box"
                   role="button"
                   tabIndex={0}
                   onClick={() => multimediaInputRef.current?.click()}
@@ -3182,7 +3282,7 @@ export default function TeacherDashboard() {
             </section>
 
             <div className="qc-submissions-filters" role="search" aria-label="Filter submissions">
-              <label className="qc-search-field qc-submissions-filters__search">
+              <label className="qc-search-field qc-submissions-filters__search teacher-box">
                 <Search size={14} className="qc-search-field__icon" aria-hidden="true" />
                 <span className="sr-only">Search by student or assignment</span>
                 <input
@@ -3197,7 +3297,7 @@ export default function TeacherDashboard() {
                 />
               </label>
               <select
-                className="qc-submissions-filter-select"
+                className="qc-submissions-filter-select teacher-box"
                 value={submissionAssignmentFilter}
                 aria-label="Filter by assignment"
                 onChange={(e) => {
@@ -3211,7 +3311,7 @@ export default function TeacherDashboard() {
                 ))}
               </select>
               <select
-                className="qc-submissions-filter-select"
+                className="qc-submissions-filter-select teacher-box"
                 value={submissionStatusFilter}
                 aria-label="Filter by status"
                 onChange={(e) => {
@@ -3228,7 +3328,7 @@ export default function TeacherDashboard() {
               </select>
             </div>
 
-            <div className="qc-submissions-card">
+            <div className="qc-submissions-card teacher-panel-wrap">
               <table className={`qc-submissions-table${selectSubmissionsMode ? ' is-selecting' : ''}`}>
                 <colgroup>
                   {selectSubmissionsMode ? <col className="qc-submissions-col-check" /> : null}
@@ -3247,7 +3347,7 @@ export default function TeacherDashboard() {
                     <th>Student</th>
                     <th>Assignment</th>
                     <th>Question File</th>
-                    <th>Submission (Solution)</th>
+                    <th>Solution File</th>
                     <th>Score</th>
                     <th>Status</th>
                     <th className="text-center">Review</th>
@@ -3257,8 +3357,20 @@ export default function TeacherDashboard() {
                 <tbody>
                   {pagedSubmissions.map((sub) => {
                     const maxPts = sub.totalMarks || sub.assignment?.points || '--';
+                    const questionFileName = sub.assignment?.originalFileName || 'question';
+                    const solutionFileName = sub.originalFileName || 'student-submission';
                     const hasQuestionFile = Boolean(sub.assignment?.file && sub.assignment?._id);
                     const hasSolutionFile = Boolean(sub.file || sub.originalFileName);
+                    const questionFileSize =
+                      sub.assignment?.fileSize ??
+                      sub.assignment?.questionFile?.size ??
+                      sub.assignment?.file?.size ??
+                      null;
+                    const solutionFileSize =
+                      sub.fileSize ??
+                      sub.submissionFileSize ??
+                      sub.file?.size ??
+                      null;
                     const statusTone =
                       sub.status === 'PUBLISHED' ? 'is-published' :
                       sub.status === 'AI_GRADED' ? 'is-evaluated' :
@@ -3271,12 +3383,20 @@ export default function TeacherDashboard() {
                       sub.status === 'PUBLISHED' ? 'PUBLISHED' :
                       ['graded', 'GRADED', 'Graded', 'REVIEWED'].includes(sub.status) ? 'GRADED' :
                       'AWAITING EVALUATION';
+                    const aiScoreLabel =
+                      sub.aiScore != null && Number.isFinite(Number(sub.aiScore))
+                        ? `${sub.aiScore}/${maxPts}`
+                        : `—/${maxPts}`;
+                    const teacherScoreLabel =
+                      sub.marks != null && Number.isFinite(Number(sub.marks))
+                        ? `${sub.marks}/${maxPts}`
+                        : `—/${maxPts}`;
                     return (
                       <tr
                         key={sub._id}
-                        className={`qc-submissions-row${selectedSubmissions.includes(sub._id) ? ' is-selected' : ''}`}
+                        className={`qc-submissions-row teacher-submission-row teacher-row-card${selectedSubmissions.includes(sub._id) ? ' is-selected' : ''}`}
                         onDoubleClick={(event) => {
-                          if (event.target?.closest?.('button, a, input, label, .qc-file-link, .qc-file-named, .qc-view-file-btn, .qc-overflow-menu, .qc-overflow-trigger')) return;
+                          if (event.target?.closest?.('button, a, input, label, .qc-asgn-box__file-link, .qc-file-link, .qc-file-named, .qc-view-file-btn, .qc-overflow-menu, .qc-overflow-trigger')) return;
                           if (!selectSubmissionsMode) setSelectSubmissionsMode(true);
                           toggleSelect(sub._id);
                         }}
@@ -3307,17 +3427,14 @@ export default function TeacherDashboard() {
                         <td>
                           {hasQuestionFile ? (
                             <div className="qc-submissions-file-cell">
-                              <FileMetaDisplay
-                                boxed
-                                showFullName
-                                roleLabel="Question File"
-                                fileName={sub.assignment?.originalFileName || 'question'}
-                                openLabel="View"
+                              <SubmissionFileBlock
+                                fileName={questionFileName}
+                                fileSizeBytes={questionFileSize}
                                 onOpen={async () => {
                                   try {
                                     await openProtectedPreview(
                                       teacherService.previewAssignment(sub.assignment._id),
-                                      sub.assignment.originalFileName || 'question',
+                                      questionFileName,
                                       {
                                         downloadUrl: teacherService.downloadAssignment(sub.assignment._id),
                                         downloadLabel: 'Download File',
@@ -3336,17 +3453,14 @@ export default function TeacherDashboard() {
                         <td>
                           {hasSolutionFile ? (
                             <div className="qc-submissions-file-cell">
-                              <FileMetaDisplay
-                                boxed
-                                showFullName
-                                roleLabel="Student Solution"
-                                fileName={sub.originalFileName || 'student-submission'}
-                                openLabel="View"
+                              <SubmissionFileBlock
+                                fileName={solutionFileName}
+                                fileSizeBytes={solutionFileSize}
                                 onOpen={async () => {
                                   try {
                                     await openProtectedPreview(
                                       teacherService.previewSubmission(sub._id),
-                                      sub.originalFileName || 'student-submission',
+                                      solutionFileName,
                                       {
                                         downloadUrl: teacherService.downloadSubmission(sub._id),
                                         downloadLabel: 'Download Submission',
@@ -3362,21 +3476,19 @@ export default function TeacherDashboard() {
                             <span className="qc-file-unavailable">Not Available</span>
                           )}
                         </td>
-                        <td>
+                        <td className="qc-submissions-score-cell">
                           {sub.status === 'AI_PROCESSING' ? (
                             <span className="qc-submissions-score-muted">AI grading…</span>
                           ) : (
                             <div className="qc-submissions-score">
-                              <span className="accent-text">
-                                AI: {sub.aiScore != null && Number.isFinite(Number(sub.aiScore)) ? `${sub.aiScore}/${maxPts}` : `—/${maxPts}`}
-                              </span>
-                              <span>
-                                Teacher: {sub.marks != null && Number.isFinite(Number(sub.marks)) ? `${sub.marks}/${maxPts}` : `—/${maxPts}`}
-                              </span>
+                              <span className="qc-submissions-score__label">AI:</span>
+                              <span className="qc-submissions-score__value">{aiScoreLabel}</span>
+                              <span className="qc-submissions-score__label">Teacher:</span>
+                              <span className="qc-submissions-score__value">{teacherScoreLabel}</span>
                             </div>
                           )}
                         </td>
-                        <td>
+                        <td className="qc-submissions-status-cell">
                           <span className={`qc-status-badge qc-submissions-status ${statusTone}`}>
                             {statusLabel}
                           </span>
@@ -3386,7 +3498,7 @@ export default function TeacherDashboard() {
                             type="button"
                             onClick={(e) => { e.stopPropagation(); openReviewModal(sub); }}
                             onDoubleClick={(e) => e.stopPropagation()}
-                            className="qc-icon-btn"
+                            className="qc-icon-btn teacher-box"
                             title="Review Evaluation"
                             aria-label="Review evaluation"
                           >
@@ -3395,6 +3507,7 @@ export default function TeacherDashboard() {
                         </td>
                         <td className="text-center" onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
                           <OverflowMenu
+                            className="teacher-box"
                             label={`Actions for submission ${sub.student?.name || sub._id}`}
                             items={[{
                               id: `reset-submission-${sub._id}`,
@@ -3528,7 +3641,7 @@ export default function TeacherDashboard() {
             ) : null}
 
             <div className="qc-submissions-filters" role="search" aria-label="Filter content check assignments">
-              <label className="qc-search-field qc-submissions-filters__search">
+              <label className="qc-search-field qc-submissions-filters__search teacher-box">
                 <Search size={14} className="qc-search-field__icon" aria-hidden="true" />
                 <span className="sr-only">Search by assignment title</span>
                 <input
@@ -3543,7 +3656,7 @@ export default function TeacherDashboard() {
                 />
               </label>
               <select
-                className="qc-submissions-filter-select"
+                className="qc-submissions-filter-select teacher-box"
                 value={plagiarismAssignmentFilter}
                 aria-label="Filter by assignment"
                 onChange={(e) => {
@@ -3561,7 +3674,7 @@ export default function TeacherDashboard() {
                 ))}
               </select>
               <select
-                className="qc-submissions-filter-select"
+                className="qc-submissions-filter-select teacher-box"
                 value={plagiarismStatusFilter}
                 aria-label="Filter by checking status"
                 onChange={(e) => {
@@ -3578,7 +3691,7 @@ export default function TeacherDashboard() {
               </select>
             </div>
 
-            <div className="rounded-xl border border-[var(--border)] p-3 space-y-3">
+            <div className="teacher-panel-wrap rounded-xl border border-[var(--border)] space-y-3">
               <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
                 <fieldset className="flex flex-wrap gap-2 m-0 p-0 border-0">
                   <legend className="sr-only">Content check type</legend>
@@ -3715,7 +3828,22 @@ export default function TeacherDashboard() {
                   No eligible student solutions match the current search and filters.
                 </div>
               ) : (
-                <div className="space-y-2">
+                <div className="teacher-detection-list">
+                  <div
+                    className={`teacher-detect-grid teacher-detection-header${plagiarismSelectMode ? ' is-selecting' : ''}`}
+                    role="row"
+                  >
+                    {plagiarismSelectMode ? (
+                      <span className="teacher-detection-header__cell teacher-detection-card__select" aria-hidden="true" />
+                    ) : null}
+                    <span className="teacher-detection-header__cell teacher-detection-card__student-col">Student</span>
+                    <span className="teacher-detection-header__cell teacher-detection-card__assignment">Assignment</span>
+                    <span className="teacher-detection-header__cell teacher-detection-card__file">Solution File</span>
+                    <span className="teacher-detection-header__cell teacher-detection-card__ai">AI Detection</span>
+                    <span className="teacher-detection-header__cell teacher-detection-card__plag">Plagiarism Detection</span>
+                    <span className="teacher-detection-header__cell teacher-detection-card__status">Status</span>
+                    <span className="teacher-detection-header__cell teacher-detection-card__menu">Actions</span>
+                  </div>
                   {pagedPlagiarismDetectionRows.map(({ assignment: asgn, assignmentId: rawAssignmentId, submission: sub }) => {
                     const assignmentId = normalizePlagiarismAssignmentId(rawAssignmentId || asgn._id);
                     const submissionId = String(sub?._id || '');
@@ -3758,158 +3886,146 @@ export default function TeacherDashboard() {
                         (scoreSummary.latestPlagiarismRow._id ||
                           scoreSummary.latestPlagiarismRow.id)
                     );
-                    const aiEnabled = detectionAiEnabledById[assignmentId] !== false;
-                    const plagEnabled = detectionPlagEnabledById[assignmentId] !== false;
                     const studentName = sub.student?.name || sub.studentName || 'Student';
                     const studentReg =
                       sub.student?.registrationNumber || sub.studentRegNo || 'Not assigned';
+                    const assignmentTitle = asgn.title || 'Untitled assignment';
+                    const solutionFileName = sub.originalFileName || 'solution';
+                    const solutionFileSize =
+                      sub.fileSize ??
+                      sub.submissionFileSize ??
+                      sub.file?.size ??
+                      null;
                     return (
                       <article
                         key={`${assignmentId}-${submissionId}`}
-                        className={`qc-card qc-assignment-card qc-detection-card ${selected ? 'is-selected' : ''} ${plagiarismSelectMode ? 'is-selecting' : ''}`}
+                        className={`teacher-detection-card teacher-row-card ${selected ? 'is-selected' : ''} ${plagiarismSelectMode ? 'is-selecting' : ''}`}
                         onClick={(event) => {
                           if (event.target?.closest?.(
-                            'button, a, input, label, .qc-overflow-menu, .qc-overflow-trigger, .qc-file-meta, .qc-file-link, .qc-view-file-btn, .qc-detection-card__results, .qc-detection-card__menu'
+                            'button, a, input, label, .qc-overflow-menu, .qc-overflow-trigger, .teacher-file-block, .qc-asgn-box__file-link, .teacher-detection-card__ai, .teacher-detection-card__plag, .teacher-detection-card__status, .teacher-detection-card__menu'
                           )) return;
                           handlePlagiarismAssignmentClick(assignmentId);
                         }}
                         onDoubleClick={(event) => {
                           if (event.target?.closest?.(
-                            'button, a, input, label, .qc-overflow-menu, .qc-overflow-trigger, .qc-file-meta, .qc-file-link, .qc-view-file-btn, .qc-detection-card__results, .qc-detection-card__menu'
+                            'button, a, input, label, .qc-overflow-menu, .qc-overflow-trigger, .teacher-file-block, .qc-asgn-box__file-link, .teacher-detection-card__ai, .teacher-detection-card__plag, .teacher-detection-card__status, .teacher-detection-card__menu'
                           )) return;
                           event.preventDefault();
                           handlePlagiarismAssignmentDoubleClick(assignmentId);
                         }}
                       >
-                        <div className="qc-detection-card__row">
+                        <div className="teacher-detect-grid teacher-detection-card__grid">
                           {plagiarismSelectMode ? (
-                            <input
-                              type="checkbox"
-                              className="qc-check"
-                              aria-label={`Select assignment ${asgn.title || assignmentId}`}
-                              checked={selected}
-                              onClick={(event) => event.stopPropagation()}
-                              onChange={() => handlePlagiarismToggleAssignment(assignmentId)}
-                            />
-                          ) : null}
-                          <div className="qc-detection-card__info min-w-0">
-                            <div className="qc-detection-card__title-row">
-                              <h3 className="qc-detection-card__title">{asgn.title || 'Untitled assignment'}</h3>
-                              <span className={`qc-detection-card__badge ${similarityStatusClass(
-                                checkStatus === ASSIGNMENT_CHECK_STATUS.IN_PROGRESS
-                                  ? 'processing'
-                                  : checkStatus === ASSIGNMENT_CHECK_STATUS.NOT_CHECKED
-                                    ? ''
-                                    : checkStatus
-                              )}`}>
-                                {assignmentPlagiarismStatusLabel(checkStatus)}
-                              </span>
-                            </div>
-                            <div className="qc-detection-card__student">
-                              <span className="qc-detection-card__student-name">{studentName}</span>
-                              <span className="qc-detection-card__student-reg">{studentReg}</span>
-                            </div>
-                            <div className="qc-detection-card__files">
-                              <FileMetaDisplay
-                                boxed
-                                showFullName
-                                fileName={sub.originalFileName || 'solution'}
-                                roleLabel="Student Solution"
-                                openLabel="View"
-                                onOpen={async () => {
-                                  try {
-                                    await openProtectedPreview(
-                                      teacherService.previewSubmission(sub._id),
-                                      sub.originalFileName || 'solution',
-                                      { downloadUrl: teacherService.downloadSubmission(sub._id) }
-                                    );
-                                  } catch (err) {
-                                    alert(err?.message || 'Unable to open file.');
-                                  }
-                                }}
+                            <div className="teacher-detection-card__select">
+                              <input
+                                type="checkbox"
+                                className="qc-check"
+                                aria-label={`Select assignment ${assignmentTitle}`}
+                                checked={selected}
+                                onClick={(event) => event.stopPropagation()}
+                                onChange={() => handlePlagiarismToggleAssignment(assignmentId)}
                               />
                             </div>
+                          ) : null}
+
+                          <div className="teacher-detection-card__student-col">
+                            <p className="teacher-detection-card__student-name">{studentName}</p>
+                            <p className="teacher-detection-card__student-reg">{studentReg}</p>
                           </div>
+
+                          <div className="teacher-detection-card__assignment">
+                            <p className="teacher-detection-card__assignment-title">{assignmentTitle}</p>
+                          </div>
+
+                          <div className="teacher-detection-card__file">
+                            <SubmissionFileBlock
+                              fileName={solutionFileName}
+                              fileSizeBytes={solutionFileSize}
+                              onOpen={async () => {
+                                try {
+                                  await openProtectedPreview(
+                                    teacherService.previewSubmission(sub._id),
+                                    solutionFileName,
+                                    { downloadUrl: teacherService.downloadSubmission(sub._id) }
+                                  );
+                                } catch (err) {
+                                  alert(err?.message || 'Unable to open file.');
+                                }
+                              }}
+                            />
+                          </div>
+
                           <div
-                            className="qc-detection-card__results"
+                            className="teacher-detection-card__ai"
                             onClick={(e) => e.stopPropagation()}
                             onDoubleClick={(e) => e.stopPropagation()}
                           >
-                            <div className="qc-detection-card__result qc-detection-card__result--ai">
-                              <div className="qc-detection-card__result-head">
-                                <Bot size={13} aria-hidden="true" />
-                                <span>AI Detection</span>
-                                <label className="qc-detection-toggle">
-                                  <input
-                                    type="checkbox"
-                                    checked={aiEnabled}
-                                    onChange={() =>
-                                      setDetectionAiEnabledById((prev) => ({
-                                        ...prev,
-                                        [assignmentId]: !aiEnabled,
-                                      }))
-                                    }
-                                    aria-label={`AI Detection active for ${asgn.title || 'assignment'}`}
-                                  />
-                                  <span>{aiEnabled ? 'Active' : 'Off'}</span>
-                                </label>
-                              </div>
-                              <div className="qc-detection-card__result-row">
-                                <span className="qc-detection-card__pct">
-                                  {formatPercentDisplay(scoreSummary.aiProbability, scoreSummary.aiStatus)}
-                                </span>
-                                <button
-                                  type="button"
-                                  className="qc-btn qc-btn-ghost"
-                                  disabled={!hasAiReport}
-                                  onClick={() => viewDetectionReportDetails(mergedRow, 'ai')}
-                                >
-                                  AI Report
-                                </button>
-                              </div>
-                            </div>
-                            <div className="qc-detection-card__result qc-detection-card__result--plag">
-                              <div className="qc-detection-card__result-head">
-                                <ScanSearch size={13} aria-hidden="true" />
-                                <span>Plagiarism</span>
-                                <label className="qc-detection-toggle">
-                                  <input
-                                    type="checkbox"
-                                    checked={plagEnabled}
-                                    onChange={() =>
-                                      setDetectionPlagEnabledById((prev) => ({
-                                        ...prev,
-                                        [assignmentId]: !plagEnabled,
-                                      }))
-                                    }
-                                    aria-label={`Plagiarism active for ${asgn.title || 'assignment'}`}
-                                  />
-                                  <span>{plagEnabled ? 'Active' : 'Off'}</span>
-                                </label>
-                              </div>
-                              <div className="qc-detection-card__result-row">
-                                <span className="qc-detection-card__pct">
-                                  {formatPercentDisplay(scoreSummary.similarityPercent, scoreSummary.plagiarismStatus)}
-                                </span>
-                                <button
-                                  type="button"
-                                  className="qc-btn qc-btn-ghost"
-                                  disabled={!hasPlagReport}
-                                  onClick={() => viewDetectionReportDetails(mergedRow, 'plagiarism')}
-                                >
-                                  Plagiarism Report
-                                </button>
-                              </div>
+                            <span className="teacher-detection-card__pct">
+                              {formatPercentDisplay(scoreSummary.aiProbability, scoreSummary.aiStatus)}
+                            </span>
+                            <button
+                              type="button"
+                              className="qc-btn qc-btn-ghost teacher-detection-card__report"
+                              disabled={!hasAiReport}
+                              onClick={() => viewDetectionReportDetails(mergedRow, 'ai')}
+                            >
+                              AI Report
+                            </button>
+                          </div>
+
+                          <div
+                            className="teacher-detection-card__plag"
+                            onClick={(e) => e.stopPropagation()}
+                            onDoubleClick={(e) => e.stopPropagation()}
+                          >
+                            <span className="teacher-detection-card__pct">
+                              {formatPercentDisplay(scoreSummary.similarityPercent, scoreSummary.plagiarismStatus)}
+                            </span>
+                            <button
+                              type="button"
+                              className="qc-btn qc-btn-ghost teacher-detection-card__report"
+                              disabled={!hasPlagReport}
+                              onClick={() => viewDetectionReportDetails(mergedRow, 'plagiarism')}
+                            >
+                              Plagiarism Report
+                            </button>
+                          </div>
+
+                          <div
+                            className="teacher-detection-card__status"
+                            onClick={(e) => e.stopPropagation()}
+                            onDoubleClick={(e) => e.stopPropagation()}
+                          >
+                            <div className="teacher-detection-card__badges">
+                              <StatusBadge
+                                className="teacher-status-pill"
+                                status="active"
+                                label="Active"
+                              />
+                              <StatusBadge
+                                className={`teacher-status-pill${
+                                  checkStatus === ASSIGNMENT_CHECK_STATUS.NOT_CHECKED
+                                    ? ' teacher-plagiarism-not-checked'
+                                    : ''
+                                }`}
+                                tone={teacherDetectionStatusTone(
+                                  checkStatus === ASSIGNMENT_CHECK_STATUS.IN_PROGRESS
+                                    ? 'processing'
+                                    : checkStatus
+                                )}
+                                label={assignmentPlagiarismStatusLabel(checkStatus)}
+                              />
                             </div>
                           </div>
+
                           <div
-                            className="qc-detection-card__menu"
+                            className="teacher-detection-card__menu"
                             onClick={(e) => e.stopPropagation()}
                             onDoubleClick={(e) => e.stopPropagation()}
                           >
                             <OverflowMenu
-                              label={`More for ${studentName} · ${asgn.title || 'assignment'}`}
-                              buttonLabel={<MoreHorizontal size={16} aria-hidden="true" />}
+                              className="teacher-box"
+                              label={`More for ${studentName} · ${assignmentTitle}`}
                               items={[
                                 {
                                   id: `view-${assignmentId}-${submissionId}`,
@@ -4085,7 +4201,7 @@ export default function TeacherDashboard() {
             ) : null}
 
             <div className="qc-submissions-filters" role="search" aria-label="Filter detection history">
-              <label className="qc-search-field qc-submissions-filters__search">
+              <label className="qc-search-field qc-submissions-filters__search teacher-box">
                 <Search size={14} className="qc-search-field__icon" aria-hidden="true" />
                 <span className="sr-only">Search by assignment or student</span>
                 <input
@@ -4100,7 +4216,7 @@ export default function TeacherDashboard() {
                 />
               </label>
               <select
-                className="qc-submissions-filter-select"
+                className="qc-submissions-filter-select teacher-box"
                 value={contentHistoryCheckTypeFilter}
                 aria-label="Filter by check type"
                 onChange={(e) => {
@@ -4114,7 +4230,7 @@ export default function TeacherDashboard() {
                 <option value={CONTENT_CHECK_TYPES.BOTH}>Both</option>
               </select>
               <select
-                className="qc-submissions-filter-select"
+                className="qc-submissions-filter-select teacher-box"
                 value={contentHistoryAssignmentFilter}
                 aria-label="Filter by assignment"
                 onChange={(e) => {
@@ -4130,7 +4246,7 @@ export default function TeacherDashboard() {
                 ))}
               </select>
               <select
-                className="qc-submissions-filter-select"
+                className="qc-submissions-filter-select teacher-box"
                 value={contentHistoryStatusFilter}
                 aria-label="Filter by status"
                 onChange={(e) => {
@@ -4146,154 +4262,163 @@ export default function TeacherDashboard() {
               </select>
             </div>
 
-            <div className="qc-table-wrap">
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[1080px] text-left">
-                  <thead className="theme-page text-[10px] font-black uppercase text-slate-500 tracking-widest">
-                    <tr>
-                      <th className="p-4">
-                        <input
-                          type="checkbox"
-                          className="qc-check"
-                          aria-label="Select all history rows on this page"
-                          checked={
-                            pagedContentCheckHistory.length > 0 &&
-                            pagedContentCheckHistory.every((row) =>
-                              contentHistorySelectedIds.includes(String(row.id))
-                            )
-                          }
-                          onChange={(e) => {
-                            const pageIds = pagedContentCheckHistory.map((row) =>
-                              String(row.id)
+            <div className="teacher-history-table-wrap">
+              <table className="teacher-history-table">
+                <colgroup>
+                  <col className="teacher-history-col-check" />
+                  <col className="teacher-history-col-student" />
+                  <col className="teacher-history-col-assignment" />
+                  <col className="teacher-history-col-type" />
+                  <col className="teacher-history-col-ai" />
+                  <col className="teacher-history-col-plag" />
+                  <col className="teacher-history-col-checked" />
+                  <col className="teacher-history-col-status" />
+                  <col className="teacher-history-col-report" />
+                </colgroup>
+                <thead>
+                  <tr>
+                    <th>
+                      <input
+                        type="checkbox"
+                        className="qc-check"
+                        aria-label="Select all history rows on this page"
+                        checked={
+                          pagedContentCheckHistory.length > 0 &&
+                          pagedContentCheckHistory.every((row) =>
+                            contentHistorySelectedIds.includes(String(row.id))
+                          )
+                        }
+                        onChange={(e) => {
+                          const pageIds = pagedContentCheckHistory.map((row) =>
+                            String(row.id)
+                          );
+                          if (e.target.checked) {
+                            setContentHistorySelectedIds((prev) => [
+                              ...new Set([...prev.map(String), ...pageIds]),
+                            ]);
+                          } else {
+                            setContentHistorySelectedIds((prev) =>
+                              prev.filter((id) => !pageIds.includes(String(id)))
                             );
-                            if (e.target.checked) {
-                              setContentHistorySelectedIds((prev) => [
-                                ...new Set([...prev.map(String), ...pageIds]),
-                              ]);
-                            } else {
-                              setContentHistorySelectedIds((prev) =>
-                                prev.filter((id) => !pageIds.includes(String(id)))
-                              );
-                            }
-                          }}
-                        />
-                      </th>
-                      <th className="p-4">Student</th>
-                      <th className="p-4">Assignment</th>
-                      <th className="p-4">Check Type</th>
-                      <th className="p-4">AI %</th>
-                      <th className="p-4">Plagiarism %</th>
-                      <th className="p-4">Checked</th>
-                      <th className="p-4">Status</th>
-                      <th className="p-4">Report</th>
+                          }
+                        }}
+                      />
+                    </th>
+                    <th>Student</th>
+                    <th>Assignment</th>
+                    <th>Check Type</th>
+                    <th>AI %</th>
+                    <th>Plagiarism %</th>
+                    <th>Checked</th>
+                    <th>Status</th>
+                    <th>Report</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {similarityLoading && (
+                    <tr>
+                      <td colSpan="9" className="teacher-history-empty">
+                        <Loader2 size={18} className="inline animate-spin mr-2" />
+                        Loading detection history…
+                      </td>
                     </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-800">
-                    {similarityLoading && (
-                      <tr>
-                        <td colSpan="9" className="p-12 text-center text-slate-500 text-xs">
-                          <Loader2 size={18} className="inline animate-spin mr-2" />
-                          Loading detection history…
+                  )}
+                  {!similarityLoading && pagedContentCheckHistory.map((row) => {
+                    const selected = contentHistorySelectedIds.includes(String(row.id));
+                    const hasAny = Boolean(row.aiRow || row.plagiarismRow);
+                    return (
+                      <tr key={String(row.id)} className="teacher-history-row">
+                        <td>
+                          <input
+                            type="checkbox"
+                            className="qc-check"
+                            aria-label={`Select detection row for ${row.student?.name || 'student'}`}
+                            checked={selected}
+                            onChange={() =>
+                              setContentHistorySelectedIds((prev) =>
+                                selected
+                                  ? prev.filter((id) => String(id) !== String(row.id))
+                                  : [...prev.map(String), String(row.id)]
+                              )
+                            }
+                          />
+                        </td>
+                        <td className="teacher-history-student">{row.student?.name || 'Student'}</td>
+                        <td>{row.assignmentTitle || 'Assignment'}</td>
+                        <td>{contentCheckTypeLabel(row.checkType)}</td>
+                        <td className="teacher-history-ai">
+                          {row.aiProbability != null ? `${row.aiProbability}%` : '—'}
+                        </td>
+                        <td className="teacher-history-plag">
+                          {row.similarityPercent != null ? `${row.similarityPercent}%` : '—'}
+                        </td>
+                        <td>{formatPlagiarismDate(row.requestedAt)}</td>
+                        <td>
+                          <StatusBadge
+                            className="teacher-status-pill"
+                            tone={teacherDetectionStatusTone(row.status)}
+                            label={similarityStatusLabel(row.status)}
+                          />
+                        </td>
+                        <td>
+                          <OverflowMenu
+                            label={`Report actions for ${row.student?.name || 'student'}`}
+                            items={[
+                              {
+                                id: `hist-view-${row.id}`,
+                                label: 'View Sapling Results',
+                                icon: <Eye size={14} />,
+                                disabled: !hasAny,
+                                onSelect: () => viewDetectionReportDetails(row, 'combined'),
+                              },
+                              {
+                                id: `hist-send-ai-${row.id}`,
+                                label: 'Notify Student (AI scores)',
+                                icon: <Send size={14} />,
+                                disabled: !row.aiRow,
+                                onSelect: () => confirmAndSendDetectionReports('ai', [row]),
+                              },
+                              {
+                                id: `hist-send-plag-${row.id}`,
+                                label: 'Notify Student (Plagiarism scores)',
+                                icon: <Send size={14} />,
+                                disabled: !row.plagiarismRow,
+                                onSelect: () =>
+                                  confirmAndSendDetectionReports('plagiarism', [row]),
+                              },
+                              {
+                                id: `hist-send-combined-${row.id}`,
+                                label: 'Notify Student (Combined scores)',
+                                icon: <Send size={14} />,
+                                disabled: !(row.aiRow && row.plagiarismRow),
+                                onSelect: () =>
+                                  confirmAndSendDetectionReports('combined', [row]),
+                              },
+                            ]}
+                          />
                         </td>
                       </tr>
-                    )}
-                    {!similarityLoading && pagedContentCheckHistory.map((row) => {
-                      const selected = contentHistorySelectedIds.includes(String(row.id));
-                      const hasAny = Boolean(row.aiRow || row.plagiarismRow);
-                      return (
-                        <tr key={String(row.id)}>
-                          <td className="p-4">
-                            <input
-                              type="checkbox"
-                              className="qc-check"
-                              aria-label={`Select detection row for ${row.student?.name || 'student'}`}
-                              checked={selected}
-                              onChange={() =>
-                                setContentHistorySelectedIds((prev) =>
-                                  selected
-                                    ? prev.filter((id) => String(id) !== String(row.id))
-                                    : [...prev.map(String), String(row.id)]
-                                )
-                              }
-                            />
-                          </td>
-                          <td className="p-4 text-sm font-bold text-white">{row.student?.name || 'Student'}</td>
-                          <td className="p-4 text-sm text-slate-300">{row.assignmentTitle || 'Assignment'}</td>
-                          <td className="p-4 text-xs text-slate-400">{contentCheckTypeLabel(row.checkType)}</td>
-                          <td className="p-4 text-sm font-black text-violet-300">
-                            {row.aiProbability != null ? `${row.aiProbability}%` : '—'}
-                          </td>
-                          <td className="p-4 text-sm font-black text-teal-300">
-                            {row.similarityPercent != null ? `${row.similarityPercent}%` : '—'}
-                          </td>
-                          <td className="p-4 text-xs text-slate-400 whitespace-nowrap">
-                            {formatPlagiarismDate(row.requestedAt)}
-                          </td>
-                          <td className="p-4">
-                            <span className={`inline-flex px-2 py-1 rounded text-[10px] font-black ${similarityStatusClass(row.status)}`}>
-                              {similarityStatusLabel(row.status)}
-                            </span>
-                          </td>
-                          <td className="p-4">
-                            <OverflowMenu
-                              label={`Report actions for ${row.student?.name || 'student'}`}
-                              items={[
-                                {
-                                  id: `hist-view-${row.id}`,
-                                  label: 'View Sapling Results',
-                                  icon: <Eye size={14} />,
-                                  disabled: !hasAny,
-                                  onSelect: () => viewDetectionReportDetails(row, 'combined'),
-                                },
-                                {
-                                  id: `hist-send-ai-${row.id}`,
-                                  label: 'Notify Student (AI scores)',
-                                  icon: <Send size={14} />,
-                                  disabled: !row.aiRow,
-                                  onSelect: () => confirmAndSendDetectionReports('ai', [row]),
-                                },
-                                {
-                                  id: `hist-send-plag-${row.id}`,
-                                  label: 'Notify Student (Plagiarism scores)',
-                                  icon: <Send size={14} />,
-                                  disabled: !row.plagiarismRow,
-                                  onSelect: () =>
-                                    confirmAndSendDetectionReports('plagiarism', [row]),
-                                },
-                                {
-                                  id: `hist-send-combined-${row.id}`,
-                                  label: 'Notify Student (Combined scores)',
-                                  icon: <Send size={14} />,
-                                  disabled: !(row.aiRow && row.plagiarismRow),
-                                  onSelect: () =>
-                                    confirmAndSendDetectionReports('combined', [row]),
-                                },
-                              ]}
-                            />
-                          </td>
-                        </tr>
-                      );
-                    })}
-                    {!similarityLoading &&
-                      mergedContentCheckHistory.length === 0 && (
-                      <tr>
-                        <td colSpan="9" className="p-12 text-center text-slate-500 text-xs">
-                          No detection checks yet. Run checks from Plagiarism & AI Detection.
-                        </td>
-                      </tr>
-                    )}
-                    {!similarityLoading &&
-                      mergedContentCheckHistory.length > 0 &&
-                      filteredContentCheckHistory.length === 0 && (
-                      <tr>
-                        <td colSpan="9" className="p-12 text-center text-slate-500 text-xs">
-                          No detection checks match your search or filters.
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
+                    );
+                  })}
+                  {!similarityLoading &&
+                    mergedContentCheckHistory.length === 0 && (
+                    <tr>
+                      <td colSpan="9" className="teacher-history-empty">
+                        No detection checks yet. Run checks from Plagiarism & AI Detection.
+                      </td>
+                    </tr>
+                  )}
+                  {!similarityLoading &&
+                    mergedContentCheckHistory.length > 0 &&
+                    filteredContentCheckHistory.length === 0 && (
+                    <tr>
+                      <td colSpan="9" className="teacher-history-empty">
+                        No detection checks match your search or filters.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
               {filteredContentCheckHistory.length > 0 && (
                 <div className="qc-submissions-pagination" data-testid="qc-content-check-history-pagination">
                   <p className="qc-submissions-pagination__meta">
@@ -4341,19 +4466,18 @@ export default function TeacherDashboard() {
         {activeTab === 'students' && (
           <div className="animate-in fade-in duration-500">
             <h1 className="qc-page-title mb-6">Student Directory</h1>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            <div className="teacher-student-grid">
               {students.map((st) => (
-                // ✅ FIX: key uses _id instead of index
-                <div key={st._id} className="qc-card qc-student-dir-card flex items-center gap-4 transition-all group">
-                  <div className="qc-student-avatar" aria-hidden="true">
+                <div key={st._id} className="qc-card qc-student-dir-card teacher-student-card">
+                  <div className="qc-student-avatar teacher-student-card__avatar" aria-hidden="true">
                     {(st.name || st.studentName)?.charAt(0).toUpperCase() || '?'}
                   </div>
-                  <div className="flex-1 min-w-0">
-                    <h4 className="text-white font-bold text-sm truncate">{st.name || st.studentName}</h4>
-                    <p className="text-[10px] theme-muted font-bold tracking-widest uppercase mt-1">
+                  <div className="teacher-student-card__copy min-w-0">
+                    <h4 className="teacher-student-card__name">{st.name || st.studentName}</h4>
+                    <p className="teacher-student-card__reg">
                       Reg No: {st.registrationNumber || st.regNo || st.studentRegNo || 'Not assigned'}
                     </p>
-                    <p className="text-[11px] theme-muted break-all mt-1">
+                    <p className="teacher-student-card__email">
                       {st.email || 'Email not available'}
                     </p>
                   </div>
@@ -4363,7 +4487,7 @@ export default function TeacherDashboard() {
             {students.length === 0 && <NoDataMessage icon={<Users size={40}/>} message="No students are currently enrolled."/>}
           </div>
         )}
-        </>
+        </div>
         )}
         <AIChatbot role="teacher" showTrigger={false} />
         <MessagePanel role="teacher" showTrigger={false} />
@@ -4371,7 +4495,7 @@ export default function TeacherDashboard() {
       {/* ══ REVIEW MODAL ══ */}
       {reviewModalOpen && selectedReview && (
         <div className="qc-modal-backdrop qc-modal-backdrop--elevated" role="presentation">
-          <div className="qc-review-modal" role="dialog" aria-modal="true" aria-label="Review evaluation">
+          <div className="qc-review-modal teacher-box" role="dialog" aria-modal="true" aria-label="Review evaluation">
             <header className="qc-review-modal__header">
               <div className="qc-review-modal__heading min-w-0">
                 <h2 className="qc-review-modal__title">Review Evaluation</h2>
@@ -4404,54 +4528,41 @@ export default function TeacherDashboard() {
             </header>
 
             <div className="qc-review-modal__body">
-              <section className="qc-review-modal__block">
+              <section className="qc-review-modal__block teacher-box">
                 <h3 className="qc-review-modal__label">Student Submission</h3>
                 <div className="qc-review-modal__file-row">
                   {(selectedReview.file || selectedReview.originalFileName) ? (
-                    <>
-                      <FileMetaDisplay
-                        roleLabel="Student Solution"
-                        fileName={selectedReview.originalFileName || 'student-submission'}
-                        openLabel="View"
-                        onOpen={async () => {
-                          try {
-                            await openProtectedPreview(
-                              teacherService.previewSubmission(selectedReview._id),
-                              selectedReview.originalFileName || 'student-submission',
-                              {
-                                downloadUrl: teacherService.downloadSubmission(selectedReview._id),
-                                downloadLabel: 'Download Submission',
-                              }
-                            );
-                          } catch (error) {
-                            alert(error.message);
-                          }
-                        }}
-                      />
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          try {
-                            await downloadProtectedFile(
-                              teacherService.downloadSubmission(selectedReview._id),
-                              selectedReview.originalFileName || 'student-submission'
-                            );
-                          } catch (error) {
-                            alert(error.message);
-                          }
-                        }}
-                        className="qc-btn qc-btn-secondary"
-                      >
-                        <Download size={14} aria-hidden="true" /> Download Submission
-                      </button>
-                    </>
+                    <SubmissionFileBlock
+                      className="qc-review-modal__file-box"
+                      fileName={selectedReview.originalFileName || 'student-submission'}
+                      fileSizeBytes={
+                        selectedReview.fileSize ??
+                        selectedReview.submissionFileSize ??
+                        selectedReview.file?.size ??
+                        null
+                      }
+                      onOpen={async () => {
+                        try {
+                          await openProtectedPreview(
+                            teacherService.previewSubmission(selectedReview._id),
+                            selectedReview.originalFileName || 'student-submission',
+                            {
+                              downloadUrl: teacherService.downloadSubmission(selectedReview._id),
+                              downloadLabel: 'Download Submission',
+                            }
+                          );
+                        } catch (error) {
+                          alert(error.message);
+                        }
+                      }}
+                    />
                   ) : (
                     <span className="qc-file-unavailable">Not Available</span>
                   )}
                 </div>
               </section>
 
-              <section className="qc-review-modal__block qc-review-modal__block--ai">
+              <section className="qc-review-modal__block qc-review-modal__block--ai teacher-box">
                 <h3 className="qc-review-modal__label flex items-center gap-1.5">
                   <Sparkles size={12} className="text-sky-500" aria-hidden="true" /> AI Feedback
                 </h3>
@@ -4488,7 +4599,7 @@ export default function TeacherDashboard() {
                 </div>
               </section>
 
-              <section className="qc-review-modal__block">
+              <section className="qc-review-modal__block teacher-box">
                 <h3 className="qc-review-modal__label">Marks</h3>
                 <p className="qc-review-modal__max">
                   Maximum Marks:{' '}
@@ -4523,7 +4634,7 @@ export default function TeacherDashboard() {
                 </div>
               </section>
 
-              <section className="qc-review-modal__block">
+              <section className="qc-review-modal__block teacher-box">
                 <label className="qc-review-modal__label block" htmlFor="qc-teacher-feedback">
                   Teacher Feedback
                 </label>
@@ -4538,7 +4649,7 @@ export default function TeacherDashboard() {
               </section>
 
               <section
-                className="qc-review-modal__block qc-review-modal__result-actions"
+                className="qc-review-modal__block qc-review-modal__result-actions teacher-box"
                 aria-label="Result report actions"
               >
                 <h3 className="qc-review-modal__label">Result Report</h3>
@@ -4574,6 +4685,75 @@ export default function TeacherDashboard() {
             </div>
 
             <footer className="qc-review-modal__footer">
+              <div
+                className="qc-review-modal__share-flags"
+                role="group"
+                aria-label="Share detection reports with student"
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  gap: '12px 16px',
+                  alignItems: 'center',
+                  width: '100%',
+                  marginBottom: '8px',
+                }}
+              >
+                <label
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, cursor: 'pointer' }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={shareAiReport}
+                    disabled={savingEval}
+                    onChange={(e) => setShareAiReport(e.target.checked)}
+                  />
+                  Share AI detection report with student
+                </label>
+                {(selectedReview?.aiPublished ||
+                  selectedReview?.teacherMarksPublished ||
+                  selectedReview?.teacherFeedbackPublished ||
+                  String(selectedReview?.status || '').toUpperCase() === 'PUBLISHED') ? (
+                  <button
+                    type="button"
+                    className="qc-btn qc-btn-secondary"
+                    disabled={savingEval}
+                    onClick={async () => {
+                      if (!selectedReview?._id || savingEval) return;
+                      try {
+                        setSavingEval(true);
+                        const result = await teacherService.updateReportShareFlags(
+                          selectedReview._id,
+                          {
+                            aiReportShared: shareAiReport,
+                          }
+                        );
+                        setSelectedReview((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                aiReportShared: result?.aiReportShared === true,
+                                plagiarismReportShared:
+                                  result?.plagiarismReportShared === true,
+                              }
+                            : prev
+                        );
+                        alert('✅ Report sharing updated for the student.');
+                        fetchAllData();
+                      } catch (err) {
+                        alert(
+                          '❌ Failed to update report sharing: ' +
+                            (err?.response?.data?.message || err.message)
+                        );
+                      } finally {
+                        setSavingEval(false);
+                      }
+                    }}
+                    title="Update report sharing without re-publishing marks"
+                  >
+                    Update report sharing
+                  </button>
+                ) : null}
+              </div>
               <button
                 type="button"
                 onClick={handleSaveEvaluation}
@@ -4676,5 +4856,63 @@ export default function TeacherDashboard() {
       onConfirm={runConfirm}
     />
     </>
+  );
+}
+
+function formatAssignmentCardDate(value) {
+  if (value === undefined || value === null || value === '') return 'Not specified';
+  try {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return 'Not specified';
+    return date.toLocaleString(undefined, {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+    });
+  } catch {
+    return 'Not specified';
+  }
+}
+
+/** Clickable question/solution file block — teacher dashboard only. */
+function SubmissionFileBlock({ fileName, fileSizeBytes, onOpen, className = '' }) {
+  const type = getFileTypeMeta(fileName);
+  const sizeMeta = buildFileMeta(fileName, fileSizeBytes);
+  const rootClass = [
+    'qc-asgn-box__file-link',
+    'qc-submissions-file-link',
+    'teacher-file-block',
+    'min-w-0',
+    className,
+  ]
+    .filter(Boolean)
+    .join(' ');
+  return (
+    <button
+      type="button"
+      className={rootClass}
+      onClick={(event) => {
+        event.stopPropagation();
+        onOpen?.();
+      }}
+      onDoubleClick={(event) => event.stopPropagation()}
+    >
+      <span
+        className={`qc-asgn-box__type qc-asgn-box__type--len-${assignmentFileTypeBadgeLabelLen(type.label)}`}
+        style={{ background: type.bg, color: type.color }}
+        aria-hidden="true"
+      >
+        {type.label}
+      </span>
+      <div className="qc-asgn-box__file-meta min-w-0">
+        <p className="qc-asgn-box__file-name">{fileName}</p>
+        <p className="qc-asgn-box__file-sub">
+          {type.metaLabel}
+          {sizeMeta.sizeKnown ? ` • ${sizeMeta.sizeLabel}` : ''}
+        </p>
+      </div>
+    </button>
   );
 }

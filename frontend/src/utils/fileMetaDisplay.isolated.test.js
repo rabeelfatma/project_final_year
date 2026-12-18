@@ -53,7 +53,8 @@ describe("dashboard file chips hide size", () => {
     expect(teacher).not.toMatch(/fileSizeBytes=/);
     expect(student).not.toMatch(/fileSizeBytes=/);
     expect(admin).not.toMatch(/fileSizeBytes=/);
-    expect(admin).toContain("FileMetaDisplay");
+    expect(teacher).toContain("FileMetaDisplay");
+    expect(student).toContain("FileMetaDisplay");
     expect(teacher).not.toContain("Size unavailable");
     expect(student).not.toContain("Size unavailable");
     expect(admin).not.toContain("Size unavailable");

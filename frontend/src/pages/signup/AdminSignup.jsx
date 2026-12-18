@@ -10,6 +10,7 @@ import {
   PASSWORD_HINT,
 } from "../../utils/validators";
 import { getApiBaseUrl } from "../../utils/apiBase";
+import "../../styles/borderOnlyHover.css";
 
 export default function AdminSignup() {
   const [form, setForm] = useState({
@@ -92,13 +93,15 @@ export default function AdminSignup() {
           name="name" 
           value={form.name} 
           placeholder="Name" 
-          onChange={handleChange} 
+          onChange={handleChange}
+          className="auth-field"
         />
         <InputField 
           name="email" 
           value={form.email} 
           placeholder="Email" 
-          onChange={handleChange} 
+          onChange={handleChange}
+          className="auth-field"
         />
 
         {/* PASSWORD */}
@@ -109,6 +112,7 @@ export default function AdminSignup() {
             type={showPassword ? "text" : "password"}
             placeholder="Password"
             onChange={handleChange}
+            className="auth-field"
           />
           <span
             onClick={() => setShowPassword(!showPassword)}
@@ -127,6 +131,7 @@ export default function AdminSignup() {
             type={showConfirm ? "text" : "password"}
             placeholder="Confirm Password"
             onChange={handleChange}
+            className="auth-field"
           />
           <span
             onClick={() => setShowConfirm(!showConfirm)}
@@ -136,7 +141,7 @@ export default function AdminSignup() {
           </span>
         </div>
 
-        <Button text="Add Admin" type="submit" />
+        <Button text="Add Admin" type="submit" className="auth-field" />
 
         <p className="text-center text-gray-400 mt-4 text-sm">
           <Link to="/dashboard/admin" className="text-sky-400 font-bold">

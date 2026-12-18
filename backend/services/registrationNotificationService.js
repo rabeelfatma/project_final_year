@@ -25,6 +25,88 @@ function createDefaultDeps() {
   };
 }
 
+function roleLabel(role) {
+  return String(role || "").toLowerCase() === "teacher" ? "Teacher" : "Student";
+}
+
+async function listActiveAdmins(deps) {
+  return deps.User.find({ role: "admin", isAllowedLogin: { $ne: false } })
+    .select("_id email name")
+    .lean();
+}
+
+async function createAdminInAppNotification(deps, adminId, payload) {
+  if (typeof deps.createNotification === "function") {
+    return deps.createNotification({
+      recipient: adminId,
+      ...payload,
+      url: payload.url || "/dashboard/admin",
+    });
+  }
+  return deps.Notification.create({
+    recipient: adminId,
+    title: payload.title,
+    message: payload.message,
+    type: payload.type,
+    meta: payload.meta || {},
+  });
+}
+
+/**
+ * After a new public signup / reapply is saved: notify every admin once per attempt.
+ * Does not change registration or email-verification behaviour.
+ */
+async function notifyAdminsOfRegistrationRequest(user, deps = createDefaultDeps()) {
+  if (!user?._id) return { notified: false, reason: "missing_user" };
+
+  const attempt = Number(user.applicationAttempt) >= 1
+    ? Math.floor(Number(user.applicationAttempt))
+    : 1;
+  const name = String(user.name || "Applicant").trim() || "Applicant";
+  const title = "New registration request";
+  const message = `${name} (${roleLabel(user.role)}) has requested to register.`;
+  const meta = {
+    userId: String(user._id),
+    email: user.email,
+    role: user.role,
+    applicationAttempt: attempt,
+    kind: "submitted",
+    tab: "Registration Requests",
+  };
+
+  const admins = await listActiveAdmins(deps);
+  let created = 0;
+
+  for (const admin of admins) {
+    try {
+      const existing =
+        typeof deps.Notification?.findOne === "function"
+          ? await deps.Notification.findOne({
+              recipient: admin._id,
+              type: "registration_request",
+              "meta.userId": String(user._id),
+              "meta.applicationAttempt": attempt,
+              "meta.kind": "submitted",
+            })
+          : null;
+      if (existing) continue;
+
+      await createAdminInAppNotification(deps, admin._id, {
+        title,
+        message,
+        type: "registration_request",
+        meta,
+        url: "/dashboard/admin",
+      });
+      created += 1;
+    } catch (_) {
+      /* keep going for other admins */
+    }
+  }
+
+  return { notified: created > 0, adminCount: admins.length, created };
+}
+
 /**
  * Idempotent: after email verification, notify Admins once (dashboard + email).
  */
@@ -46,9 +128,7 @@ async function notifyAdminsOfVerifiedRegistration(user, deps = createDefaultDeps
     return { notified: false, reason: "already_notified_or_not_pending" };
   }
 
-  const admins = await deps.User.find({ role: "admin", isAllowedLogin: { $ne: false } })
-    .select("_id email name")
-    .lean();
+  const admins = await listActiveAdmins(deps);
 
   // Use only the configured public frontend origin — never invent a host or
   // fall back to a different deployment's domain (e.g. Hostinger vs Vercel).
@@ -57,39 +137,24 @@ async function notifyAdminsOfVerifiedRegistration(user, deps = createDefaultDeps
     ? buildAdminRegistrationsLink(publicAppUrl)
     : "";
 
-  const title = "New registration awaiting approval";
-  const message = `${claimed.name} (${claimed.email}) requested ${claimed.role} access.`;
+  const title = "New registration request";
+  const message = `${claimed.name} verified their email and is ready for approval.`;
 
   for (const admin of admins) {
     try {
-      // Prefer controller helper (push-capable); fall back to model create.
-      if (typeof deps.createNotification === "function") {
-        await deps.createNotification({
-          recipient: admin._id,
-          title,
-          message,
-          type: "registration_pending",
-          meta: {
-            userId: String(claimed._id),
-            email: claimed.email,
-            role: claimed.role,
-            tab: "Registration Requests",
-          },
-          url: "/dashboard/admin",
-        });
-      } else {
-        await deps.Notification.create({
-          recipient: admin._id,
-          title,
-          message,
-          type: "registration_pending",
-          meta: {
-            userId: String(claimed._id),
-            email: claimed.email,
-            role: claimed.role,
-          },
-        });
-      }
+      await createAdminInAppNotification(deps, admin._id, {
+        title,
+        message,
+        type: "registration_request",
+        meta: {
+          userId: String(claimed._id),
+          email: claimed.email,
+          role: claimed.role,
+          kind: "verified",
+          tab: "Registration Requests",
+        },
+        url: "/dashboard/admin",
+      });
     } catch (_) {
       /* keep going — email still attempted */
     }
@@ -166,6 +231,7 @@ async function sendApplicantDecisionEmail(user, decision, deps = createDefaultDe
 
 module.exports = {
   ADMIN_NOTIFY_EMAIL,
+  notifyAdminsOfRegistrationRequest,
   notifyAdminsOfVerifiedRegistration,
   sendApplicantDecisionEmail,
   createDefaultDeps,

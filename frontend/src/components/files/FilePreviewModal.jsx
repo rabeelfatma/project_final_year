@@ -1,11 +1,13 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   Copy,
   Download,
+  FileText,
   Loader2,
-  Maximize2,
+  Minus,
   RotateCw,
+  Square,
   X,
   ZoomIn,
   ZoomOut,
@@ -24,6 +26,7 @@ import {
 import PptxVisualViewer from "./PptxVisualViewer";
 import SpreadsheetVisualViewer from "./SpreadsheetVisualViewer";
 import DocxVisualViewer from "./DocxVisualViewer";
+import { getFileTypeMeta } from "../../utils/assignmentFileTypeMeta";
 
 const VISUAL_PPTX = new Set(["pptx"]);
 const VISUAL_SHEET = new Set(["xlsx"]);
@@ -55,6 +58,17 @@ export default function FilePreviewModal({
   const [imageZoom, setImageZoom] = useState(1);
   const [imageRotate, setImageRotate] = useState(0);
   const [copied, setCopied] = useState(false);
+  /** normal | maximized | minimized — chrome-style window chrome */
+  const [windowState, setWindowState] = useState("normal");
+  const preMinimizeStateRef = useRef("normal");
+  const typeBadge = useMemo(() => getFileTypeMeta(fileName), [fileName]);
+
+  // Reset window chrome whenever a new file opens.
+  useEffect(() => {
+    if (!open) return;
+    setWindowState("normal");
+    preMinimizeStateRef.current = "normal";
+  }, [open, previewUrl, fileName]);
 
   useEffect(() => {
     if (!open || !previewUrl) return undefined;
@@ -252,7 +266,7 @@ export default function FilePreviewModal({
               });
             });
             const listHtml = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
-              body{font:13px/1.45 system-ui,sans-serif;background:#0b1220;color:#e2e8f0;margin:0;padding:16px}
+              body{font:13px/1.45 system-ui,sans-serif;background:#070B0F;color:#e2e8f0;margin:0;padding:16px}
               h1{font-size:15px;margin:0 0 12px} table{border-collapse:collapse;width:100%}
               th,td{border-bottom:1px solid #243041;padding:8px;text-align:left} th{color:#94a3b8}
               .note{color:#94a3b8;font-size:12px;margin-top:12px}
@@ -299,6 +313,23 @@ export default function FilePreviewModal({
     return () => document.removeEventListener("keydown", onKey);
   }, [open, onClose]);
 
+  // Scroll-lock only while the modal is visible (not minimized).
+  useEffect(() => {
+    if (!open || windowState === "minimized") return undefined;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previous;
+    };
+  }, [open, windowState]);
+
+  const highlighted = useMemo(
+    () => (mode === "code" ? highlightCode(textBody, meta.language || (meta.ext === "json" ? "javascript" : meta.ext === "xml" ? "html" : "plaintext")) : ""),
+    [mode, textBody, meta.language, meta.ext]
+  );
+
+  const lineCount = textBody ? textBody.split(/\r?\n/).length : 0;
+
   if (!open) return null;
 
   const handleDownload = async () => {
@@ -320,30 +351,54 @@ export default function FilePreviewModal({
     }
   };
 
-  const toggleFullscreen = () => {
-    const node = document.querySelector(".qc-file-preview");
-    if (!node) return;
-    if (!document.fullscreenElement) node.requestFullscreen?.();
-    else document.exitFullscreen?.();
+  const isMaximized = windowState === "maximized";
+  const isMinimized = windowState === "minimized";
+
+  const toggleMaximize = () => {
+    setWindowState((prev) => {
+      if (prev === "minimized") return preMinimizeStateRef.current || "normal";
+      const next = prev === "maximized" ? "normal" : "maximized";
+      preMinimizeStateRef.current = next;
+      return next;
+    });
   };
 
-  const highlighted = useMemo(
-    () => (mode === "code" ? highlightCode(textBody, meta.language || (meta.ext === "json" ? "javascript" : meta.ext === "xml" ? "html" : "plaintext")) : ""),
-    [mode, textBody, meta.language, meta.ext]
-  );
+  const minimizeWindow = () => {
+    setWindowState((prev) => {
+      if (prev !== "minimized") preMinimizeStateRef.current = prev;
+      return "minimized";
+    });
+  };
 
-  const lineCount = textBody ? textBody.split(/\r?\n/).length : 0;
+  const restoreFromMinibar = () => {
+    setWindowState(preMinimizeStateRef.current || "normal");
+  };
 
   return createPortal(
+    <>
     <div
-      className="qc-file-preview-overlay"
+      className={`qc-file-preview-overlay${isMaximized ? " is-maximized" : ""}${isMinimized ? " is-minimized" : ""}`}
       role="presentation"
+      aria-hidden={isMinimized ? "true" : undefined}
       onMouseDown={(event) => {
+        if (isMinimized) return;
         if (event.target === event.currentTarget) onClose?.();
       }}
     >
-      <div className="qc-file-preview" role="dialog" aria-modal="true" aria-label={`Preview ${meta.name}`}>
-        <header className="qc-file-preview__header">
+      <div
+        className={`qc-file-preview${isMaximized ? " is-maximized" : ""}`}
+        role="dialog"
+        aria-modal={isMinimized ? undefined : "true"}
+        aria-label={`Preview ${meta.name}`}
+        aria-hidden={isMinimized ? "true" : undefined}
+      >
+        <header
+          className="qc-file-preview__header"
+          onDoubleClick={(event) => {
+            if (event.target.closest("button, a, input, select, textarea")) return;
+            toggleMaximize();
+          }}
+        >
           <div className="min-w-0">
             <p className="qc-file-preview__title">{meta.name}</p>
             <p className="qc-file-preview__subtitle">{meta.label} · {meta.displayType}</p>
@@ -356,9 +411,6 @@ export default function FilePreviewModal({
                 <button type="button" className="qc-icon-btn" onClick={() => setImageRotate((r) => (r + 90) % 360)} title="Rotate" aria-label="Rotate"><RotateCw size={16} /></button>
               </>
             )}
-            {(mode === "pdf" || mode === "html" || mode === "image" || mode === "pptx-visual") && (
-              <button type="button" className="qc-icon-btn" onClick={toggleFullscreen} title="Fullscreen" aria-label="Fullscreen"><Maximize2 size={16} /></button>
-            )}
             {mode === "code" && textBody && (
               <button type="button" className="qc-btn qc-btn-ghost !min-h-8 !px-3" onClick={handleCopy}>
                 <Copy size={14} /> {copied ? "Copied" : "Copy code"}
@@ -369,7 +421,39 @@ export default function FilePreviewModal({
                 <Download size={14} /> {downloadLabel}
               </button>
             ) : null}
-            <button type="button" className="qc-icon-btn" onClick={onClose} aria-label="Close preview"><X size={18} /></button>
+            <div className="qc-file-preview__window-controls">
+              <button
+                type="button"
+                className="qc-icon-btn"
+                onClick={minimizeWindow}
+                title="Minimize"
+                aria-label="Minimize"
+              >
+                <Minus size={16} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className="qc-icon-btn"
+                onClick={toggleMaximize}
+                title={isMaximized ? "Restore" : "Maximize"}
+                aria-label={isMaximized ? "Restore" : "Maximize"}
+              >
+                {isMaximized ? (
+                  <Copy size={15} aria-hidden="true" />
+                ) : (
+                  <Square size={15} aria-hidden="true" />
+                )}
+              </button>
+              <button
+                type="button"
+                className="qc-icon-btn"
+                onClick={onClose}
+                title="Close"
+                aria-label="Close"
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
+            </div>
           </div>
         </header>
 
@@ -505,7 +589,51 @@ export default function FilePreviewModal({
           )}
         </div>
       </div>
-    </div>,
+    </div>
+
+    {isMinimized ? (
+      <div
+        className="qc-file-preview-minibar"
+        role="status"
+        aria-label={`Minimized preview: ${meta.name}`}
+      >
+        <button
+          type="button"
+          className="qc-file-preview-minibar__main"
+          onClick={restoreFromMinibar}
+          title="Restore"
+          aria-label={`Restore ${meta.name}`}
+        >
+          <span
+            className="qc-file-preview-minibar__type"
+            style={{ background: typeBadge.bg, color: typeBadge.color }}
+            aria-hidden="true"
+          >
+            {typeBadge.label || <FileText size={12} />}
+          </span>
+          <span className="qc-file-preview-minibar__name">{meta.name}</span>
+        </button>
+        <button
+          type="button"
+          className="qc-icon-btn qc-file-preview-minibar__btn"
+          onClick={restoreFromMinibar}
+          title="Restore"
+          aria-label="Restore"
+        >
+          <Copy size={14} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className="qc-icon-btn qc-file-preview-minibar__btn"
+          onClick={onClose}
+          title="Close"
+          aria-label="Close"
+        >
+          <X size={16} aria-hidden="true" />
+        </button>
+      </div>
+    ) : null}
+    </>,
     document.body
   );
 }

@@ -161,6 +161,24 @@ function applyTeacherFeedbackPublication(submission, at = new Date()) {
   submission.status = "PUBLISHED";
 }
 
+function applyReportShareFlags(submission, { aiReportShared, plagiarismReportShared } = {}) {
+  if (!submission) return;
+  if (typeof aiReportShared === "boolean") {
+    submission.aiReportShared = aiReportShared;
+  }
+  if (typeof plagiarismReportShared === "boolean") {
+    submission.plagiarismReportShared = plagiarismReportShared;
+  }
+}
+
+function canShareAiReport(submission) {
+  return flagTrue(submission?.aiReportShared);
+}
+
+function canSharePlagiarismReport(submission) {
+  return flagTrue(submission?.plagiarismReportShared);
+}
+
 module.exports = {
   AI_FEEDBACK_PLACEHOLDER,
   isLegacyFullyPublished,
@@ -177,4 +195,7 @@ module.exports = {
   applyAiPublication,
   applyTeacherMarksPublication,
   applyTeacherFeedbackPublication,
+  applyReportShareFlags,
+  canShareAiReport,
+  canSharePlagiarismReport,
 };

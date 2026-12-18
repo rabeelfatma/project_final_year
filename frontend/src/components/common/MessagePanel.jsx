@@ -18,8 +18,17 @@ import { getApiOrigin } from "../../utils/apiBase";
 import { getAuthHeader, getAuthToken } from "../../utils/authToken";
 import OverflowMenu from "../ui/OverflowMenu";
 import SearchField from "../ui/SearchField";
+import ProfileAvatar from "./ProfileAvatar";
 
 const API_ORIGIN = getApiOrigin();
+
+function ownProfilePicture() {
+  return localStorage.getItem("userProfilePicture") || "";
+}
+
+function ownDisplayName() {
+  return localStorage.getItem("userName") || "You";
+}
 
 function normalizeAudioMime(raw) {
   const value = String(raw || "").split(";")[0].trim().toLowerCase();
@@ -28,12 +37,6 @@ function normalizeAudioMime(raw) {
     return value;
   }
   return "audio/webm";
-}
-
-function initials(name) {
-  const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
-  if (!parts.length) return "?";
-  return parts.slice(0, 2).map((part) => part[0]?.toUpperCase() || "").join("") || "?";
 }
 
 function roleLabel(role) {
@@ -142,29 +145,34 @@ export default function MessagePanel({ role, showTrigger = true }) {
     recipientRef.current = recipient;
   }, [recipient]);
 
-  const loadUsers = async () => {
-    setUsersStatus("loading");
+  const loadUsers = async ({ silent = false } = {}) => {
+    // Only show the loading placeholder on the first fetch — polling must not
+    // replace the list with "Loading conversations…" (layout jump).
+    if (!silent) setUsersStatus("loading");
     try {
       const { data } = await api.get("/messages/users");
       setUsers(Array.isArray(data) ? data : []);
       setUsersStatus("ready");
     } catch (error) {
-      setUsers([]);
-      setUsersStatus("error");
+      if (!silent) {
+        setUsers([]);
+        setUsersStatus("error");
+      }
       if (error?.response?.status === 403) {
         setRecipient("");
         setMessages([]);
+        setUsersStatus("error");
       }
     }
   };
 
-  const loadMessages = async (peerId = recipientRef.current) => {
+  const loadMessages = async (peerId = recipientRef.current, { silent = false } = {}) => {
     if (!peerId) {
       setMessages([]);
       setMessagesStatus("ready");
       return;
     }
-    setMessagesStatus("loading");
+    if (!silent) setMessagesStatus("loading");
     try {
       const { data } = await api.get("/messages", { params: { peerId } });
       // Only apply if this response still matches the open conversation.
@@ -243,11 +251,11 @@ export default function MessagePanel({ role, showTrigger = true }) {
 
   useEffect(() => {
     if (!open) return undefined;
-    loadUsers();
-    if (recipientRef.current) loadMessages(recipientRef.current);
+    loadUsers({ silent: false });
+    if (recipientRef.current) loadMessages(recipientRef.current, { silent: false });
     const timer = setInterval(() => {
-      loadUsers();
-      if (recipientRef.current) loadMessages(recipientRef.current);
+      loadUsers({ silent: true });
+      if (recipientRef.current) loadMessages(recipientRef.current, { silent: true });
     }, 5000);
     return () => clearInterval(timer);
   }, [open]);
@@ -331,7 +339,10 @@ export default function MessagePanel({ role, showTrigger = true }) {
     try {
       await api.post("/messages", { recipient, text: text.trim() });
       setText("");
-      await Promise.all([loadMessages(recipient), loadUsers()]);
+      await Promise.all([
+        loadMessages(recipient, { silent: true }),
+        loadUsers({ silent: true }),
+      ]);
     } catch (error) {
       alert(error.response?.data?.message || "Message failed.");
     } finally {
@@ -351,7 +362,7 @@ export default function MessagePanel({ role, showTrigger = true }) {
       await api.put(`/messages/${id}`, { text: editText.trim() });
       setEditingId(null);
       setEditText("");
-      await loadMessages(recipient);
+      await loadMessages(recipient, { silent: true });
     } catch (error) {
       alert(error.response?.data?.message || "Message could not be edited.");
     }
@@ -362,7 +373,10 @@ export default function MessagePanel({ role, showTrigger = true }) {
     try {
       await api.delete(`/messages/${id}`);
       setSelectedMessages((items) => items.filter((item) => item !== id));
-      await Promise.all([loadMessages(recipient), loadUsers()]);
+      await Promise.all([
+        loadMessages(recipient, { silent: true }),
+        loadUsers({ silent: true }),
+      ]);
     } catch (error) {
       alert(error.response?.data?.message || "Message could not be deleted.");
     }
@@ -406,7 +420,10 @@ export default function MessagePanel({ role, showTrigger = true }) {
       await api.post("/messages/bulk-delete", { ids: selectedVisibleIds });
       setSelectedMessages([]);
       setSelectionMode(false);
-      await Promise.all([loadMessages(recipient), loadUsers()]);
+      await Promise.all([
+        loadMessages(recipient, { silent: true }),
+        loadUsers({ silent: true }),
+      ]);
     } catch (error) {
       alert(error.response?.data?.message || "Selected messages could not be deleted.");
     }
@@ -425,7 +442,7 @@ export default function MessagePanel({ role, showTrigger = true }) {
       await api.delete("/messages");
       setMessages([]);
       exitSelectionMode();
-      await loadUsers();
+      await loadUsers({ silent: true });
     } catch (error) {
       alert(error.response?.data?.message || "Messages could not be cleared.");
     }
@@ -439,9 +456,9 @@ export default function MessagePanel({ role, showTrigger = true }) {
         pinned: !currentlyPinned,
       });
       // Pin only reorders the directory — never clear the open thread.
-      await loadUsers();
+      await loadUsers({ silent: true });
       if (keepRecipient) {
-        await loadMessages(keepRecipient);
+        await loadMessages(keepRecipient, { silent: true });
       }
     } catch (error) {
       alert(error.response?.data?.message || "Could not update pin.");
@@ -482,7 +499,10 @@ export default function MessagePanel({ role, showTrigger = true }) {
         setSending(true);
         try {
           await api.post("/messages/voice", form);
-          await Promise.all([loadMessages(recipient), loadUsers()]);
+          await Promise.all([
+            loadMessages(recipient, { silent: true }),
+            loadUsers({ silent: true }),
+          ]);
         } catch (error) {
           alert(error.response?.data?.message || "Voice message failed.");
         } finally {
@@ -596,10 +616,10 @@ export default function MessagePanel({ role, showTrigger = true }) {
                 </div>
               </div>
               <div className="flex-1 overflow-y-auto min-h-0 p-1.5 space-y-1">
-                {usersStatus === "loading" && (
+                {usersStatus === "loading" && users.length === 0 && (
                   <p className="qc-empty-panel !py-8 !text-xs">Loading conversations…</p>
                 )}
-                {usersStatus === "error" && (
+                {usersStatus === "error" && users.length === 0 && (
                   <p className="qc-empty-panel !py-8 !text-xs">
                     Conversations are unavailable right now.
                   </p>
@@ -622,9 +642,11 @@ export default function MessagePanel({ role, showTrigger = true }) {
                         className="qc-conversation-item__main"
                         onClick={() => selectConversation(user._id)}
                       >
-                        <span className="qc-avatar" aria-hidden="true">
-                          {initials(user.name)}
-                        </span>
+                        <ProfileAvatar
+                          profilePicture={user.profilePicture}
+                          name={user.name}
+                          size="md"
+                        />
                         <span className="min-w-0 flex-1 text-left">
                           <span className="flex items-center gap-1.5 flex-wrap">
                             <span className="truncate text-[11px] font-semibold">
@@ -680,12 +702,19 @@ export default function MessagePanel({ role, showTrigger = true }) {
                 style={{ borderColor: "var(--border)" }}
               >
                 {selectedUser ? (
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold truncate">{selectedUser.name}</p>
-                    <p className="theme-muted text-[10px] truncate">
-                      {roleLabel(selectedUser.role)}
-                      {selectedUser.email ? ` · ${selectedUser.email}` : ""}
-                    </p>
+                  <div className="min-w-0 flex items-center gap-2">
+                    <ProfileAvatar
+                      profilePicture={selectedUser.profilePicture}
+                      name={selectedUser.name}
+                      size="md"
+                    />
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold truncate">{selectedUser.name}</p>
+                      <p className="theme-muted text-[10px] truncate">
+                        {roleLabel(selectedUser.role)}
+                        {selectedUser.email ? ` · ${selectedUser.email}` : ""}
+                      </p>
+                    </div>
                   </div>
                 ) : (
                   <p className="theme-muted text-xs">Select a conversation</p>
@@ -739,6 +768,12 @@ export default function MessagePanel({ role, showTrigger = true }) {
                     const mine = Boolean(message.isMine);
                     const isText = Boolean(message.text);
                     const selected = selectedVisibleIds.includes(message._id);
+                    const senderPicture = mine
+                      ? ownProfilePicture()
+                      : message.sender?.profilePicture || selectedUser?.profilePicture || "";
+                    const senderName = mine
+                      ? ownDisplayName()
+                      : message.sender?.name || selectedUser?.name || "User";
                     return (
                       <div
                         key={message._id}
@@ -765,6 +800,11 @@ export default function MessagePanel({ role, showTrigger = true }) {
                                 aria-label={`Select message from ${mine ? "you" : message.sender?.name || "user"}`}
                               />
                             )}
+                            <ProfileAvatar
+                              profilePicture={senderPicture}
+                              name={senderName}
+                              size="sm"
+                            />
                             <span>
                               {mine ? "You" : message.sender?.name || selectedUser?.name || "User"}
                               {" · "}

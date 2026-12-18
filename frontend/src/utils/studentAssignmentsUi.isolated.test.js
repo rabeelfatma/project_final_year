@@ -13,53 +13,50 @@ const css = fs.readFileSync(
   "utf8"
 );
 
-describe("Student assignment cards shared horizontal layout", () => {
-  it("uses the same horizontal card for Overview and My Assignments", () => {
-    expect(dash).toContain("qc-student-assignment-card--horizontal");
-    expect(dash).toContain("qc-student-assignment-card__row--horizontal");
-    expect(dash).toContain("qc-student-assignment-card__col--files");
-    expect(dash).toContain("qc-student-assignment-card__col--actions");
-    expect(dash).not.toContain('variant="overview"');
-    expect(dash).not.toContain("qc-student-assignment-card--overview");
+describe("Student assignment boxes shared layout", () => {
+  it("uses one AssignmentCard for Overview and My Assignments", () => {
+    expect(dash).toContain("function AssignmentCard(");
+    expect(dash.match(/<AssignmentCard\b/g)?.length).toBeGreaterThanOrEqual(2);
+    expect(dash).toContain("qc-asgn-box-list");
   });
 
-  it("keeps Question File and conditional Submitted File with View File", () => {
-    expect(dash).toContain("Question File");
-    expect(dash).toContain("Submitted File");
-    expect(dash).toContain("showSubmittedFile");
-    expect(dash).toContain('openLabel="View File"');
-    expect(dash).toContain("showFullName");
-    expect(dash).not.toContain(
-      'qc-student-assignment-file-block__empty">Not Submitted'
-    );
-  });
-
-  it("keeps Submit Assignment on the far-right actions column for unsubmitted cards", () => {
-    expect(dash).toContain("canUpload");
-    expect(dash).toMatch(/canSubmit === true && !isSubmitted/);
-    expect(dash).toContain("qc-student-assignment-card__actions--end");
-    expect(dash).toContain("Submit Assignment");
-  });
-
-  it("keeps the assignment title on one line with a full-title tooltip", () => {
-    expect(dash).toMatch(/className="qc-assignment-card__title" title=\{assignmentTitle\}/);
-    expect(dash).toContain("qc-student-assignment-card__badges");
+  it("keeps full Start/Due dates visible with wider title column", () => {
     expect(css).toMatch(
-      /\.qc-student-assignment-card--horizontal[\s\S]*?\.qc-assignment-card__title[\s\S]*?white-space:\s*nowrap/
+      /grid-template-columns:\s*40px\s+minmax\(185px,\s*1\.1fr\)\s+minmax\(200px,\s*1\.4fr\)\s+minmax\(200px,\s*1\.4fr\)\s+164px\s+32px/
     );
+    expect(css).toMatch(/\.qc-asgn-box__date[\s\S]*?font-size:\s*10\.5px/);
+    expect(css).toMatch(/\.qc-asgn-box__date[\s\S]*?white-space:\s*nowrap/);
+    expect(css).toMatch(/\.qc-asgn-box__date[\s\S]*?overflow:\s*visible/);
+    expect(css).not.toMatch(/\.qc-asgn-box__date\{[^}]*text-overflow:\s*ellipsis/);
   });
 
-  it("keeps equal compact file boxes and full filenames for Question/Submitted files", () => {
-    expect(dash).toContain("has-two-files");
-    expect(dash).toContain("qc-student-assignment-file-meta");
-    expect(css).toContain("has-two-files");
-    expect(css).toMatch(/grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
-    expect(css).toMatch(/-webkit-line-clamp:\s*2/);
-    expect(css).toMatch(
-      /\.qc-student-assignment-file-meta \.qc-file-link[\s\S]*?height:\s*2\.7rem/
-    );
-    expect(css).toMatch(
-      /\.qc-student-assignment-file-meta \.qc-file-link[\s\S]*?max-height:\s*2\.7rem/
-    );
+  it("adds question file Share and Print overflow actions", () => {
+    expect(dash).toContain('label: "Download question file"');
+    expect(dash).toContain("printQuestionFile");
+    expect(dash).toContain("shareQuestionFile");
+  });
+
+  it("uses clickable file blocks that open the in-app preview", () => {
+    expect(dash).toContain("qc-asgn-box__file-link");
+    expect(dash).not.toContain("qc-asgn-box__view");
+    expect(dash).toContain("openProtectedPreview");
+    expect(dash).not.toContain("openProtectedFileInNewTab");
+    expect(dash).not.toContain('target="_blank"');
+  });
+
+  it("exposes My Assignments sort and status selects without Manage", () => {
+    expect(dash).toContain("qc-toolbar-select");
+    expect(dash).toContain("Due date: Earliest first");
+    expect(dash).toContain("STUDENT_STATUS_OPTIONS");
+    expect(dash).not.toContain('buttonLabel="Manage"');
+  });
+
+  it("stacks Not Submitted above Submit Assignment", () => {
+    expect(dash).toContain("qc-asgn-box__empty-stack");
+    expect(dash).toContain("CircleMinus");
+    expect(dash).toContain("<FileUp size={13}");
+    expect(css).toMatch(/\.qc-asgn-box__empty-stack[\s\S]*?flex-direction:\s*column/);
+    expect(css).toMatch(/\.qc-asgn-box__submit[\s\S]*?height:\s*26px/);
+    expect(css).toMatch(/\.qc-asgn-box\s*\{[\s\S]*?min-height:\s*86px/);
   });
 });

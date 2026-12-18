@@ -21,6 +21,11 @@ const {
   redactSubmissionForStudent,
 } = require("../utils/publicationVisibility");
 const { studentMatchesAssignment } = require("../utils/teachingMatch");
+const {
+  attachDetectionSummariesForStudent,
+  getStudentAiDetectionReport,
+  getStudentPlagiarismReport,
+} = require("../utils/studentDetectionReports");
 
 // Students only — marks/feedback shown after teacher publish.
 router.use(protect, authorize("student"));
@@ -271,9 +276,54 @@ router.get("/my-submissions", async (req, res) => {
         hasFile: Boolean(publicAssignment?.hasFile),
       });
     }
-    res.json(safe);
+    // Attach genuine completed AI / plagiarism summaries for this student only.
+    const withDetection = await attachDetectionSummariesForStudent(
+      safe,
+      req.user._id
+    );
+    res.json(withDetection);
   } catch (error) {
     res.status(500).json({ message: "Unable to load submissions" });
+  }
+});
+
+/** Student-owned AI detection report for a submission (genuine provider evidence only). */
+router.get("/submissions/:id/ai-detection-report", async (req, res) => {
+  try {
+    const result = await getStudentAiDetectionReport(req.params.id, req.user._id);
+    if (!result.ok) {
+      return res.status(result.status || 404).json({
+        success: false,
+        code: result.code || "REPORT_NOT_AVAILABLE",
+        message: result.message || "AI detection report not available.",
+      });
+    }
+    return res.json({ success: true, report: result.report });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: "Unable to load AI detection report.",
+    });
+  }
+});
+
+/** Student-owned plagiarism report for a submission (genuine provider evidence only). */
+router.get("/submissions/:id/plagiarism-report", async (req, res) => {
+  try {
+    const result = await getStudentPlagiarismReport(req.params.id, req.user._id);
+    if (!result.ok) {
+      return res.status(result.status || 404).json({
+        success: false,
+        code: result.code || "REPORT_NOT_AVAILABLE",
+        message: result.message || "Plagiarism report not available.",
+      });
+    }
+    return res.json({ success: true, report: result.report });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: "Unable to load plagiarism report.",
+    });
   }
 });
 

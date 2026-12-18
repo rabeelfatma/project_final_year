@@ -496,7 +496,7 @@ export default function AIChatbot({ role, showTrigger = true }) {
           </div>
           <div ref={messageListRef} className="ai-message-thread flex-1 overflow-y-auto px-3 pb-3 space-y-2 min-h-0">
             {messages.length === 0 && (
-              <div className="theme-muted text-sm text-center py-12">Ask a question to begin this chat.</div>
+              <div className="qc-empty-panel theme-muted text-sm">Ask a question to begin this chat.</div>
             )}
             {messages.map((message) => (
               <div

@@ -7,6 +7,7 @@ import Alert from "../../components/ui/Alert";
 import { emailValidationMessage } from "../../utils/validators";
 import { getApiBaseUrl } from "../../utils/apiBase";
 import { getAuthToken, setAuthToken } from "../../utils/authToken";
+import "../../styles/borderOnlyHover.css";
 
 export default function AdminLogin() {
   const navigate = useNavigate();
@@ -78,8 +79,13 @@ export default function AdminLogin() {
         return setMsg("Login succeeded but the session token was invalid. Please try again.");
       }
       localStorage.setItem("role", "admin");
-      localStorage.setItem("userName", data.name || "");
-      localStorage.setItem("userRegNo", data.regNo || "");
+      localStorage.setItem("userName", data.name || data.user?.name || "");
+      localStorage.setItem("userRegNo", data.regNo || data.user?.registrationNumber || "");
+      const loginPicture =
+        data.user?.profilePicture || data.profilePicture || "";
+      if (loginPicture) {
+        localStorage.setItem("userProfilePicture", loginPicture);
+      }
 
       navigate("/dashboard/admin", { replace: true });
     } catch {
@@ -116,6 +122,7 @@ export default function AdminLogin() {
               placeholder="EMAIL ADDRESS"
               value={form.email}
               onChange={handleChange}
+              className="auth-field"
             />
           </div>
 
@@ -129,6 +136,7 @@ export default function AdminLogin() {
               placeholder="PASSWORD"
               value={form.password}
               onChange={handleChange}
+              className="auth-field"
             />
             <button
               type="button"
@@ -154,6 +162,7 @@ export default function AdminLogin() {
             text={submitting ? "Signing in…" : "Sign In as Admin"}
             type="submit"
             disabled={submitting}
+            className="auth-field"
           />
         </form>
       </div>

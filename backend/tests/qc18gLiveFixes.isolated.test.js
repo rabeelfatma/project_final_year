@@ -140,6 +140,7 @@ function installEmailMocks(sendSpy) {
     filename: registrationNotifyPath,
     loaded: true,
     exports: {
+      notifyAdminsOfRegistrationRequest: async () => ({ notified: true }),
       notifyAdminsOfVerifiedRegistration: async () => ({ notified: true }),
       sendApplicantDecisionEmail: async () => ({ ok: true }),
     },

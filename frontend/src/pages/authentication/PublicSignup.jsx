@@ -1,9 +1,20 @@
 import { Children, useEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { Camera, ChevronDown, Eye, EyeOff, Plus, Trash2, UserCircle } from "lucide-react";
-import InputField from "../../components/ui/InputField";
+import InputFieldBase from "../../components/ui/InputField";
 import Button from "../../components/ui/Button";
 import Alert from "../../components/ui/Alert";
+import "../../styles/borderOnlyHover.css";
+
+/** Auth signup fields: border-only hover via .auth-field */
+function InputField({ className = "", ...props }) {
+  return (
+    <InputFieldBase
+      {...props}
+      className={["auth-field", className].filter(Boolean).join(" ")}
+    />
+  );
+}
 import {
   emailValidationMessage,
   passwordValidationMessage,
@@ -285,7 +296,7 @@ function SelectField({
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={listId}
-        className={`qc-field qc-field-select qc-select-trigger ${hasError ? "qc-field--invalid" : ""}`}
+        className={`qc-field qc-field-select qc-select-trigger auth-field ${hasError ? "qc-field--invalid" : ""}`}
         onClick={() => {
           if (!disabled) setOpen((prev) => !prev);
         }}
@@ -349,7 +360,7 @@ function ProfilePicturePicker({
 }) {
   return (
     <div className={`qc-profile-picture-corner ${fieldErrorClass(Boolean(error))}`}>
-      <div className="qc-profile-picture-preview qc-profile-picture-preview--circle">
+      <div className="qc-profile-picture-preview qc-profile-picture-preview--circle auth-field">
         {previewUrl ? (
           <img src={previewUrl} alt="Selected profile preview" />
         ) : (
@@ -359,7 +370,7 @@ function ProfilePicturePicker({
       <div className="qc-profile-picture-actions">
         <p className="qc-profile-picture-title">Profile Picture</p>
         <div className="qc-profile-picture-buttons">
-          <label className="qc-profile-picture-choose">
+          <label className="qc-profile-picture-choose auth-field">
             <Camera size={14} />
             {fileName ? "Change Image" : "Choose Image"}
             <input
@@ -871,6 +882,7 @@ export default function PublicSignup() {
             <Button
               text="Resend Verification Email"
               type="button"
+              className="auth-field"
               onClick={() =>
                 navigate(
                   `/verify-email?email=${encodeURIComponent(submittedEmail)}`
@@ -881,6 +893,7 @@ export default function PublicSignup() {
             <Button
               text="Back to Login"
               type="button"
+              className="auth-field"
               onClick={() => navigate("/login")}
             />
           </div>
@@ -907,6 +920,7 @@ export default function PublicSignup() {
             <Button
               text="Resend Verification Email"
               type="button"
+              className="auth-field"
               onClick={() =>
                 navigate(
                   `/verify-email?email=${encodeURIComponent(submittedEmail)}`
@@ -917,6 +931,7 @@ export default function PublicSignup() {
             <Button
               text="Back to Login"
               type="button"
+              className="auth-field"
               onClick={() => navigate("/login")}
             />
           </div>
@@ -961,12 +976,14 @@ export default function PublicSignup() {
             <Button
               text="Resubmit Registration Request"
               type="button"
+              className="auth-field"
               onClick={() => setShowReapplyForm(true)}
               aria-label="Resubmit registration request"
             />
             <Button
               text="Back to Login"
               type="button"
+              className="auth-field"
               onClick={() => navigate("/login")}
             />
           </div>
@@ -1029,6 +1046,7 @@ export default function PublicSignup() {
               <Button
                 text="Resend Verification Email"
                 type="button"
+                className="auth-field"
                 onClick={() =>
                   navigate(
                     `/verify-email?email=${encodeURIComponent(statusEmail)}`
@@ -1045,6 +1063,7 @@ export default function PublicSignup() {
               <Button
                 text="Back to Login"
                 type="button"
+                className="auth-field"
                 onClick={() => navigate("/login")}
               />
             )}
@@ -1349,7 +1368,7 @@ export default function PublicSignup() {
                     <input
                       id="batchDerived"
                       type="text"
-                      className="qc-field"
+                      className="qc-field auth-field"
                       value={derivedBatch}
                       readOnly
                       placeholder="Derived from Academic Session"
@@ -1716,7 +1735,7 @@ export default function PublicSignup() {
                         >
                           <FieldLabel required>Course Type</FieldLabel>
                           <div
-                            className="qc-course-type-options"
+                            className="qc-course-type-options auth-field"
                             role="group"
                             aria-label={`Course type for teaching entry ${index + 1}`}
                           >
@@ -1788,7 +1807,7 @@ export default function PublicSignup() {
                   <button
                     type="button"
                     onClick={addTeachingEntry}
-                    className="qc-auth-add-entry"
+                    className="qc-auth-add-entry auth-field"
                   >
                     <Plus size={14} /> Add Another Teaching Entry
                   </button>
@@ -1809,6 +1828,7 @@ export default function PublicSignup() {
                 }
                 type="submit"
                 disabled={submitting}
+                className="auth-field"
                 aria-label={
                   reapplyMode
                     ? "Resubmit registration request"

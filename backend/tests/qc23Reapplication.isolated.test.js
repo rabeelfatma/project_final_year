@@ -169,6 +169,7 @@ function installEmailMocks({ sendOk = true } = {}) {
     filename: registrationNotifyPath,
     loaded: true,
     exports: {
+      notifyAdminsOfRegistrationRequest: async () => ({ notified: true }),
       notifyAdminsOfVerifiedRegistration: async () => ({ notified: true }),
       sendApplicantDecisionEmail: async () => ({ ok: true }),
     },

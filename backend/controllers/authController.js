@@ -510,6 +510,18 @@ exports.requestPublicSignup = async (req, res) => {
 
     const created = await User.create(newUserPayload);
 
+    try {
+      const {
+        notifyAdminsOfRegistrationRequest,
+      } = require("../services/registrationNotificationService");
+      await notifyAdminsOfRegistrationRequest(created);
+    } catch (notifyErr) {
+      console.error(
+        "PUBLIC SIGNUP ADMIN NOTIFY FAILED:",
+        notifyErr?.message || notifyErr
+      );
+    }
+
     const issued = await issueEmailVerificationToken(created);
     const sent = await sendSignupVerificationEmail(created, issued.rawToken);
     if (!sent.ok) {
@@ -846,6 +858,18 @@ exports.reapplyPublicSignup = async (req, res) => {
     if (String(user._id) !== String(userId)) {
       console.error("PUBLIC REAPPLY SAFETY: user id changed unexpectedly");
       return res.status(500).json({ message: "Database or server error" });
+    }
+
+    try {
+      const {
+        notifyAdminsOfRegistrationRequest,
+      } = require("../services/registrationNotificationService");
+      await notifyAdminsOfRegistrationRequest(user);
+    } catch (notifyErr) {
+      console.error(
+        "PUBLIC REAPPLY ADMIN NOTIFY FAILED:",
+        notifyErr?.message || notifyErr
+      );
     }
 
     const verifyTarget = user.pendingEmail || user.email;

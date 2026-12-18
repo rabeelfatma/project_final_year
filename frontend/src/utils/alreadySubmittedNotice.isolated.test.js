@@ -25,17 +25,13 @@ describe("Student assignment submission status", () => {
     expect(studentDash).toMatch(/canUpload = asgn\.canSubmit === true && !isSubmitted/);
     expect(studentDash).toMatch(/asgn\.isSubmitted === true/);
     expect(studentDash).toMatch(/asgn\.submissionId/);
-    expect(studentDash).toMatch(/data-testid="qc-assignment-submitted-badge"/);
-    expect(studentDash).toMatch(/>\s*SUBMITTED\s*</);
-
-    const submittedBranch = studentDash.match(
-      /isSubmitted \? \([\s\S]*?\) : \(/
-    )?.[0];
-    expect(submittedBranch).toBeTruthy();
-    expect(submittedBranch).not.toMatch(/type=["']file["']/);
-    expect(submittedBranch).not.toMatch(
-      /<button[\s\S]*?Submit Assignment/
+    expect(studentDash).toMatch(/["']qc-assignment-submitted-badge["']/);
+    expect(studentDash).toMatch(/label:\s*["']SUBMITTED["']/);
+    // Submit file input only appears in the canUpload branch — never for already-submitted cards.
+    expect(studentDash).toMatch(
+      /canUpload \? \([\s\S]*?type=["']file["'][\s\S]*?\) : /
     );
+    expect(studentDash).toMatch(/canUpload = asgn\.canSubmit === true && !isSubmitted/);
   });
 
   it("shows Submit Assignment only when canUpload is true", () => {

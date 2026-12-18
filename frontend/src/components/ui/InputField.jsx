@@ -12,6 +12,7 @@ export default function InputField({
   spellCheck,
   autoCorrect,
   autoCapitalize,
+  className = "",
   "data-lpignore": dataLpIgnore,
   "data-1p-ignore": data1pIgnore,
   "data-form-type": dataFormType,
@@ -34,7 +35,7 @@ export default function InputField({
       data-lpignore={dataLpIgnore}
       data-1p-ignore={data1pIgnore}
       data-form-type={dataFormType}
-      className="qc-field"
+      className={["qc-field", className].filter(Boolean).join(" ")}
     />
   );
 }

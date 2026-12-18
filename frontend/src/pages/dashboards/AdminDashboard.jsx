@@ -16,11 +16,12 @@ import DashboardNavItem from '../../components/common/DashboardNavItem';
 import DashboardTopBar from '../../components/common/DashboardTopBar';
 import AIChatbot from '../../components/common/AIChatbot';
 import MessagePanel from '../../components/common/MessagePanel';
+import ProfileAvatar from '../../components/common/ProfileAvatar';
 import OverflowMenu from '../../components/ui/OverflowMenu';
 import SearchField from '../../components/ui/SearchField';
 import ProfilePage from '../account/ProfilePage';
 import SettingsPage from '../account/SettingsPage';
-import { getApiOrigin } from '../../utils/apiBase';
+import { profilePictureUrl } from '../../utils/profilePictureUrl';
 import {
   clampSubmissionPage,
   goToNextSubmissionPage,
@@ -39,9 +40,18 @@ import {
   shareOrDownloadTeacherRegistrationProfile,
 } from '../../utils/teacherRegistrationProfile';
 import { openProtectedPreview } from '../../services/fileService';
+import '../../styles/borderOnlyHover.css';
+import './AdminDashboard.css';
 
-const API_ORIGIN = getApiOrigin();
 const DIRECTORY_PAGE_SIZE = 8;
+
+function openAdminDetailModal(setter, payload) {
+  // Drop focus from the opener so row :focus-within does not wash the dashboard blue.
+  if (typeof document !== 'undefined' && document.activeElement?.blur) {
+    document.activeElement.blur();
+  }
+  setter(payload);
+}
 const SEARCH_DEBOUNCE_MS = 300;
 /** Department Distribution is fixed to Vehari (matches backend campus key). */
 const VEHARI_DEPT_CAMPUS = 'Vehari';
@@ -529,7 +539,7 @@ export default function AdminDashboard() {
         ) : shellView === 'settings' ? (
           <SettingsPage role="admin" onBack={() => setShellView('main')} />
         ) : (
-        <>
+        <div className="qc-admin-dashboard">
         <div className="qc-page-header">
           <div>
             <h2 className="qc-page-title">{pageCopy.title}</h2>
@@ -664,18 +674,18 @@ export default function AdminDashboard() {
           </div>
         ) : activeTab === 'Registration Requests' ? (
           <div className="space-y-5">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="qc-card !py-3">
+            <div className="qc-admin-reg-summary-grid" role="group" aria-label="Registration request summary">
+              <div className="qc-card qc-admin-reg-summary-card qc-admin-reg-summary-card--pending">
                 <p className="qc-stat-label">Total Pending</p>
-                <p className="text-xl font-bold">{totalPendingCount}</p>
+                <p className="qc-admin-reg-summary-card__value">{totalPendingCount}</p>
               </div>
-              <div className="qc-card !py-3" style={{ borderColor: 'color-mix(in srgb, var(--warning) 35%, var(--border))' }}>
-                <p className="qc-stat-label" style={{ color: 'var(--warning)' }}>Awaiting Email Verification</p>
-                <p className="text-xl font-bold" style={{ color: 'var(--warning)' }}>{awaitingVerificationCount}</p>
+              <div className="qc-card qc-admin-reg-summary-card qc-admin-reg-summary-card--awaiting">
+                <p className="qc-stat-label">Awaiting Email Verification</p>
+                <p className="qc-admin-reg-summary-card__value">{awaitingVerificationCount}</p>
               </div>
-              <div className="qc-card !py-3" style={{ borderColor: 'color-mix(in srgb, var(--success) 35%, var(--border))' }}>
-                <p className="qc-stat-label" style={{ color: 'var(--success)' }}>Ready for Admin Approval</p>
-                <p className="text-xl font-bold" style={{ color: 'var(--success)' }}>{readyForApprovalCount}</p>
+              <div className="qc-card qc-admin-reg-summary-card qc-admin-reg-summary-card--ready">
+                <p className="qc-stat-label">Ready for Admin Approval</p>
+                <p className="qc-admin-reg-summary-card__value">{readyForApprovalCount}</p>
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Registration request status">
@@ -686,7 +696,7 @@ export default function AdminDashboard() {
                   role="tab"
                   aria-selected={registrationFilter === status}
                   onClick={() => setRegistrationFilter(status)}
-                  className={`qc-filter-chip ${registrationFilter === status ? 'is-active' : ''}`}
+                  className={`qc-filter-chip admin-reg-tab ${registrationFilter === status ? 'is-active' : ''}`}
                 >
                   {status === 'pending'
                     ? 'Pending Requests'
@@ -703,7 +713,7 @@ export default function AdminDashboard() {
               onApprove={(id) => handleRegistrationAction(id, 'approve')}
               onReject={(item) => openRejectModal(item)}
               onViewHistory={async (item) => {
-                setHistoryModal(item);
+                openAdminDetailModal(setHistoryModal, item);
                 if (!item?.id) return;
                 try {
                   const detail = await adminService.getRegistrationRequest(item.id);
@@ -731,7 +741,7 @@ export default function AdminDashboard() {
             onDelete={handleDelete}
             onBulkDelete={handleBulkDeleteUsers}
             onViewDetails={(item) =>
-              setRecordDetailModal({
+              openAdminDetailModal(setRecordDetailModal, {
                 ...item,
                 role: activeTab === 'Teachers' ? 'teacher' : 'student',
               })
@@ -739,7 +749,7 @@ export default function AdminDashboard() {
           />
         ) : (
           <div className="space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-3">
               <SearchField
                 value={assignmentSearch}
                 onChange={setAssignmentSearch}
@@ -747,9 +757,6 @@ export default function AdminDashboard() {
                 label="Search assignments"
                 className="max-w-md w-full"
               />
-              <p className="text-xs theme-muted">
-                Double-click a row to enter selection mode.
-              </p>
             </div>
             {adminAssignmentSelectMode ? (
               <div className="qc-admin-assignment-toolbar" role="toolbar" aria-label="Assignment selection">
@@ -833,212 +840,268 @@ export default function AdminDashboard() {
             />
           </div>
         )}
-        </>
+        </div>
         )}
         <AIChatbot role="admin" showTrigger={false} />
         <MessagePanel role="admin" showTrigger={false} />
 
       {rejectModal && (
-        <div className="qc-modal-backdrop">
-          <div className="qc-modal max-w-md">
-            <button
-              type="button"
-              onClick={() => {
-                if (registrationActionId) return;
-                setRejectModal(null);
-              }}
-              className="absolute top-3 right-3 p-2 theme-muted hover:text-[var(--text)]"
-              aria-label="Close reject dialog"
-            >
-              <X size={20} />
-            </button>
-            <h2 className="qc-page-title pr-10 mb-2">Reject Registration</h2>
-            <p className="text-sm theme-muted mb-4">
-              {rejectModal.name} · {rejectModal.email}
-            </p>
-            <label className="qc-label" htmlFor="reject-reason">
-              Rejection reason (shown to applicant)
-            </label>
-            <textarea
-              id="reject-reason"
-              value={rejectReason}
-              onChange={(e) => setRejectReason(e.target.value.slice(0, 500))}
-              rows={4}
-              className="qc-input mb-3"
-              placeholder="Briefly explain what needs to be corrected…"
-              maxLength={500}
-            />
-            <label className="flex items-start gap-2 text-sm mb-5 cursor-pointer">
-              <input
-                type="checkbox"
-                className="qc-check mt-1"
-                checked={rejectPermanent}
-                onChange={(e) => setRejectPermanent(e.target.checked)}
+        <div
+          className="qc-modal-backdrop qc-modal-backdrop--admin"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !registrationActionId) {
+              setRejectModal(null);
+            }
+          }}
+        >
+          <div className="qc-modal qc-modal--admin-detail admin-modal-panel max-w-md" role="dialog" aria-modal="true">
+            <div className="qc-modal__sticky-header admin-detail-header">
+              <h2 className="qc-page-title mb-0 pr-2">Reject Registration</h2>
+              <button
+                type="button"
+                onClick={() => {
+                  if (registrationActionId) return;
+                  setRejectModal(null);
+                }}
+                className="qc-modal__close-btn modal-field"
+                aria-label="Close reject dialog"
+              >
+                <X size={20} />
+              </button>
+            </div>
+            <div className="qc-modal__scroll-body">
+              <p className="text-sm theme-muted mb-4">
+                {rejectModal.name} · {rejectModal.email}
+              </p>
+              <label className="qc-label" htmlFor="reject-reason">
+                Rejection reason (shown to applicant)
+              </label>
+              <textarea
+                id="reject-reason"
+                value={rejectReason}
+                onChange={(e) => setRejectReason(e.target.value.slice(0, 500))}
+                rows={4}
+                className="qc-input mb-3 modal-field"
+                placeholder="Briefly explain what needs to be corrected…"
+                maxLength={500}
               />
-              <span>
-                Permanently reject — disable reapplication for this account
-                (policy or security only).
-              </span>
-            </label>
-            <div className="flex flex-wrap gap-2 justify-end">
-              <button
-                type="button"
-                className="qc-btn qc-btn-secondary"
-                disabled={Boolean(registrationActionId)}
-                onClick={() => setRejectModal(null)}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="qc-btn qc-btn-danger"
-                disabled={Boolean(registrationActionId)}
-                onClick={confirmReject}
-              >
-                {registrationActionId === rejectModal.id ? 'Rejecting…' : 'Confirm Reject'}
-              </button>
+              <label className="flex items-start gap-2 text-sm mb-5" style={{ cursor: 'default' }}>
+                <input
+                  type="checkbox"
+                  className="qc-check mt-1 modal-field"
+                  checked={rejectPermanent}
+                  onChange={(e) => setRejectPermanent(e.target.checked)}
+                />
+                <span>
+                  Permanently reject — disable reapplication for this account
+                  (policy or security only).
+                </span>
+              </label>
+              <div className="flex flex-wrap gap-2 justify-end">
+                <button
+                  type="button"
+                  className="qc-btn qc-btn-secondary modal-field"
+                  disabled={Boolean(registrationActionId)}
+                  onClick={() => setRejectModal(null)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="qc-btn qc-btn-danger modal-field"
+                  disabled={Boolean(registrationActionId)}
+                  onClick={confirmReject}
+                >
+                  {registrationActionId === rejectModal.id ? 'Rejecting…' : 'Confirm Reject'}
+                </button>
+              </div>
             </div>
           </div>
         </div>
       )}
 
       {historyModal && (
-        <div className="qc-modal-backdrop">
-          <div className="qc-modal max-w-lg">
-            <button
-              type="button"
-              onClick={() => setHistoryModal(null)}
-              className="absolute top-3 right-3 p-2 theme-muted hover:text-[var(--text)]"
-              aria-label="Close application history"
-            >
-              <X size={20} />
-            </button>
-            <h2 className="qc-page-title pr-10 mb-2">Application Details</h2>
-            <p className="text-sm theme-muted mb-4 break-all">
-              {historyModal.name} · {historyModal.email}
-              {historyModal.reapplied ? ' · Reapplied' : ''}
-            </p>
-            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm mb-4">
-              <div>
-                <dt className="qc-stat-label">Current name</dt>
-                <dd className="font-semibold">{historyModal.name || 'N/A'}</dd>
+        <div
+          className="qc-modal-backdrop qc-modal-backdrop--admin"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setHistoryModal(null);
+          }}
+        >
+          <div className="qc-modal qc-modal--admin-detail admin-modal-panel max-w-lg" role="dialog" aria-modal="true" aria-labelledby="qc-admin-history-title">
+            <div className="qc-modal__sticky-header admin-detail-header">
+              <div className="qc-modal__profile-head">
+                <div className="qc-modal__profile-head-copy">
+                  <h2 id="qc-admin-history-title" className="qc-page-title mb-0">Application Details</h2>
+                  <p className="text-sm font-semibold mt-1 truncate">{historyModal.name || 'N/A'}</p>
+                  <p className="text-sm theme-muted mt-0.5 break-all">
+                    {historyModal.email}
+                    {historyModal.reapplied ? ' · Reapplied' : ''}
+                  </p>
+                </div>
+                <div className="qc-modal__profile-avatar">
+                  <ProfileAvatar
+                    profilePicture={historyModal.profilePicture}
+                    name={historyModal.name}
+                    size="lg"
+                    alt={`${historyModal.name || 'Applicant'} profile picture`}
+                  />
+                </div>
               </div>
-              <div>
-                <dt className="qc-stat-label">Previous name</dt>
-                <dd>{historyModal.previousName || 'N/A'}</dd>
-              </div>
-              <div>
-                <dt className="qc-stat-label">Current email</dt>
-                <dd className="break-all">
-                  {historyModal.pendingEmail || historyModal.currentEmail || historyModal.email || 'N/A'}
-                  {historyModal.pendingEmail ? (
-                    <span className="block text-[10px] theme-muted mt-0.5">
-                      Pending verification (prior: {historyModal.currentEmail || historyModal.previousEmail || 'N/A'})
-                    </span>
-                  ) : null}
-                </dd>
-              </div>
-              <div>
-                <dt className="qc-stat-label">Previous email</dt>
-                <dd className="break-all">{historyModal.previousEmail || 'N/A'}</dd>
-              </div>
-              <div>
-                <dt className="qc-stat-label">Current role</dt>
-                <dd className="font-semibold uppercase">{historyModal.role}</dd>
-              </div>
-              <div>
-                <dt className="qc-stat-label">Previous role</dt>
-                <dd className="uppercase">{historyModal.previousRole || 'N/A'}</dd>
-              </div>
-              <div>
-                <dt className="qc-stat-label">Attempt</dt>
-                <dd className="font-semibold">{historyModal.applicationAttempt || 1}</dd>
-              </div>
-              <div>
-                <dt className="qc-stat-label">Email verified</dt>
-                <dd>{historyModal.emailVerified === true ? 'Verified' : 'Unverified'}</dd>
-              </div>
-              <div>
-                <dt className="qc-stat-label">Status</dt>
-                <dd className="uppercase font-semibold">{historyModal.approvalStatus}</dd>
-              </div>
-              <div>
-                <dt className="qc-stat-label">Last submitted</dt>
-                <dd>
-                  {historyModal.lastSubmittedAt
-                    ? new Date(historyModal.lastSubmittedAt).toLocaleString()
-                    : 'N/A'}
-                </dd>
-              </div>
-              <div className="sm:col-span-2">
-                <dt className="qc-stat-label">Current / previous rejection reason</dt>
-                <dd className="whitespace-pre-wrap">
-                  {historyModal.rejectionReason ||
-                    historyModal.previousRejectionReason ||
-                    'None recorded'}
-                </dd>
-              </div>
-            </dl>
-            <RegistrationProfileDetails user={historyModal} />
-            <p className="qc-stat-label mb-2">Previous decisions</p>
-            {Array.isArray(historyModal.applicationHistory) &&
-            historyModal.applicationHistory.length > 0 ? (
-              <ul className="space-y-2 max-h-56 overflow-y-auto text-sm">
-                {historyModal.applicationHistory.map((entry, idx) => (
-                  <li
-                    key={`${entry.attempt || idx}-${entry.decidedAt || idx}`}
-                    className="rounded-lg border border-[var(--border)] px-3 py-2"
-                  >
-                    <p className="font-semibold uppercase tracking-wide text-xs">
-                      Attempt {entry.attempt || '?'} · {entry.decision || 'n/a'}
-                    </p>
-                    <p className="theme-muted text-xs mt-1">
-                      {entry.name || entry.email || entry.role
-                        ? `${entry.name || '—'} · ${entry.email || '—'} · ${entry.role || '—'}`
-                        : null}
-                    </p>
-                    <p className="theme-muted text-xs mt-1">
-                      Submitted:{' '}
-                      {entry.submittedAt
-                        ? new Date(entry.submittedAt).toLocaleString()
-                        : 'N/A'}
-                      {' · '}
-                      Decided:{' '}
-                      {entry.decidedAt
-                        ? new Date(entry.decidedAt).toLocaleString()
-                        : 'N/A'}
-                    </p>
-                    {entry.rejectionReason ? (
-                      <p className="mt-1 whitespace-pre-wrap">{entry.rejectionReason}</p>
+              <button
+                type="button"
+                onClick={() => setHistoryModal(null)}
+                className="qc-modal__close-btn modal-field admin-detail-box"
+                aria-label="Close application history"
+              >
+                <X size={20} />
+              </button>
+            </div>
+            <div className="qc-modal__scroll-body">
+              <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm mb-4">
+                <div>
+                  <dt className="qc-stat-label">Current name</dt>
+                  <dd className="font-semibold">{historyModal.name || 'N/A'}</dd>
+                </div>
+                <div>
+                  <dt className="qc-stat-label">Previous name</dt>
+                  <dd>{historyModal.previousName || 'N/A'}</dd>
+                </div>
+                <div>
+                  <dt className="qc-stat-label">Current email</dt>
+                  <dd className="break-all">
+                    {historyModal.pendingEmail || historyModal.currentEmail || historyModal.email || 'N/A'}
+                    {historyModal.pendingEmail ? (
+                      <span className="block text-[10px] theme-muted mt-0.5">
+                        Pending verification (prior: {historyModal.currentEmail || historyModal.previousEmail || 'N/A'})
+                      </span>
                     ) : null}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-sm theme-muted">No prior decisions recorded.</p>
-            )}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="qc-stat-label">Previous email</dt>
+                  <dd className="break-all">{historyModal.previousEmail || 'N/A'}</dd>
+                </div>
+                <div>
+                  <dt className="qc-stat-label">Current role</dt>
+                  <dd className="font-semibold uppercase">{historyModal.role}</dd>
+                </div>
+                <div>
+                  <dt className="qc-stat-label">Previous role</dt>
+                  <dd className="uppercase">{historyModal.previousRole || 'N/A'}</dd>
+                </div>
+                <div>
+                  <dt className="qc-stat-label">Attempt</dt>
+                  <dd className="font-semibold">{historyModal.applicationAttempt || 1}</dd>
+                </div>
+                <div>
+                  <dt className="qc-stat-label">Email verified</dt>
+                  <dd>{historyModal.emailVerified === true ? 'Verified' : 'Unverified'}</dd>
+                </div>
+                <div>
+                  <dt className="qc-stat-label">Status</dt>
+                  <dd className="uppercase font-semibold">{historyModal.approvalStatus}</dd>
+                </div>
+                <div>
+                  <dt className="qc-stat-label">Last submitted</dt>
+                  <dd>
+                    {historyModal.lastSubmittedAt
+                      ? new Date(historyModal.lastSubmittedAt).toLocaleString()
+                      : 'N/A'}
+                  </dd>
+                </div>
+                <div className="sm:col-span-2">
+                  <dt className="qc-stat-label">Current / previous rejection reason</dt>
+                  <dd className="whitespace-pre-wrap">
+                    {historyModal.rejectionReason ||
+                      historyModal.previousRejectionReason ||
+                      'None recorded'}
+                  </dd>
+                </div>
+              </dl>
+              <RegistrationProfileDetails user={historyModal} hidePictureField />
+              <p className="qc-stat-label mb-2">Previous decisions</p>
+              {Array.isArray(historyModal.applicationHistory) &&
+              historyModal.applicationHistory.length > 0 ? (
+                <ul className="space-y-2 text-sm">
+                  {historyModal.applicationHistory.map((entry, idx) => (
+                    <li
+                      key={`${entry.attempt || idx}-${entry.decidedAt || idx}`}
+                      className="rounded-lg border px-3 py-2 admin-detail-box"
+                    >
+                      <p className="font-semibold uppercase tracking-wide text-xs">
+                        Attempt {entry.attempt || '?'} · {entry.decision || 'n/a'}
+                      </p>
+                      <p className="theme-muted text-xs mt-1">
+                        {entry.name || entry.email || entry.role
+                          ? `${entry.name || '—'} · ${entry.email || '—'} · ${entry.role || '—'}`
+                          : null}
+                      </p>
+                      <p className="theme-muted text-xs mt-1">
+                        Submitted:{' '}
+                        {entry.submittedAt
+                          ? new Date(entry.submittedAt).toLocaleString()
+                          : 'N/A'}
+                        {' · '}
+                        Decided:{' '}
+                        {entry.decidedAt
+                          ? new Date(entry.decidedAt).toLocaleString()
+                          : 'N/A'}
+                      </p>
+                      {entry.rejectionReason ? (
+                        <p className="mt-1 whitespace-pre-wrap">{entry.rejectionReason}</p>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-sm theme-muted">No prior decisions recorded.</p>
+              )}
+            </div>
           </div>
         </div>
       )}
 
       {recordDetailModal && (
-        <div className="qc-modal-backdrop">
-          <div className="qc-modal max-w-lg">
-            <button
-              type="button"
-              onClick={() => setRecordDetailModal(null)}
-              className="absolute top-3 right-3 p-2 theme-muted hover:text-[var(--text)]"
-              aria-label="Close record details"
-            >
-              <X size={20} />
-            </button>
-            <h2 className="qc-page-title pr-10 mb-2">
-              {recordDetailModal.role === 'teacher' ? 'Teacher Details' : 'Student Details'}
-            </h2>
-            <p className="text-sm theme-muted mb-4 break-all">
-              {recordDetailModal.name} · {recordDetailModal.email}
-            </p>
-            <RegistrationProfileDetails user={recordDetailModal} />
+        <div
+          className="qc-modal-backdrop qc-modal-backdrop--admin"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setRecordDetailModal(null);
+          }}
+        >
+          <div className="qc-modal qc-modal--admin-detail admin-modal-panel max-w-lg" role="dialog" aria-modal="true" aria-labelledby="qc-admin-record-title">
+            <div className="qc-modal__sticky-header admin-detail-header">
+              <div className="qc-modal__profile-head">
+                <div className="qc-modal__profile-head-copy">
+                  <h2 id="qc-admin-record-title" className="qc-page-title mb-0">
+                    {recordDetailModal.role === 'teacher' ? 'Teacher Details' : 'Student Details'}
+                  </h2>
+                  <p className="text-sm font-semibold mt-1 truncate">{recordDetailModal.name || 'N/A'}</p>
+                  <p className="text-sm theme-muted mt-0.5 break-all">{recordDetailModal.email}</p>
+                </div>
+                <div className="qc-modal__profile-avatar">
+                  <ProfileAvatar
+                    profilePicture={recordDetailModal.profilePicture}
+                    name={recordDetailModal.name}
+                    size="lg"
+                    alt={`${recordDetailModal.name || 'User'} profile picture`}
+                  />
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRecordDetailModal(null)}
+                className="qc-modal__close-btn modal-field admin-detail-box"
+                aria-label="Close record details"
+              >
+                <X size={20} />
+              </button>
+            </div>
+            <div className="qc-modal__scroll-body">
+              <RegistrationProfileDetails user={recordDetailModal} hidePictureField />
+            </div>
           </div>
         </div>
       )}
@@ -1060,12 +1123,6 @@ function displayAssignmentField(value) {
   return text ? text : 'Not available';
 }
 
-function profilePictureUrl(path) {
-  if (!path) return '';
-  const cleaned = String(path).replace(/^\/+/, '');
-  return `${API_ORIGIN}/${cleaned}?v=${encodeURIComponent(cleaned)}`;
-}
-
 function accountStatusLabel(user) {
   const status = String(user?.approvalStatus || 'approved').toLowerCase();
   if (status === 'pending') return 'Pending';
@@ -1075,7 +1132,7 @@ function accountStatusLabel(user) {
 
 function DetailSection({ title, children }) {
   return (
-    <section className="qc-detail-section mb-4">
+    <section className="qc-detail-section mb-4 admin-detail-section">
       <h3 className="qc-stat-label mb-2">{title}</h3>
       <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">{children}</dl>
     </section>
@@ -1135,13 +1192,24 @@ function applyShareResultToast(result, showToast) {
   showToast(result.message, variant);
 }
 
-function RegistrationProfileDetails({ user }) {
+function RegistrationProfileDetails({ user, hidePictureField = false }) {
   if (!user) return null;
   const isStudent = user.role === 'student';
   const isTeacher = user.role === 'teacher';
   const teaching = Array.isArray(user.teachingInformation) ? user.teachingInformation : [];
-  const picture = profilePictureUrl(user.profilePicture);
-
+  const pictureField = hidePictureField ? null : (
+    <div className="sm:col-span-2">
+      <dt className="qc-stat-label mb-1">Profile Picture</dt>
+      <dd>
+        <ProfileAvatar
+          profilePicture={user.profilePicture}
+          name={user.name}
+          size="lg"
+          alt={`${user.name || 'User'} profile picture`}
+        />
+      </dd>
+    </div>
+  );
   if (isStudent) {
     return (
       <div className="mb-2">
@@ -1156,21 +1224,7 @@ function RegistrationProfileDetails({ user }) {
             label="Email Verification Status"
             value={user.emailVerified === true ? 'Verified' : 'Unverified'}
           />
-          <div className="sm:col-span-2">
-            <dt className="qc-stat-label mb-1">Profile Picture</dt>
-            <dd>
-              {picture ? (
-                <img
-                  src={picture}
-                  alt=""
-                  className="w-16 h-16 rounded-qc object-cover border"
-                  style={{ borderColor: 'var(--border)' }}
-                />
-              ) : (
-                <span className="theme-muted">N/A</span>
-              )}
-            </dd>
-          </div>
+          {pictureField}
         </DetailSection>
         <DetailSection title="Registration Information">
           <DetailField
@@ -1224,21 +1278,7 @@ function RegistrationProfileDetails({ user }) {
             label="Email Verification Status"
             value={user.emailVerified === true ? 'Verified' : 'Unverified'}
           />
-          <div className="sm:col-span-2">
-            <dt className="qc-stat-label mb-1">Profile Picture</dt>
-            <dd>
-              {picture ? (
-                <img
-                  src={picture}
-                  alt=""
-                  className="w-16 h-16 rounded-qc object-cover border"
-                  style={{ borderColor: 'var(--border)' }}
-                />
-              ) : (
-                <span className="theme-muted">N/A</span>
-              )}
-            </dd>
-          </div>
+          {pictureField}
         </DetailSection>
         <DetailSection title="Employment Information">
           <DetailField
@@ -1264,7 +1304,7 @@ function RegistrationProfileDetails({ user }) {
                   return (
                     <li
                       key={`${courseCode || 'course'}-${entry.department || 'dept'}-${entry.section || 'sec'}-${idx}`}
-                      className="rounded-lg border border-[var(--border)] px-3 py-2.5"
+                      className="rounded-lg border px-3 py-2.5 admin-detail-box"
                     >
                       <p className="font-semibold mb-2">Entry {idx + 1}</p>
                       <dl className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
@@ -1347,21 +1387,7 @@ function RegistrationProfileDetails({ user }) {
           <dt className="qc-stat-label">Email Verification Status</dt>
           <dd>{user.emailVerified === true ? 'Verified' : 'Unverified'}</dd>
         </div>
-        <div className="sm:col-span-2">
-          <dt className="qc-stat-label mb-1">Profile Picture</dt>
-          <dd>
-            {picture ? (
-              <img
-                src={picture}
-                alt=""
-                className="w-16 h-16 rounded-qc object-cover border"
-                style={{ borderColor: 'var(--border)' }}
-              />
-            ) : (
-              <span className="theme-muted">N/A</span>
-            )}
-          </dd>
-        </div>
+        {pictureField}
       </dl>
     </div>
   );
@@ -1502,11 +1528,6 @@ function DirectoryManagementPanel({
         {loading
           ? 'Loading…'
           : `${total} ${noun}${total === 1 ? '' : 's'}`}
-        {!selectionMode ? (
-          <span className="block text-xs mt-0.5">
-            Double-click the table header or empty table area to select records.
-          </span>
-        ) : null}
       </p>
 
       {selectionMode ? (
@@ -1743,7 +1764,7 @@ function DirectoryTable({
 
   return (
     <div
-      className="qc-table-wrap qc-table-wrap--directory"
+      className="qc-table-wrap qc-table-wrap--directory admin-table-wrapper"
       onDoubleClick={onActivateSelection}
       role="region"
       aria-label={`${type} directory table`}
@@ -1774,10 +1795,7 @@ function DirectoryTable({
             <col className="qc-col-actions" />
           </colgroup>
         )}
-        <thead
-          onDoubleClick={onActivateSelection}
-          title="Double-click to enable selection mode"
-        >
+        <thead onDoubleClick={onActivateSelection}>
           <tr>
             {selectionMode ? (
               <th scope="col" className="qc-directory-check-col">
@@ -1915,7 +1933,7 @@ function RegistrationRequestsTable({ data, filter, actionId, onApprove, onReject
   const colSpan = isPending ? 8 : 7;
   return (
     <div
-      className={`qc-table-wrap qc-table-wrap--registration ${isPending ? 'is-pending' : 'is-review'}`}
+      className={`qc-table-wrap qc-table-wrap--registration admin-table-wrapper ${isPending ? 'is-pending' : 'is-review'}`}
       role="region"
       aria-label="Registration requests table"
     >
@@ -1966,10 +1984,12 @@ function RegistrationRequestsTable({ data, filter, actionId, onApprove, onReject
         </thead>
         <tbody>
           {data.length > 0 ? data.map((item) => (
-            <tr key={item.id}>
+            <tr key={item.id} className="qc-admin-registration-row">
               <td className="font-semibold">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="break-words">{item.name}</span>
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="qc-admin-reg-cell" title={item.name || ''}>
+                    {item.name}
+                  </span>
                   {item.reapplied ? (
                     <span
                       className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider shrink-0"
@@ -1984,7 +2004,11 @@ function RegistrationRequestsTable({ data, filter, actionId, onApprove, onReject
                   ) : null}
                 </div>
               </td>
-              <td className="theme-muted qc-email-cell">{item.email}</td>
+              <td className="theme-muted qc-email-cell">
+                <span className="qc-admin-reg-cell" title={item.email || ''}>
+                  {item.email}
+                </span>
+              </td>
               <td className="accent-text text-xs font-semibold uppercase tracking-wide whitespace-nowrap">{item.role}</td>
               <td className="theme-muted whitespace-nowrap">
                 {item.lastSubmittedAt
@@ -2003,12 +2027,17 @@ function RegistrationRequestsTable({ data, filter, actionId, onApprove, onReject
                 )}
               </td>
               <td className="theme-muted text-xs font-semibold uppercase tracking-wide whitespace-nowrap">
-                {item.approvalStatus}
-                {item.reapplicationDisabled ? (
-                  <span className="block text-[10px] normal-case tracking-normal mt-0.5" style={{ color: 'var(--danger)' }}>
-                    Reapply disabled
-                  </span>
-                ) : null}
+                <span
+                  className="qc-admin-reg-cell"
+                  title={
+                    item.reapplicationDisabled
+                      ? `${item.approvalStatus || ''} · Reapply disabled`
+                      : item.approvalStatus || ''
+                  }
+                >
+                  {item.approvalStatus}
+                  {item.reapplicationDisabled ? ' · reapply off' : ''}
+                </span>
               </td>
               <td className="theme-muted text-xs whitespace-nowrap">
                 <button
@@ -2131,7 +2160,11 @@ function DataTable({
   const selectedSet = new Set((selectedIds || []).map(String));
 
   return (
-    <div className={`qc-table-wrap${isAssignment ? ' qc-table-wrap--assignments' : ''}`}>
+    <div
+      className={`qc-table-wrap admin-table-wrapper${
+        isAssignment ? ' qc-table-wrap--assignments' : ''
+      }`}
+    >
       <table
         className={`qc-table${
           isAssignment ? ' qc-admin-assignments-table' : ' min-w-[560px]'
@@ -2218,14 +2251,20 @@ function DataTable({
               ) : null}
               {isAssignment ? (
                 <td className="theme-muted text-xs qc-admin-col-department">
-                  <span className="qc-admin-cell-text qc-admin-cell-text--wrap">
+                  <span
+                    className="qc-admin-cell-text qc-admin-cell-text--wrap"
+                    title={displayAssignmentField(item.department)}
+                  >
                     {displayAssignmentField(item.department)}
                   </span>
                 </td>
               ) : null}
               {isAssignment ? (
                 <td className="theme-muted text-xs qc-admin-col-program">
-                  <span className="qc-admin-cell-text qc-admin-cell-text--wrap">
+                  <span
+                    className="qc-admin-cell-text qc-admin-cell-text--wrap"
+                    title={displayAssignmentField(item.teacherProgram || item.program)}
+                  >
                     {displayAssignmentField(item.teacherProgram || item.program)}
                   </span>
                 </td>

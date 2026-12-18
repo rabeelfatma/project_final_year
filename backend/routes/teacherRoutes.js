@@ -74,6 +74,12 @@ router.put('/evaluate/:id', teacherController.evaluateAssignment);
 // Frontend call: api.post('/teacher/publish-results', data)
 router.post('/publish-results', teacherController.publishResults);
 
+// Update AI / plagiarism report share flags on a published submission
+router.patch(
+  '/submissions/:id/report-share',
+  teacherController.updateReportShareFlags
+);
+
 // Teacher review: read submitted text / extracted content
 router.get('/submissions/:id/content', teacherController.getSubmissionContent);
 

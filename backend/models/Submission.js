@@ -25,6 +25,9 @@ const submissionSchema = new mongoose.Schema({
   teacherMarksPublishedAt: { type: Date, default: null },
   teacherFeedbackPublished: { type: Boolean, default: false },
   teacherFeedbackPublishedAt: { type: Date, default: null },
+  // Student visibility for detection reports (default false for legacy rows).
+  aiReportShared: { type: Boolean, default: false },
+  plagiarismReportShared: { type: Boolean, default: false },
   submittedAt: { type: Date, default: Date.now },
   gradedAt: { type: Date, default: null },
   status: {

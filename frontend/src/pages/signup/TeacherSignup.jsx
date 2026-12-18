@@ -11,6 +11,7 @@ import {
   PASSWORD_HINT,
 } from "../../utils/validators";
 import { getApiBaseUrl } from "../../utils/apiBase";
+import "../../styles/borderOnlyHover.css";
 
 export default function TeacherSignup() {
   const navigate = useNavigate();
@@ -149,7 +150,8 @@ export default function TeacherSignup() {
             name="name" 
             placeholder="Full Name" 
             onChange={handleChange} 
-            value={form.name} 
+            value={form.name}
+            className="auth-field"
           />
           
           <InputField 
@@ -157,7 +159,8 @@ export default function TeacherSignup() {
             type="email" 
             placeholder="Email (example@gmail.com)" 
             onChange={handleChange} 
-            value={form.email} 
+            value={form.email}
+            className="auth-field"
           />
 
           <div className="relative">
@@ -167,6 +170,7 @@ export default function TeacherSignup() {
               placeholder="Password"
               onChange={handleChange}
               value={form.password}
+              className="auth-field"
             />
             <span
               onClick={() => setShowPassword(!showPassword)}
@@ -183,6 +187,7 @@ export default function TeacherSignup() {
             onChange={handleChange}
             value={form.confirmPassword}
             autoComplete="new-password"
+            className="auth-field"
           />
 
           {/* Department Selection */}
@@ -191,7 +196,8 @@ export default function TeacherSignup() {
             <select
               name="department"
               onChange={handleChange}
-              className="w-full p-3 rounded-lg focus:ring-2 outline-none cursor-pointer border" style={{ background: "var(--input-bg)", color: "var(--text)", borderColor: "var(--accent)", outlineColor: "var(--accent)" }}
+              className="auth-field w-full p-3 rounded-lg focus:ring-2 outline-none border"
+              style={{ background: "var(--input-bg)", color: "var(--text)", outlineColor: "var(--accent)" }}
               value={form.department}
             >
               <option value="CS">Computer Science (CS)</option>
@@ -205,7 +211,8 @@ export default function TeacherSignup() {
             <select
               name="subject"
               onChange={handleChange}
-              className="w-full p-3 rounded-lg focus:ring-2 outline-none cursor-pointer border" style={{ background: "var(--input-bg)", color: "var(--text)", borderColor: "var(--accent)", outlineColor: "var(--accent)" }}
+              className="auth-field w-full p-3 rounded-lg focus:ring-2 outline-none border"
+              style={{ background: "var(--input-bg)", color: "var(--text)", outlineColor: "var(--accent)" }}
               value={form.subject}
             >
               <option value="">-- Choose Subject --</option>
@@ -218,7 +225,7 @@ export default function TeacherSignup() {
           </div>
 
           <div className="pt-4">
-            <Button text="Add Teacher" type="submit" />
+            <Button text="Add Teacher" type="submit" className="auth-field" />
           </div>
         </div>
       </form>

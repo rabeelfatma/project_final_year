@@ -72,7 +72,12 @@ export default function FileLink({
           title={tip}
           aria-label={tip}
         >
-          <Icon size={16} className="qc-file-link__icon" aria-hidden="true" />
+          <Icon
+            size={16}
+            className={`qc-file-link__icon qc-file-link__icon--${meta.icon || "file"}`}
+            aria-hidden="true"
+            data-file-icon={meta.icon || "file"}
+          />
         </button>
         <span className="qc-file-named__name" title={meta.name}>
           {visibleName}
@@ -91,7 +96,12 @@ export default function FileLink({
       title={tip}
       aria-label={tip}
     >
-      <Icon size={isIcon ? 16 : 15} className="qc-file-link__icon" aria-hidden="true" />
+      <Icon
+        size={isIcon ? 16 : 15}
+        className={`qc-file-link__icon qc-file-link__icon--${meta.icon || "file"}`}
+        aria-hidden="true"
+        data-file-icon={meta.icon || "file"}
+      />
       {!isIcon ? (
         <span className="qc-file-link__copy">
           <span className="qc-file-link__name" title={meta.name}>{visibleName}</span>

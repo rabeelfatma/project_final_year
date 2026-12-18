@@ -48,6 +48,7 @@ const {
   applyAiPublication,
   applyTeacherMarksPublication,
   applyTeacherFeedbackPublication,
+  applyReportShareFlags,
 } = require("../utils/publicationVisibility");
 
 
@@ -1925,6 +1926,13 @@ exports.publishResults = async (req, res) => {
       ? req.body.submissionIds
       : [];
     const scope = String(req.body.scope || "full").toLowerCase() === "ai" ? "ai" : "full";
+    // Default both shared when teacher omits the flags (publish UI defaults to checked).
+    const aiReportShared =
+      typeof req.body.aiReportShared === "boolean" ? req.body.aiReportShared : true;
+    const plagiarismReportShared =
+      typeof req.body.plagiarismReportShared === "boolean"
+        ? req.body.plagiarismReportShared
+        : true;
 
     if (!ids.length) {
       return res.status(400).json({
@@ -1959,12 +1967,16 @@ exports.publishResults = async (req, res) => {
           continue;
         }
         if (submission.aiPublished === true) {
-          // Already published — skip to avoid duplicate student notifications.
+          // Already published — still allow updating report-share flags.
+          applyReportShareFlags(submission, { aiReportShared, plagiarismReportShared });
+          await submission.save();
           details.push({
             id: String(submission._id),
             skipped: true,
             reason: "AI result already published",
             components: ["AI Result"],
+            aiReportShared: submission.aiReportShared === true,
+            plagiarismReportShared: submission.plagiarismReportShared === true,
           });
           continue;
         }
@@ -1998,21 +2010,28 @@ exports.publishResults = async (req, res) => {
         }
 
         if (!publishedParts.length) {
-          // Already published — skip to avoid duplicate student notifications.
+          // Already published — still allow updating report-share flags.
+          applyReportShareFlags(submission, { aiReportShared, plagiarismReportShared });
+          await submission.save();
           details.push({
             id: String(submission._id),
             skipped: true,
             reason: "All available results already published",
+            aiReportShared: submission.aiReportShared === true,
+            plagiarismReportShared: submission.plagiarismReportShared === true,
           });
           continue;
         }
       }
 
+      applyReportShareFlags(submission, { aiReportShared, plagiarismReportShared });
       await submission.save();
       publishedCount += 1;
       details.push({
         id: String(submission._id),
         components: publishedParts,
+        aiReportShared: submission.aiReportShared === true,
+        plagiarismReportShared: submission.plagiarismReportShared === true,
       });
 
       const scoreLabel = hasValidTeacherMarks(submission) && submission.teacherMarksPublished
@@ -2044,6 +2063,44 @@ exports.publishResults = async (req, res) => {
   } catch (error) {
     res.status(500).json({
       message: "Publishing failed",
+      error: error.message,
+    });
+  }
+};
+
+/** Update student-facing detection report share flags on an already-published result. */
+exports.updateReportShareFlags = async (req, res) => {
+  try {
+    const id = String(req.params.id || "").trim();
+    if (!id) {
+      return res.status(400).json({ message: "Submission id required." });
+    }
+    const submission = await Submission.findOne({
+      _id: id,
+      teacherId: req.user._id,
+    });
+    if (!submission) {
+      return res.status(404).json({ message: "Submission not found." });
+    }
+    applyReportShareFlags(submission, {
+      aiReportShared:
+        typeof req.body?.aiReportShared === "boolean"
+          ? req.body.aiReportShared
+          : undefined,
+      plagiarismReportShared:
+        typeof req.body?.plagiarismReportShared === "boolean"
+          ? req.body.plagiarismReportShared
+          : undefined,
+    });
+    await submission.save();
+    return res.json({
+      success: true,
+      aiReportShared: submission.aiReportShared === true,
+      plagiarismReportShared: submission.plagiarismReportShared === true,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      message: "Unable to update report share flags.",
       error: error.message,
     });
   }
@@ -2489,6 +2546,11 @@ exports.getSubmissionContent = async (req, res) => {
       marks: submission.marks,
       feedback: submission.feedback,
       totalMarks: submission.totalMarks || submission.assignment?.points || null,
+      aiPublished: submission.aiPublished === true,
+      teacherMarksPublished: submission.teacherMarksPublished === true,
+      teacherFeedbackPublished: submission.teacherFeedbackPublished === true,
+      aiReportShared: submission.aiReportShared === true,
+      plagiarismReportShared: submission.plagiarismReportShared === true,
     });
   } catch (error) {
     if (error && error.code === "R2_NOT_CONFIGURED") {

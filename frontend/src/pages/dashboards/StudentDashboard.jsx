@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState } from "react";
 
 import { useNavigate } from 'react-router-dom';
 
@@ -18,9 +18,9 @@ import {
 
   Sparkles, Info, Layers, Folder, CalendarDays, UserRound,
 
-  Printer, Share2
+  Printer, Share2, CircleMinus, Trophy, FileBarChart,
 
-} from 'lucide-react';
+} from "lucide-react";
 
 import studentService from '../../services/studentService';
 import {
@@ -28,6 +28,7 @@ import {
   assertAcademicFile,
   uploadDurableFile,
 } from '../../services/r2UploadService';
+import './StudentDashboard.css';
 
 import SidebarControls from '../../components/common/SidebarControls';
 
@@ -49,13 +50,21 @@ import SearchField from '../../components/ui/SearchField';
 import OverflowMenu from '../../components/ui/OverflowMenu';
 
 import { sortAssignmentsByDueDate } from '../../utils/assignmentSort';
+import { countActiveStudentAssignments } from '../../utils/studentAssignmentActivity';
 import {
-  studentActivityState,
-  countActiveStudentAssignments,
-} from '../../utils/studentAssignmentActivity';
+  STUDENT_STATUS_OPTIONS,
+  assignmentMatchesStatusFilter,
+  getActivityStatus,
+  getPrimarySubmissionStatus,
+} from '../../utils/studentStatusBadge';
 
 import { downloadProtectedFile, openProtectedPreview } from '../../services/fileService';
 import FileMetaDisplay from '../../components/files/FileMetaDisplay';
+import { buildFileMeta } from '../../utils/fileMetaDisplay';
+import {
+  assignmentFileTypeBadgeLabelLen,
+  getFileTypeMeta,
+} from '../../utils/assignmentFileTypeMeta';
 import {
   downloadStudentCheckedResultPdf,
   formatResultDatePart,
@@ -64,6 +73,13 @@ import {
   shareStudentCheckedResult,
   studentResultHasExportableReport,
 } from '../../utils/studentCheckedResultExport';
+import InlineStudentReportPanel from "../../components/detection/InlineStudentReportPanel";
+import {
+  StudentAiDetectionReportPanel,
+  StudentPlagiarismReportPanel,
+} from "../../components/detection/StudentDetectionReportPanels";
+import StatusBadge from "../../components/ui/StatusBadge";
+import { getAuthHeader } from "../../utils/authToken";
 
 
 
@@ -89,6 +105,8 @@ export default function StudentDashboard() {
 
   // Assignment id for which the inline duplicate-submit notice is visible (null = hidden).
   const [duplicateNoticeId, setDuplicateNoticeId] = useState(null);
+
+  const [openReport, setOpenReport] = useState(null);
 
 
 
@@ -246,6 +264,8 @@ export default function StudentDashboard() {
               resultStatus: s.resultStatus || s.status,
               checkedAt: s.updatedAt || s.createdAt,
               isSubmitted: true,
+              aiDetection: s.aiDetection ?? null,
+              plagiarism: s.plagiarism ?? null,
             };
           });
 
@@ -466,14 +486,11 @@ export default function StudentDashboard() {
 
   const filteredSortedAssignments = sortAssignmentsByDueDate(
     assignments.filter((asgn) => {
-      const titleOk = String(asgn.title || "").toLowerCase().includes(searchTerm.toLowerCase());
+      const titleOk = String(asgn.title || "")
+        .toLowerCase()
+        .includes(String(searchTerm || "").toLowerCase());
       if (!titleOk) return false;
-      const status = String(asgn.status || "pending");
-      if (assignmentStatusFilter === "all") return true;
-      if (assignmentStatusFilter === "pending") return status === "pending" || !asgn.status;
-      if (assignmentStatusFilter === "submitted") return status === "submitted" || status === "Submitted";
-      if (assignmentStatusFilter === "PUBLISHED") return status === "PUBLISHED";
-      return true;
+      return assignmentMatchesStatusFilter(asgn, assignmentStatusFilter);
     }),
     assignmentSort
   );
@@ -610,10 +627,15 @@ export default function StudentDashboard() {
         ) : shellView === 'settings' ? (
           <SettingsPage role="student" onBack={() => setShellView('main')} />
         ) : (
-        <>
+        <div className="qc-student-dashboard">
         <header className="qc-page-header qc-student-heading">
             <div>
               <h1 className="qc-page-title">Dashboard</h1>
+              {activeTab === "Overview" ? (
+                <p className="qc-page-welcome">
+                  Welcome back, {studentData.name || userName}
+                </p>
+              ) : null}
               <p className="qc-page-subtitle">Track assignments, submissions, and published results.</p>
             </div>
             <div className="text-right">
@@ -634,7 +656,7 @@ export default function StudentDashboard() {
 
                 <StatCard label="Submitted" value={submittedCount} color="text-slate-400" icon={<CheckCircle size={16}/>} sub="Under Review" />
 
-                <StatCard label="Graded" value={gradedCount} color="text-emerald-400" icon={<Award size={16}/>} sub="Results Published" />
+                <StatCard label="Graded" value={gradedCount} color="text-sky-400" icon={<Award size={16}/>} sub="Results Published" />
 
                 <StatCard label="Pending" value={pendingCount} color="text-slate-400" icon={<Clock size={16}/>} sub="Action Needed" />
 
@@ -644,17 +666,17 @@ export default function StudentDashboard() {
 
 
 
-             <div className="qc-card qc-overview__panel qc-student-recent min-h-0">
+             <div className="qc-card qc-overview__panel qc-student-recent recent-assignments-wrapper min-h-0">
 
                 <h2 className="text-base font-semibold flex items-center gap-2 mb-3 shrink-0"><FileUp size={18} className="accent-text"/> Recent Assignments</h2>
 
-                <div className="qc-overview__list space-y-3">
+                <div className="qc-overview__list qc-asgn-box-list">
 
                   {assignments.length > 0 ? (
 
                     assignments.slice(0, 5).map(asgn => (
 
-                      <AssignmentRow
+                      <AssignmentCard
                         key={asgn._id}
                         asgn={asgn}
                         onUpload={handleFileUpload}
@@ -690,7 +712,7 @@ export default function StudentDashboard() {
 
               <div>
 
-                <h2 className="text-2xl font-black uppercase italic tracking-tighter">Checked Results</h2>
+                <h2 className="qc-page-title">Checked Results</h2>
 
                 <p className="theme-muted text-xs mt-1">Published AI and teacher-reviewed results for your submissions.</p>
 
@@ -701,66 +723,37 @@ export default function StudentDashboard() {
             {checkedAssignments.length ? (
               <div className="qc-checked-results-list">
                 {checkedAssignments.map((asgn) => {
-                  const statusInfo = studentStatusLabel(asgn);
-
+                  const submissionKey = String(asgn.submissionId || asgn._id);
+                  const reportOpen =
+                    openReport &&
+                    String(openReport.submissionId) === submissionKey
+                      ? openReport
+                      : null;
                   return (
-                    <article
-                      key={asgn.submissionId || asgn._id}
-                      className="qc-card qc-checked-result-card"
-                    >
-                      <div className="qc-checked-result-card__main">
-                        <div className="qc-checked-result-card__doc-icon" aria-hidden="true">
-                          <FileText size={15} />
-                        </div>
-                        <div className="qc-checked-result-card__copy min-w-0">
-                          <div className="qc-checked-result-card__title-row">
-                            <h3 className="qc-checked-result-card__title">{asgn.title || "Assignment"}</h3>
-                            <span
-                              className={`qc-checked-result-card__badge is-${statusInfo.tone}`}
-                            >
-                              {statusInfo.label === "Published" ? "PUBLISHED" : statusInfo.label}
-                            </span>
-                          </div>
-
-                          <div className="qc-checked-result-card__schedule">
-                            <span>
-                              <CalendarDays size={11} aria-hidden="true" />
-                              Start: {formatResultDatePart(asgn.startDate)}
-                            </span>
-                            <span>
-                              <Clock size={11} aria-hidden="true" />
-                              {formatResultTimePart(asgn.startDate)}
-                            </span>
-                            <span>
-                              <CalendarDays size={11} aria-hidden="true" />
-                              Due: {formatResultDatePart(asgn.deadline)}
-                            </span>
-                            <span>
-                              <Clock size={11} aria-hidden="true" />
-                              {formatResultTimePart(asgn.deadline)}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="qc-checked-result-card__actions">
-                        <button
-                          type="button"
-                          className="qc-checked-result-card__action is-primary"
-                          title="View Result"
-                          aria-label={`View result for ${asgn.title || "assignment"}`}
-                          onClick={() => setSelectedAsgn(asgn)}
-                        >
-                          <Eye size={13} aria-hidden="true" />
-                          View Result
-                        </button>
-                      </div>
-                    </article>
+                    <CheckedResultCard
+                      key={submissionKey}
+                      asgn={asgn}
+                      openReportKind={reportOpen?.kind || null}
+                      onToggleReport={(kind) => {
+                        setOpenReport((prev) => {
+                          if (
+                            prev &&
+                            String(prev.submissionId) === submissionKey &&
+                            prev.kind === kind
+                          ) {
+                            return null;
+                          }
+                          return { submissionId: asgn.submissionId || asgn._id, kind };
+                        });
+                      }}
+                      onCloseReport={() => setOpenReport(null)}
+                      onViewResult={() => setSelectedAsgn(asgn)}
+                    />
                   );
                 })}
               </div>
             ) : (
-              <p className="theme-muted text-sm py-12 text-center theme-card border rounded-3xl">
+              <p className="theme-muted text-sm py-12 text-center qc-checked-results-empty border rounded-3xl">
                 No checked assignments yet.
               </p>
             )}
@@ -775,25 +768,25 @@ export default function StudentDashboard() {
 
           <div className="space-y-8 animate-in slide-in-from-right duration-500">
 
-             <div className="grid grid-cols-1 xl:grid-cols-3 gap-8">
+             <div className="grid grid-cols-1 xl:grid-cols-3 gap-8 qc-performance-grid">
 
-                <div className="qc-card">
+                <div className="qc-card qc-performance-card">
 
-                    <h2 className="text-lg font-black uppercase italic text-white mb-6">Workload Distribution</h2>
+                    <h2 className="text-lg font-black uppercase italic text-white mb-4">Workload Distribution</h2>
 
-                    <div className="h-72">
+                    <div className="qc-performance-chart">
 
                         <ResponsiveContainer width="100%" height="100%">
 
                             <PieChart>
 
-                                <Pie data={realDistributionData} innerRadius={60} outerRadius={80} paddingAngle={5} dataKey="value" label>
+                                <Pie data={realDistributionData} innerRadius={48} outerRadius={68} paddingAngle={5} dataKey="value" label>
 
                                     {realDistributionData.map((entry, index) => <Cell key={`cell-${index}`} fill={index === 0 ? "var(--chart-primary)" : "var(--chart-secondary)"} />)}
 
                                 </Pie>
 
-                                <Tooltip contentStyle={{backgroundColor: 'var(--chart-tooltip-bg)', border: 'none', borderRadius: '10px'}} />
+                                <Tooltip contentStyle={{backgroundColor: 'var(--chart-tooltip-bg)', border: '1px solid var(--border)', borderRadius: '10px'}} />
 
                                 <Legend />
 
@@ -807,11 +800,11 @@ export default function StudentDashboard() {
 
 
 
-                <div className="qc-card">
+                <div className="qc-card qc-performance-card">
 
-                    <h2 className="text-lg font-black uppercase italic text-white mb-6">Real Score Trend</h2>
+                    <h2 className="text-lg font-black uppercase italic text-white mb-4">Real Score Trend</h2>
 
-                    <div className="h-72">
+                    <div className="qc-performance-chart">
 
                         {realPerformanceData.length ? (
 
@@ -825,7 +818,7 @@ export default function StudentDashboard() {
 
                               <YAxis domain={[0, 'auto']} stroke="var(--chart-axis)" fontSize={10} />
 
-                              <Tooltip contentStyle={{backgroundColor: 'var(--chart-tooltip-bg)', border: 'none', borderRadius: '10px'}} />
+                              <Tooltip contentStyle={{backgroundColor: 'var(--chart-tooltip-bg)', border: '1px solid var(--border)', borderRadius: '10px'}} />
 
                               <Line type="monotone" dataKey="score" name="Marks earned" stroke="var(--chart-primary)" strokeWidth={3} dot={{r:4}} />
 
@@ -841,11 +834,11 @@ export default function StudentDashboard() {
 
 
 
-                <div className="qc-card">
+                <div className="qc-card qc-performance-card">
 
-                    <h2 className="text-lg font-black uppercase italic text-white mb-6">Grading Progress</h2>
+                    <h2 className="text-lg font-black uppercase italic text-white mb-4">Grading Progress</h2>
 
-                    <div className="h-72">
+                    <div className="qc-performance-chart">
 
                         <ResponsiveContainer width="100%" height="100%">
 
@@ -857,9 +850,9 @@ export default function StudentDashboard() {
 
                                 <YAxis stroke="var(--chart-axis)" fontSize={10} allowDecimals={false} />
 
-                                <Tooltip cursor={{fill: 'var(--chart-grid)'}} contentStyle={{backgroundColor: 'var(--chart-tooltip-bg)', border: 'none'}} />
+                                <Tooltip cursor={{fill: 'var(--chart-grid)'}} contentStyle={{backgroundColor: 'var(--chart-tooltip-bg)', border: '1px solid var(--border)'}} />
 
-                                <Bar dataKey="count" radius={[10, 10, 0, 0]} barSize={50}>
+                                <Bar dataKey="count" radius={[10, 10, 0, 0]} barSize={44}>
 
                                     <Cell fill="var(--chart-primary)" />
 
@@ -895,37 +888,6 @@ export default function StudentDashboard() {
                  </div>
                  <p className="qc-page-subtitle">Open question files, track due dates, and submit your work.</p>
                </div>
-               <OverflowMenu
-                 label="Manage assignment list"
-                 buttonLabel="Manage"
-                 items={[
-                   {
-                     id: 'sort-due-asc',
-                     label: 'Due date: Earliest first',
-                     onSelect: () => setAssignmentSort('due-asc'),
-                   },
-                   {
-                     id: 'sort-due-desc',
-                     label: 'Due date: Latest first',
-                     onSelect: () => setAssignmentSort('due-desc'),
-                   },
-                   {
-                     id: 'filter-all',
-                     label: 'Filter: All statuses',
-                     onSelect: () => setAssignmentStatusFilter('all'),
-                   },
-                   {
-                     id: 'filter-pending',
-                     label: 'Filter: Pending',
-                     onSelect: () => setAssignmentStatusFilter('pending'),
-                   },
-                   {
-                     id: 'filter-submitted',
-                     label: 'Filter: Submitted',
-                     onSelect: () => setAssignmentStatusFilter('submitted'),
-                   },
-                 ]}
-               />
              </div>
 
              <div className="qc-assignment-summary qc-assignment-summary--student" aria-label="Assignment summary">
@@ -956,11 +918,40 @@ export default function StudentDashboard() {
                  placeholder="Search by title..."
                  label="Search by title..."
                />
+               <div className="qc-assignments-toolbar__selects">
+                 <label className="qc-toolbar-select-wrap">
+                   <span className="sr-only">Sort by due date</span>
+                   <select
+                     className="qc-toolbar-select"
+                     value={assignmentSort}
+                     onChange={(event) => setAssignmentSort(event.target.value)}
+                     aria-label="Sort by due date"
+                   >
+                     <option value="due-asc">Due date: Earliest first</option>
+                     <option value="due-desc">Due date: Latest first</option>
+                   </select>
+                 </label>
+                 <label className="qc-toolbar-select-wrap">
+                   <span className="sr-only">Status filter</span>
+                   <select
+                     className="qc-toolbar-select"
+                     value={assignmentStatusFilter}
+                     onChange={(event) => setAssignmentStatusFilter(event.target.value)}
+                     aria-label="Status filter"
+                   >
+                     {STUDENT_STATUS_OPTIONS.map((option) => (
+                       <option key={option.id} value={option.id}>
+                         {option.label}
+                       </option>
+                     ))}
+                   </select>
+                 </label>
+               </div>
              </div>
 
-             <div className="qc-assignment-list">
+             <div className="qc-assignment-list qc-asgn-box-list">
                {filteredSortedAssignments.map((asgn) => (
-                 <AssignmentRow
+                 <AssignmentCard
                    key={asgn._id}
                    asgn={asgn}
                    onUpload={handleFileUpload}
@@ -971,8 +962,8 @@ export default function StudentDashboard() {
                  />
                ))}
                {filteredSortedAssignments.length === 0 && (
-                 <p className="theme-muted text-sm py-10 text-center qc-card">
-                   No assignments found.
+                 <p className="theme-muted text-sm py-10 text-center">
+                   No assignments found
                  </p>
                )}
              </div>
@@ -986,7 +977,7 @@ export default function StudentDashboard() {
         {/* ========== ASSIGNMENT DETAIL MODAL ========== */}
 
         {selectedAsgn && (() => {
-          const detailStatus = studentStatusLabel(selectedAsgn);
+          const detailStatus = getPrimarySubmissionStatus(selectedAsgn);
           const totalMarks = selectedAsgn.totalMarks || selectedAsgn.points || null;
           // Backend already redacts unpublished scores — never coalesce AI ↔ Teacher.
           const aiScoreRaw = selectedAsgn.aiScore;
@@ -1039,9 +1030,7 @@ export default function StudentDashboard() {
 
                 <header className="qc-student-detail-modal__header">
                   <h2 className="qc-student-detail-modal__title">{selectedAsgn.title}</h2>
-                  <span className={`qc-status-badge is-${detailStatus.tone}`}>
-                    {detailStatus.label}
-                  </span>
+                  <StatusBadge status={detailStatus} />
                 </header>
 
                 <div className="qc-student-detail-modal__body">
@@ -1158,103 +1147,148 @@ export default function StudentDashboard() {
                     </section>
                   ) : null}
 
-                  <section className="qc-student-detail-modal__section" aria-label="Question File">
-                    <p className="qc-student-detail-modal__stat-label">Question File</p>
-                    {selectedAsgn.notOpenYet || selectedAsgn.canAccessMaterials === false ? (
-                      <p className="qc-student-detail-modal__hint">Not open yet.</p>
-                    ) : (selectedAsgn.hasFile || selectedAsgn.assignmentOriginalFileName || selectedAsgn.originalFileName) ? (
-                      <div className="qc-student-file-actions">
-                        <div className="qc-student-file-action">
-                          <FileMetaDisplay
-                            fileName={
-                              selectedAsgn.assignmentOriginalFileName ||
-                              selectedAsgn.originalFileName ||
-                              "assignment"
-                            }
-                            openLabel="View File"
-                            onOpen={async () => {
-                              try {
-                                await openProtectedPreview(
-                                  studentService.previewAssignment(selectedAsgn._id),
+                  {/* Assignment files stay on My Assignments / Overview detail only — not View Result. */}
+                  {!isCheckedResultView ? (
+                    <>
+                      <section className="qc-student-detail-modal__section" aria-label="Question File">
+                        <p className="qc-student-detail-modal__stat-label">Question File</p>
+                        {selectedAsgn.notOpenYet || selectedAsgn.canAccessMaterials === false ? (
+                          <p className="qc-student-detail-modal__hint">Not open yet.</p>
+                        ) : (selectedAsgn.hasFile || selectedAsgn.assignmentOriginalFileName || selectedAsgn.originalFileName) ? (
+                          <div className="qc-student-file-actions">
+                            <div className="qc-student-file-action">
+                              <FileMetaDisplay
+                                fileName={
                                   selectedAsgn.assignmentOriginalFileName ||
-                                    selectedAsgn.originalFileName ||
-                                    "assignment",
-                                  { downloadUrl: studentService.downloadAssignment(selectedAsgn._id) }
-                                );
-                              } catch (error) {
-                                alert(error.message);
-                              }
-                            }}
-                          />
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              try {
-                                await downloadProtectedFile(
-                                  studentService.downloadAssignment(selectedAsgn._id),
-                                  `${
-                                    selectedAsgn.assignmentOriginalFileName ||
-                                    selectedAsgn.originalFileName ||
-                                    "assignment"
-                                  }`
-                                );
-                              } catch (error) {
-                                alert(error.message);
-                              }
-                            }}
-                            className="qc-btn qc-btn-secondary"
-                          >
-                            <Download size={14} aria-hidden="true" /> Download File
-                          </button>
-                        </div>
-                      </div>
-                    ) : (
-                      <p className="qc-student-detail-modal__stat-text">No question file attached.</p>
-                    )}
-                  </section>
+                                  selectedAsgn.originalFileName ||
+                                  "assignment"
+                                }
+                                openLabel="View File"
+                                onOpen={async () => {
+                                  try {
+                                    await openProtectedPreview(
+                                      studentService.previewAssignment(selectedAsgn._id),
+                                      selectedAsgn.assignmentOriginalFileName ||
+                                        selectedAsgn.originalFileName ||
+                                        "assignment",
+                                      { downloadUrl: studentService.downloadAssignment(selectedAsgn._id) }
+                                    );
+                                  } catch (error) {
+                                    alert(error.message);
+                                  }
+                                }}
+                              />
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  try {
+                                    await downloadProtectedFile(
+                                      studentService.downloadAssignment(selectedAsgn._id),
+                                      `${
+                                        selectedAsgn.assignmentOriginalFileName ||
+                                        selectedAsgn.originalFileName ||
+                                        "assignment"
+                                      }`
+                                    );
+                                  } catch (error) {
+                                    alert(error.message);
+                                  }
+                                }}
+                                className="qc-btn qc-btn-secondary"
+                              >
+                                <Download size={14} aria-hidden="true" /> Download File
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <p className="qc-student-detail-modal__stat-text">No question file attached.</p>
+                        )}
+                      </section>
 
-                  <section className="qc-student-detail-modal__section" aria-label="Submitted File">
-                    <p className="qc-student-detail-modal__stat-label">Submitted File</p>
-                    {selectedAsgn.submissionId ? (
-                      <div className="qc-student-file-actions">
-                        <div className="qc-student-file-action">
-                          <FileMetaDisplay
-                            fileName={selectedAsgn.submissionOriginalFileName || 'my-submission'}
-                            openLabel="View File"
-                            onOpen={async () => {
-                              try {
-                                await openProtectedPreview(
-                                  studentService.previewSubmission(selectedAsgn.submissionId),
-                                  selectedAsgn.submissionOriginalFileName || 'my-submission',
-                                  { downloadUrl: studentService.downloadSubmission(selectedAsgn.submissionId) }
-                                );
-                              } catch (error) {
-                                alert(error.message);
-                              }
-                            }}
-                          />
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              try {
-                                await downloadProtectedFile(
-                                  studentService.downloadSubmission(selectedAsgn.submissionId),
-                                  selectedAsgn.submissionOriginalFileName || "my-submission"
-                                );
-                              } catch (error) {
-                                alert(error.message);
-                              }
-                            }}
-                            className="qc-btn qc-btn-secondary"
-                          >
-                            <Download size={14} aria-hidden="true" /> Download File
-                          </button>
-                        </div>
-                      </div>
-                    ) : (
-                      <p className="qc-student-detail-modal__stat-text">Not Submitted</p>
-                    )}
-                  </section>
+                      <section className="qc-student-detail-modal__section" aria-label="Submitted File">
+                        <p className="qc-student-detail-modal__stat-label">Submitted File</p>
+                        {selectedAsgn.submissionId ? (
+                          <div className="qc-student-file-actions">
+                            <div className="qc-student-file-action">
+                              <FileMetaDisplay
+                                fileName={selectedAsgn.submissionOriginalFileName || 'my-submission'}
+                                openLabel="View File"
+                                onOpen={async () => {
+                                  try {
+                                    await openProtectedPreview(
+                                      studentService.previewSubmission(selectedAsgn.submissionId),
+                                      selectedAsgn.submissionOriginalFileName || 'my-submission',
+                                      { downloadUrl: studentService.downloadSubmission(selectedAsgn.submissionId) }
+                                    );
+                                  } catch (error) {
+                                    alert(error.message);
+                                  }
+                                }}
+                              />
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  try {
+                                    await downloadProtectedFile(
+                                      studentService.downloadSubmission(selectedAsgn.submissionId),
+                                      selectedAsgn.submissionOriginalFileName || "my-submission"
+                                    );
+                                  } catch (error) {
+                                    alert(error.message);
+                                  }
+                                }}
+                                className="qc-btn qc-btn-secondary"
+                              >
+                                <Download size={14} aria-hidden="true" /> Download File
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <p className="qc-student-detail-modal__stat-text">Not Submitted</p>
+                        )}
+                      </section>
+                    </>
+                  ) : null}
+
+                  {/* View Result: separate genuine detection reports (no file sections). */}
+                  {isCheckedResultView && selectedAsgn.submissionId ? (
+                    <>
+                      {selectedAsgn.aiDetection != null ? (
+                        <StudentAiDetectionReportPanel
+                          submissionId={selectedAsgn.submissionId}
+                        />
+                      ) : (
+                        <section
+                          className="qc-student-detail-modal__section qc-student-detection qc-student-detection--ai"
+                          aria-label="AI Detection Report"
+                        >
+                          <p className="qc-student-detail-modal__stat-label">
+                            AI Detection Report
+                          </p>
+                          <p className="qc-student-detection__empty">
+                            This AI detection report has not been shared with you.
+                          </p>
+                        </section>
+                      )}
+                      {selectedAsgn.plagiarism != null ? (
+                        <StudentPlagiarismReportPanel
+                          submissionId={selectedAsgn.submissionId}
+                        />
+                      ) : (
+                        <section
+                          className="qc-student-detail-modal__section qc-student-detection qc-student-detection--plagiarism"
+                          aria-label="Plagiarism Report"
+                        >
+                          <p className="qc-student-detail-modal__stat-label">
+                            Plagiarism Report
+                          </p>
+                          <p className="qc-student-detection__empty">
+                            This plagiarism report has not been shared with you.
+                          </p>
+                        </section>
+                      )}
+                    </>
+                  ) : null}
 
                   {isCheckedResultView ? (
                     <section
@@ -1322,12 +1356,11 @@ export default function StudentDashboard() {
           );
         })()}
 
-        </>
-        )}
-
         <AIChatbot role="student" showTrigger={false} />
 
         <MessagePanel role="student" showTrigger={false} />
+        </div>
+        )}
 
     </DashboardNavShell>
 
@@ -1338,43 +1371,18 @@ export default function StudentDashboard() {
 
 
 function StatCard({ label, value, color, icon, sub }) {
-
-  const [selected, setSelected] = useState(false);
-
   return (
-
-    <button
-
-      type="button"
-
-      onClick={() => setSelected((current) => !current)}
-
-      aria-pressed={selected}
-
-      className="qc-stat-card"
-
-    >
-
+    <div className="qc-stat-card">
       <div className="flex justify-between items-start mb-2">
-
         <div>
-
           <p className="qc-stat-label">{label}</p>
-
           <h3 className={`qc-stat-value ${color}`}>{value}</h3>
-
         </div>
-
         <div className={`p-3 rounded-xl bg-slate-800/50 ${color}`}>{icon}</div>
-
       </div>
-
       <p className="qc-stat-sub">{sub}</p>
-
-    </button>
-
+    </div>
   );
-
 }
 
 
@@ -1397,35 +1405,207 @@ function meaningfulSubject(subject) {
   return value;
 }
 
-function studentStatusLabel(asgn) {
-  const status = String(asgn.status || "").toLowerCase();
-  // Prefer authoritative backend submission fields from GET /student/assignments.
-  const isSubmitted = Boolean(
-    asgn.isSubmitted === true ||
-    asgn.submissionId ||
-    ["submitted", "published", "graded", "ai_graded"].includes(status)
-  );
-  // Never infer publication from saved marks alone — only published flags / status.
-  const isPublished = Boolean(
-    status === "published" ||
-    asgn.resultStatus === "PUBLISHED" ||
-    asgn.aiPublished === true ||
-    asgn.teacherMarksPublished === true ||
-    asgn.teacherFeedbackPublished === true
-  );
-
-  // Submission/evaluation badges never use dots.
-  if (isPublished) return { label: "Published", tone: "published", showDot: false };
-  if (isSubmitted) {
-    return { label: "SUBMITTED", tone: "submitted", showDot: false };
-  }
-  if (/^pending$/i.test(status) || !status) {
-    return { label: "Not Submitted", tone: "not-submitted", showDot: false };
-  }
-  return { label: "Not Submitted", tone: "not-submitted", showDot: false };
+function formatSharedDetectionPercent(value) {
+  if (value === null || value === undefined || value === "") return "—";
+  const n = Number(value);
+  if (!Number.isFinite(n)) return "—";
+  const rounded = Math.abs(n - Math.round(n)) < 0.05 ? Math.round(n) : Math.round(n * 10) / 10;
+  return `${rounded}%`;
 }
 
-function AssignmentRow({
+function resolveSharedDetectionPercent(sharedBlock, legacyFallback) {
+  if (sharedBlock == null) return { shared: false, label: "Not shared", value: null };
+  const raw =
+    sharedBlock?.percentage ??
+    (legacyFallback !== undefined && legacyFallback !== null ? legacyFallback : null);
+  if (raw === null || raw === undefined || !Number.isFinite(Number(raw))) {
+    return { shared: true, label: formatSharedDetectionPercent(null), value: null };
+  }
+  return { shared: true, label: formatSharedDetectionPercent(raw), value: Number(raw) };
+}
+
+function CheckedResultCard({
+  asgn,
+  onViewResult,
+  openReportKind,
+  onToggleReport,
+  onCloseReport,
+}) {
+  const totalMarks = asgn.totalMarks || asgn.points || null;
+  const aiScore =
+    asgn.aiScore !== undefined &&
+    asgn.aiScore !== null &&
+    Number.isFinite(Number(asgn.aiScore))
+      ? Number(asgn.aiScore)
+      : null;
+  const teacherMarks =
+    asgn.teacherMarksPublished === true &&
+    asgn.marks !== undefined &&
+    asgn.marks !== null &&
+    Number.isFinite(Number(asgn.marks))
+      ? Number(asgn.marks)
+      : null;
+  const publishedAiScore = asgn.aiPublished === true && aiScore !== null ? aiScore : null;
+  const scoreValue = teacherMarks ?? publishedAiScore;
+  const scoreText =
+    scoreValue !== null
+      ? `${scoreValue}${totalMarks != null ? ` / ${totalMarks}` : ""}`
+      : "—";
+
+  const aiInfo = resolveSharedDetectionPercent(asgn.aiDetection, asgn.aiDetectionPercent);
+  const plagiarismInfo = resolveSharedDetectionPercent(
+    asgn.plagiarism,
+    asgn.plagiarismPercent
+  );
+  const submittedWhen = asgn.checkedAt || asgn.startDate;
+  const submittedLine = `Submitted: ${formatResultDatePart(submittedWhen)} · ${formatResultTimePart(submittedWhen)}`;
+
+  const toggleReportLink = (kind) => {
+    onToggleReport?.(kind);
+  };
+
+  return (
+    <div className="qc-checked-result-stack">
+      <article className="qc-asgn-box qc-checked-result-card">
+        <div className="qc-checked-result-card__grid">
+          <div className="qc-checked-result-card__icon" aria-hidden="true">
+            <FileText size={18} strokeWidth={2.2} />
+          </div>
+
+          <div className="qc-checked-result-card__copy min-w-0">
+            <h3 className="qc-checked-result-card__title" title={asgn.title || "Assignment"}>
+              {asgn.title || "Assignment"}
+            </h3>
+            <p className="qc-checked-result-card__submitted">
+              <CalendarDays size={11} aria-hidden="true" />
+              {submittedLine}
+            </p>
+          </div>
+
+          <div className="qc-checked-result-card__metrics-row" aria-label="Result metrics">
+            <div className="qc-checked-result-card__metric qc-checked-result-card__metric--score min-w-0">
+              <span className="qc-checked-result-card__metric-head">
+                <Trophy size={18} className="qc-checked-result-card__metric-icon is-amber" aria-hidden="true" />
+                <span className="qc-checked-result-card__metric-label">Score</span>
+              </span>
+              <span className="qc-checked-result-card__metric-value">{scoreText}</span>
+            </div>
+
+            <div className="qc-checked-result-card__metric qc-checked-result-card__metric--ai min-w-0">
+              <span className="qc-checked-result-card__metric-head">
+                <Sparkles size={18} className="qc-checked-result-card__metric-icon is-purple" aria-hidden="true" />
+                <span className="qc-checked-result-card__metric-label">AI Detection</span>
+              </span>
+              {aiInfo.shared ? (
+                <>
+                  <span className="qc-checked-result-card__metric-value">{aiInfo.label}</span>
+                  <button
+                    type="button"
+                    className={`qc-checked-result-card__report-link${openReportKind === "ai" ? " is-open" : ""}`}
+                    onClick={() => toggleReportLink("ai")}
+                    aria-expanded={openReportKind === "ai"}
+                  >
+                    <FileBarChart size={12} aria-hidden="true" />
+                    AI report
+                  </button>
+                </>
+              ) : (
+                <span className="qc-checked-result-card__metric-muted">Not shared</span>
+              )}
+            </div>
+
+            <div className="qc-checked-result-card__metric qc-checked-result-card__metric--plagiarism min-w-0">
+              <span className="qc-checked-result-card__metric-head">
+                <Layers size={18} className="qc-checked-result-card__metric-icon is-red" aria-hidden="true" />
+                <span className="qc-checked-result-card__metric-label">Plagiarism</span>
+              </span>
+              {plagiarismInfo.shared ? (
+                <>
+                  <span className="qc-checked-result-card__metric-value">{plagiarismInfo.label}</span>
+                  <button
+                    type="button"
+                    className={`qc-checked-result-card__report-link${openReportKind === "plagiarism" ? " is-open" : ""}`}
+                    onClick={() => toggleReportLink("plagiarism")}
+                    aria-expanded={openReportKind === "plagiarism"}
+                  >
+                    <FileBarChart size={12} aria-hidden="true" />
+                    Plagiarism report
+                  </button>
+                </>
+              ) : (
+                <span className="qc-checked-result-card__metric-muted">Not shared</span>
+              )}
+            </div>
+          </div>
+
+          <StatusBadge status="published" className="qc-checked-result-card__badge" />
+
+          <button
+            type="button"
+            className="qc-checked-result-card__view"
+            title="View Result"
+            aria-label={`View result for ${asgn.title || "assignment"}`}
+            onClick={() => onViewResult?.()}
+          >
+            <Eye size={13} aria-hidden="true" />
+            View Result
+          </button>
+        </div>
+      </article>
+
+      {openReportKind && asgn.submissionId ? (
+        <InlineStudentReportPanel
+          submissionId={asgn.submissionId}
+          kind={openReportKind}
+          onClose={onCloseReport}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+const PRINTABLE_QUESTION_EXTENSIONS = new Set([
+  "pdf",
+  "png",
+  "jpg",
+  "jpeg",
+  "gif",
+  "webp",
+  "bmp",
+  "svg",
+  "txt",
+  "md",
+  "html",
+  "htm",
+  "css",
+  "json",
+  "xml",
+]);
+
+function questionFileExtension(fileName) {
+  const name = String(fileName || "");
+  const dot = name.lastIndexOf(".");
+  return dot >= 0 ? name.slice(dot + 1).toLowerCase() : "";
+}
+
+async function fetchQuestionAssignmentBlob(assignmentId) {
+  const response = await fetch(studentService.downloadAssignment(assignmentId), {
+    headers: { ...getAuthHeader() },
+  });
+  if (!response.ok) {
+    let message = "File download failed.";
+    try {
+      const data = await response.json();
+      message = data.message || message;
+    } catch {
+      /* ignore */
+    }
+    throw new Error(message);
+  }
+  return response.blob();
+}
+
+function AssignmentCard({
   asgn,
   onUpload,
   onAlreadySubmitted,
@@ -1433,7 +1613,7 @@ function AssignmentRow({
   onDismissDuplicate,
   uploadStatus,
 }) {
-
+  const [questionLinkCopied, setQuestionLinkCopied] = useState(false);
   const status = String(asgn.status || "").toLowerCase();
   // Backend GET /student/assignments sets isSubmitted/submissionId/canSubmit from real Submission rows.
   const isSubmitted = Boolean(
@@ -1455,10 +1635,18 @@ function AssignmentRow({
   const showSubmittedFile = Boolean(
     isSubmitted && (asgn.submissionId || asgn.submissionOriginalFileName)
   );
-  const activityInfo = studentActivityState(asgn);
-  const statusInfo = studentStatusLabel(asgn);
+  const activityStatus = getActivityStatus(asgn);
+  const submissionStatus = getPrimarySubmissionStatus(asgn);
   const assignmentTitle = String(asgn.title || "").trim() || "Assignment";
-
+  const questionSizeMeta = buildFileMeta(
+    questionFileName,
+    asgn.assignmentFileSize ?? asgn.fileSize ?? null
+  );
+  const submittedFileName = asgn.submissionOriginalFileName || "my-submission";
+  const submittedSizeMeta = buildFileMeta(
+    submittedFileName,
+    asgn.submissionFileSize ?? null
+  );
   const actionLabel = (() => {
     if (uploadStatus.id === asgn._id) {
       if (uploadStatus.loading) return "Submitting…";
@@ -1468,6 +1656,7 @@ function AssignmentRow({
     return availability || "Closed";
   })();
 
+  // Same in-app FilePreviewModal path the old View button used (PDF / PPTX / DOCX).
   const openAssignmentFile = async () => {
     if (!hasAssignmentFile) return;
     try {
@@ -1486,13 +1675,137 @@ function AssignmentRow({
     try {
       await openProtectedPreview(
         studentService.previewSubmission(asgn.submissionId),
-        asgn.submissionOriginalFileName || "my-submission",
+        submittedFileName,
         { downloadUrl: studentService.downloadSubmission(asgn.submissionId) }
       );
     } catch (error) {
       alert(error.message);
     }
   };
+
+  const downloadQuestionFile = async () => {
+    if (!hasAssignmentFile) return;
+    try {
+      await downloadProtectedFile(
+        studentService.downloadAssignment(asgn._id),
+        questionFileName
+      );
+    } catch (error) {
+      alert(error.message);
+    }
+  };
+
+  const downloadSubmittedFile = async () => {
+    if (!asgn.submissionId) return;
+    try {
+      await downloadProtectedFile(
+        studentService.downloadSubmission(asgn.submissionId),
+        submittedFileName
+      );
+    } catch (error) {
+      alert(error.message);
+    }
+  };
+
+  const shareQuestionFile = async () => {
+    if (!hasAssignmentFile) return;
+    if (typeof navigator.share === "function") {
+      try {
+        await navigator.share({ title: assignmentTitle, text: assignmentTitle });
+        return;
+      } catch (err) {
+        if (err?.name === "AbortError") return;
+      }
+    }
+    try {
+      const blob = await fetchQuestionAssignmentBlob(asgn._id);
+      const url = URL.createObjectURL(blob);
+      try {
+        await navigator.clipboard.writeText(url);
+        setQuestionLinkCopied(true);
+        window.setTimeout(() => setQuestionLinkCopied(false), 2000);
+      } finally {
+        window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+      }
+    } catch (error) {
+      alert(error.message || "Unable to share file.");
+    }
+  };
+
+  const printQuestionFile = async () => {
+    if (!hasAssignmentFile) return;
+    try {
+      const blob = await fetchQuestionAssignmentBlob(asgn._id);
+      const url = URL.createObjectURL(blob);
+      const ext = questionFileExtension(questionFileName);
+      if (PRINTABLE_QUESTION_EXTENSIONS.has(ext)) {
+        const iframe = document.createElement("iframe");
+        iframe.style.position = "fixed";
+        iframe.style.width = "0";
+        iframe.style.height = "0";
+        iframe.style.border = "0";
+        iframe.style.right = "0";
+        iframe.style.bottom = "0";
+        iframe.src = url;
+        document.body.appendChild(iframe);
+        iframe.onload = () => {
+          try {
+            iframe.contentWindow?.focus();
+            iframe.contentWindow?.print();
+          } catch {
+            window.open(url, "_blank", "noopener,noreferrer");
+          }
+          window.setTimeout(() => {
+            iframe.remove();
+            URL.revokeObjectURL(url);
+          }, 1500);
+        };
+      } else {
+        window.open(url, "_blank", "noopener,noreferrer");
+        window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      }
+    } catch (error) {
+      alert(error.message || "Unable to print file.");
+    }
+  };
+
+  const noQuestionFileTitle = "No question file";
+  const questionMenuDisabled = !hasAssignmentFile;
+
+  const overflowItems = [
+    {
+      id: "download-question",
+      label: "Download question file",
+      icon: <Download size={14} aria-hidden="true" />,
+      disabled: questionMenuDisabled,
+      title: questionMenuDisabled ? noQuestionFileTitle : undefined,
+      onSelect: downloadQuestionFile,
+    },
+    {
+      id: "share-question",
+      label: questionLinkCopied ? "Link copied" : "Share",
+      icon: <Share2 size={14} aria-hidden="true" />,
+      disabled: questionMenuDisabled,
+      title: questionMenuDisabled ? noQuestionFileTitle : undefined,
+      onSelect: shareQuestionFile,
+    },
+    {
+      id: "print-question",
+      label: "Print",
+      icon: <Printer size={14} aria-hidden="true" />,
+      disabled: questionMenuDisabled,
+      title: questionMenuDisabled ? noQuestionFileTitle : undefined,
+      onSelect: printQuestionFile,
+    },
+    showSubmittedFile
+      ? {
+          id: "download-submission",
+          label: "Download Submitted File",
+          icon: <Download size={14} aria-hidden="true" />,
+          onSelect: downloadSubmittedFile,
+        }
+      : null,
+  ].filter(Boolean);
 
   const duplicateNotice = showDuplicateNotice ? (
     <div
@@ -1518,116 +1831,154 @@ function AssignmentRow({
     </div>
   ) : null;
 
-  // Shared Overview + My Assignments layout:
-  // Left details | Middle Question (+ Submitted) File | Far-right Submit (unsubmitted only).
+  const questionType = getFileTypeMeta(questionFileName);
+  const submittedType = getFileTypeMeta(submittedFileName);
+
+  const renderFileBadge = (meta) => (
+    <span
+      className={`qc-asgn-box__type qc-asgn-box__type--len-${assignmentFileTypeBadgeLabelLen(meta.label)}`}
+      style={{ background: meta.bg, color: meta.color }}
+      aria-hidden="true"
+    >
+      {meta.label}
+    </span>
+  );
+
+  const submitControl = canUpload ? (
+    <label className="qc-asgn-box__submit qc-btn qc-btn-primary cursor-pointer">
+      <FileUp size={13} aria-hidden="true" />
+      {actionLabel}
+      <input
+        type="file"
+        accept={ACADEMIC_ACCEPT}
+        className="hidden"
+        onChange={(e) => onUpload(e, asgn._id)}
+      />
+    </label>
+  ) : null;
+
   return (
-    <article className="qc-card qc-assignment-card qc-student-assignment-card qc-student-assignment-card--horizontal">
-      <div className="qc-student-assignment-card__row qc-student-assignment-card__row--horizontal">
-        <div className="qc-student-assignment-card__col qc-student-assignment-card__col--details">
-          <div className="qc-assignment-card__main qc-student-assignment-card__main">
-            <div className="qc-assignment-card__doc-icon" aria-hidden="true">
-              <FileText size={15} />
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="qc-student-assignment-card__title-row">
-                <h3 className="qc-assignment-card__title" title={assignmentTitle}>
-                  {assignmentTitle}
-                </h3>
-                <div className="qc-student-assignment-card__badges">
-                  <span className={`qc-status-badge is-${activityInfo.tone}`}>
-                    {activityInfo.showDot ? <span className="qc-status-badge__dot" aria-hidden="true" /> : null}
-                    {activityInfo.label}
-                  </span>
-                  <span
-                    className={`qc-status-badge is-${statusInfo.tone}`}
-                    data-testid={
-                      isSubmitted
-                        ? "qc-assignment-submitted-badge"
-                        : "qc-assignment-not-submitted-badge"
-                    }
-                  >
-                    {statusInfo.showDot ? <span className="qc-status-badge__dot" aria-hidden="true" /> : null}
-                    {statusInfo.label}
-                  </span>
+    <article className="qc-asgn-box">
+      <div className="qc-asgn-box__grid">
+        <div className="qc-asgn-box__icon" aria-hidden="true">
+          <FileText size={20} strokeWidth={2.2} />
+        </div>
+
+        <div className="qc-asgn-box__copy min-w-0">
+          <h3 className="qc-asgn-box__title" title={assignmentTitle}>
+            {assignmentTitle}
+          </h3>
+          <p className="qc-asgn-box__date">
+            <CalendarDays size={11} aria-hidden="true" />
+            Start: {formatAssignmentCardDate(asgn.startDate)}
+          </p>
+          <p className="qc-asgn-box__date">
+            <CalendarDays size={11} aria-hidden="true" />
+            Due: {formatAssignmentCardDate(asgn.deadline)}
+          </p>
+        </div>
+
+        <div className="qc-asgn-box__files min-w-0">
+          <div className="qc-asgn-box__file qc-asgn-box__file--question min-w-0">
+            <p className="qc-asgn-box__file-label">Question File</p>
+            {hasAssignmentFile ? (
+              <button
+                type="button"
+                className="qc-asgn-box__file-link min-w-0"
+                onClick={openAssignmentFile}
+              >
+                {renderFileBadge(questionType)}
+                <div className="qc-asgn-box__file-meta min-w-0">
+                  <p className="qc-asgn-box__file-name">
+                    {questionFileName}
+                  </p>
+                  <p className="qc-asgn-box__file-sub">
+                    {questionType.metaLabel}
+                    {questionSizeMeta.sizeKnown ? ` • ${questionSizeMeta.sizeLabel}` : ""}
+                  </p>
                 </div>
-              </div>
-              <div className="qc-assignment-card__meta qc-student-assignment-card__meta">
-                <p className="qc-assignment-card__meta-item">
-                  <CalendarDays size={11} aria-hidden="true" /> Start: {formatDateTime(asgn.startDate)}
+              </button>
+            ) : (
+              <p className="qc-asgn-box__empty">— <strong>No attachment</strong></p>
+            )}
+          </div>
+
+          <div className="qc-asgn-box__file qc-asgn-box__file--submitted min-w-0">
+            <p className="qc-asgn-box__file-label">Submitted File</p>
+            {showSubmittedFile ? (
+              <button
+                type="button"
+                className="qc-asgn-box__file-link min-w-0"
+                onClick={openSubmittedFile}
+              >
+                {renderFileBadge(submittedType)}
+                <div className="qc-asgn-box__file-meta min-w-0">
+                  <p className="qc-asgn-box__file-name">
+                    {submittedFileName}
+                  </p>
+                  <p className="qc-asgn-box__file-sub">
+                    {submittedType.metaLabel}
+                    {submittedSizeMeta.sizeKnown ? ` • ${submittedSizeMeta.sizeLabel}` : ""}
+                  </p>
+                </div>
+              </button>
+            ) : (
+              <div className="qc-asgn-box__empty-stack min-w-0">
+                <p className="qc-asgn-box__empty">
+                  <CircleMinus size={13} aria-hidden="true" />
+                  <strong>Not Submitted</strong>
                 </p>
-                <p className="qc-assignment-card__meta-item">
-                  <Clock size={11} aria-hidden="true" /> Due: {formatDateTime(asgn.deadline)}
-                </p>
+                {submitControl}
               </div>
-            </div>
+            )}
           </div>
         </div>
 
-        <div className="qc-student-assignment-card__divider" aria-hidden="true" />
-
-        <div
-          className={`qc-student-assignment-card__col qc-student-assignment-card__col--files${
-            showSubmittedFile ? " has-two-files" : " has-one-file"
-          }`}
-        >
-          <div className="qc-student-assignment-file-block">
-            <p className="qc-student-assignment-file-block__label">Question File</p>
-            {hasAssignmentFile ? (
-              <FileMetaDisplay
-                className="qc-student-assignment-file-meta"
-                fileName={questionFileName}
-                openLabel="View File"
-                onOpen={openAssignmentFile}
-                showFullName
-              />
-            ) : (
-              <p className="qc-student-assignment-file-block__empty">No attachment</p>
-            )}
+        <div className="qc-asgn-box__status min-w-0">
+          <div className="qc-asgn-box__badges">
+            <StatusBadge status={activityStatus} />
+            <StatusBadge
+              status={submissionStatus}
+              testId={
+                isSubmitted
+                  ? "qc-assignment-submitted-badge"
+                  : "qc-assignment-not-submitted-badge"
+              }
+            />
           </div>
-          {showSubmittedFile ? (
-            <div className="qc-student-assignment-file-block">
-              <p className="qc-student-assignment-file-block__label">Submitted File</p>
-              <FileMetaDisplay
-                className="qc-student-assignment-file-meta"
-                fileName={asgn.submissionOriginalFileName || "my-submission"}
-                openLabel="View File"
-                onOpen={openSubmittedFile}
-                showFullName
-              />
-            </div>
+          {!canUpload && duplicateNotice ? (
+            <div className="qc-asgn-box__actions">{duplicateNotice}</div>
           ) : null}
         </div>
 
-        {canUpload || !isSubmitted || duplicateNotice ? (
-          <>
-            <div className="qc-student-assignment-card__divider" aria-hidden="true" />
-            <div className="qc-student-assignment-card__col qc-student-assignment-card__col--actions">
-              {canUpload ? (
-                <div className="qc-student-assignment-card__actions qc-student-assignment-card__actions--end">
-                  <label className="qc-btn qc-btn-primary cursor-pointer">
-                    {actionLabel}
-                    <input
-                      type="file"
-                      accept={ACADEMIC_ACCEPT}
-                      className="hidden"
-                      onChange={(e) => onUpload(e, asgn._id)}
-                    />
-                  </label>
-                </div>
-              ) : (
-                <div className="qc-student-assignment-card__actions qc-student-assignment-card__actions--end">
-                  {duplicateNotice || (
-                    <span className="qc-btn qc-btn-secondary opacity-60 pointer-events-none">
-                      {actionLabel}
-                    </span>
-                  )}
-                </div>
-              )}
-            </div>
-          </>
-        ) : null}
+        <div className="qc-asgn-box__menu">
+          <div className="qc-asgn-box__menu-wrap">
+            <OverflowMenu
+              label={`More actions for ${assignmentTitle}`}
+              items={overflowItems}
+            />
+          </div>
+        </div>
       </div>
     </article>
   );
 }
+
+function formatAssignmentCardDate(value) {
+  if (value === undefined || value === null || value === "") return "Not specified";
+  try {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "Not specified";
+    return date.toLocaleString(undefined, {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    });
+  } catch {
+    return "Not specified";
+  }
+}
+
 

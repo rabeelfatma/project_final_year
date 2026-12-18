@@ -5,6 +5,7 @@ import Button from "../../components/ui/Button";
 import Alert from "../../components/ui/Alert";
 import { emailValidationMessage } from "../../utils/validators";
 import { getApiBaseUrl } from "../../utils/apiBase";
+import "../../styles/borderOnlyHover.css";
 
 export default function ForgotPassword() {
   const navigate = useNavigate();
@@ -87,12 +88,14 @@ export default function ForgotPassword() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               disabled={busy}
+              className="auth-field"
             />
 
             <Button
               text={busy ? "Sending…" : "Send Reset Link"}
               type="submit"
               disabled={busy}
+              className="auth-field"
             />
           </>
         )}
