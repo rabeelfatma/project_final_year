@@ -452,11 +452,24 @@ const teacherService = {
     return response.data;
   },
 
-  /** Send AI / plagiarism / combined detection reports to owned students. */
-  sendDetectionReports: async ({ reportType, items }) => {
-    const response = await api.post('/teacher/detection-reports/send', {
+  /** Send AI / plagiarism / both detection reports to owned students (sets share flags). */
+  sendDetectionReports: async ({ reportType, items, submissionIds } = {}) => {
+    const response = await api.post('/teacher/detection/notify-students', {
       reportType,
       items,
+      submissionIds,
+    });
+    return response.data;
+  },
+
+  /** Delete one Detection History row (AI and/or plagiarism check). Does not delete submissions. */
+  deleteDetectionHistoryRecord: async ({
+    aiDetectionCheckId,
+    plagiarismCheckId,
+    submissionId,
+  } = {}) => {
+    const response = await api.delete('/teacher/detection/history', {
+      data: { aiDetectionCheckId, plagiarismCheckId, submissionId },
     });
     return response.data;
   },

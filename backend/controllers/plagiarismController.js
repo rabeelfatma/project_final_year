@@ -79,8 +79,8 @@ async function fetchOwnedOriginalHtml(row) {
           ? "CREATE_REPORT_REJECTED"
           : "MISSING_STORED_URL",
         message: hostedErr?.message
-          ? `No original Sapling-hosted plagiarism report URL is stored. Provider response: ${String(hostedErr.message).slice(0, 200)}`
-          : "No original Sapling-hosted plagiarism report URL is stored for this check.",
+          ? `No Sapling-hosted plagiarism report URL is stored. Provider response: ${String(hostedErr.message).slice(0, 200)}`
+          : "No Sapling-hosted plagiarism report URL is stored for this check.",
         providerError: hostedErr
           ? {
               status: hostedErr.status ?? null,
@@ -850,7 +850,7 @@ exports.getOriginalReportHtml = async (req, res) => {
       success: false,
       code: "ORIGINAL_REPORT_INTERNAL_ERROR",
       failureCategory: "INTERNAL_ERROR",
-      message: "Unable to load original Sapling plagiarism report.",
+      message: "Unable to load the hosted plagiarism report.",
     });
   }
 };
@@ -902,7 +902,7 @@ exports.getOriginalReportFrame = async (req, res) => {
     return res
       .status(500)
       .type("text/plain")
-      .send("Unable to load original Sapling plagiarism report.");
+      .send("Unable to load the hosted plagiarism report.");
   }
 };
 

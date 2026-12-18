@@ -6,7 +6,7 @@ import {
   ShieldCheck, Clock, Trash2, Edit3, Sparkles, MessageSquare,
   Send, Eye, AlertCircle, ShieldAlert, FileText, Archive,
   Layers, Folder, CalendarDays, Search, ChevronLeft, ChevronRight,
-  ExternalLink, RefreshCw, History, Printer, Share2
+  ExternalLink, RefreshCw, History, Printer, Share2, ChevronDown
 } from 'lucide-react';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
@@ -25,6 +25,7 @@ import ConfirmDialog from '../../components/ui/ConfirmDialog';
 import DetectionReportModal from '../../components/detection/DetectionReportModal';
 import ProfilePage from '../account/ProfilePage';
 import SettingsPage from '../account/SettingsPage';
+import TeacherPagination from './TeacherPagination';
 import { downloadProtectedFile, openProtectedPreview } from '../../services/fileService';
 import StatusBadge from '../../components/ui/StatusBadge';
 import {
@@ -59,10 +60,8 @@ import {
   toggleIdSelection,
   selectAllAssignmentIds,
   isIdSelected,
-  assignmentPlagiarismStatusLabel,
   filterPlagiarismAssignments,
   PLAGIARISM_MODES,
-  ASSIGNMENT_CHECK_STATUS,
 } from '../../utils/plagiarismSelection';
 import {
   CONTENT_CHECK_TYPES,
@@ -71,10 +70,23 @@ import {
   describeContentCheckRequirements,
   mergeContentCheckHistory,
   filterContentCheckHistory,
-  deriveAssignmentContentCheckStatus,
   summarizeAssignmentDetectionScores,
   summarizeSubmissionDetectionScores,
 } from '../../utils/contentCheckSelection';
+import {
+  TEACHER_STATUS,
+  SUBMISSION_STATUS_FILTER_OPTIONS,
+  DETECTION_STATUS_FILTER_OPTIONS,
+  HISTORY_STATUS_FILTER_OPTIONS,
+  mapTeacherSubmissionStatus,
+  mapTeacherHistoryStatus,
+  deriveTeacherDetectionPairStatus,
+  teacherStatusMatchesFilter,
+  teacherStatusFilterLabel,
+  getTeacherStatusMeta,
+  teacherStatusPillClass,
+  teacherSubmissionPillClass,
+} from './teacherStatusConfig';
 import {
   filterSaplingEligibleSubmissions,
   filterAssignmentsWithEligibleSubmissions,
@@ -181,7 +193,13 @@ export default function TeacherDashboard() {
   const [submissionAssignmentFilter, setSubmissionAssignmentFilter] = useState('all');
   const [submissionStatusFilter, setSubmissionStatusFilter] = useState('all');
   const [submissionPage, setSubmissionPage] = useState(1);
-  const SUBMISSIONS_PAGE_SIZE = 8;
+  const SUBMISSIONS_PAGE_SIZE = 10;
+  const [assignmentPage, setAssignmentPage] = useState(1);
+  const ASSIGNMENTS_PAGE_SIZE = 10;
+  const submissionsListRef = useRef(null);
+  const assignmentsListRef = useRef(null);
+  const plagiarismListRef = useRef(null);
+  const historyListRef = useRef(null);
   const [selectedAssignments, setSelectedAssignments] = useState([]);
   const [manageAssignments, setManageAssignments] = useState(false);
   /** Active list = non-archived (active + legacy deactive). Archived = status archived only. */
@@ -228,11 +246,10 @@ export default function TeacherDashboard() {
   const [contentHistoryStatusFilter, setContentHistoryStatusFilter] = useState('all');
   const [contentHistorySearch, setContentHistorySearch] = useState('');
   const [contentHistoryPage, setContentHistoryPage] = useState(1);
-  const [contentHistorySelectedIds, setContentHistorySelectedIds] = useState([]);
+  const [deletingDetectionHistoryId, setDeletingDetectionHistoryId] = useState('');
   const [sendingDetectionReports, setSendingDetectionReports] = useState(false);
-  const PLAGIARISM_ASSIGNMENT_PAGE_SIZE = 8;
-  const PLAGIARISM_HISTORY_PAGE_SIZE = 8;
-  const CONTENT_HISTORY_PAGE_SIZE = 8;
+  const PLAGIARISM_ASSIGNMENT_PAGE_SIZE = 10;
+  const CONTENT_HISTORY_PAGE_SIZE = 10;
   const [plagiarismAssignmentsList, setPlagiarismAssignmentsList] = useState([]);
   const [plagiarismSubmissionsList, setPlagiarismSubmissionsList] = useState([]);
   const [plagiarismDataLoading, setPlagiarismDataLoading] = useState(false);
@@ -320,14 +337,6 @@ export default function TeacherDashboard() {
     });
   };
 
-  const submissionStatusBucket = (status) => {
-    if (status === 'PUBLISHED') return 'published';
-    if (status === 'AI_GRADED') return 'ai_graded';
-    if (status === 'AI_PROCESSING') return 'ai_processing';
-    if (['graded', 'GRADED', 'Graded', 'REVIEWED'].includes(status)) return 'graded';
-    return 'awaiting';
-  };
-
   const filteredSubmissions = submissions.filter((sub) => {
     const q = submissionSearch.trim().toLowerCase();
     if (q) {
@@ -345,8 +354,13 @@ export default function TeacherDashboard() {
     if (submissionAssignmentFilter !== 'all') {
       if (String(sub.assignment?._id || '') !== String(submissionAssignmentFilter)) return false;
     }
-    if (submissionStatusFilter !== 'all') {
-      if (submissionStatusBucket(sub.status) !== submissionStatusFilter) return false;
+    if (
+      !teacherStatusMatchesFilter(
+        mapTeacherSubmissionStatus(sub.status),
+        submissionStatusFilter
+      )
+    ) {
+      return false;
     }
     return true;
   });
@@ -387,18 +401,25 @@ export default function TeacherDashboard() {
   }, [submissionPage, safeSubmissionPage]);
 
   useEffect(() => {
-    const allowed = new Set([
-      'all',
-      ASSIGNMENT_CHECK_STATUS.NOT_CHECKED,
-      ASSIGNMENT_CHECK_STATUS.IN_PROGRESS,
-      ASSIGNMENT_CHECK_STATUS.COMPLETED,
-      ASSIGNMENT_CHECK_STATUS.FAILED,
-      ASSIGNMENT_CHECK_STATUS.PROVIDER_NOT_CONNECTED,
-    ]);
+    const allowed = new Set(DETECTION_STATUS_FILTER_OPTIONS);
     if (!allowed.has(plagiarismStatusFilter)) {
-      setPlagiarismStatusFilter('all');
+      setPlagiarismStatusFilter(TEACHER_STATUS.ALL);
     }
   }, [plagiarismStatusFilter]);
+
+  useEffect(() => {
+    const allowed = new Set(HISTORY_STATUS_FILTER_OPTIONS);
+    if (!allowed.has(contentHistoryStatusFilter)) {
+      setContentHistoryStatusFilter(TEACHER_STATUS.ALL);
+    }
+  }, [contentHistoryStatusFilter]);
+
+  useEffect(() => {
+    const allowed = new Set(SUBMISSION_STATUS_FILTER_OPTIONS);
+    if (!allowed.has(submissionStatusFilter)) {
+      setSubmissionStatusFilter(TEACHER_STATUS.ALL);
+    }
+  }, [submissionStatusFilter]);
 
   const handleSelectAllSubmissions = (checked) => {
     if (checked) {
@@ -552,21 +573,30 @@ export default function TeacherDashboard() {
     assignmentFilter: plagiarismAssignmentFilter,
     statusFilter: 'all',
     checks: similarityChecks,
-  }).filter((asgn) => {
-    if (plagiarismStatusFilter === 'all') return true;
-    const status = deriveAssignmentContentCheckStatus(
-      normalizePlagiarismAssignmentId(asgn._id),
-      {
-        plagiarismChecks: similarityChecks,
-        aiDetectionChecks,
-      }
-    );
-    return status === plagiarismStatusFilter;
   });
   const plagiarismEligibleDetectionRows = buildEligibleDetectionSubmissionRows(
     plagiarismFilteredAssignments,
     plagiarismSubmissionSource
-  );
+  ).filter(({ assignment: asgn, assignmentId: rawAssignmentId, submission: sub }) => {
+    if (plagiarismStatusFilter === TEACHER_STATUS.ALL) return true;
+    const assignmentId = normalizePlagiarismAssignmentId(rawAssignmentId || asgn?._id);
+    const submissionId = String(sub?._id || '');
+    const scoreSummary = summarizeSubmissionDetectionScores(submissionId, assignmentId, {
+      plagiarismChecks: similarityChecks,
+      aiDetectionChecks,
+    });
+    const mapped = deriveTeacherDetectionPairStatus(
+      scoreSummary.aiStatus,
+      scoreSummary.plagiarismStatus,
+      {
+        treatAsBoth:
+          scoreSummary.latestAiRow?.checkKind === 'both' ||
+          scoreSummary.latestPlagiarismRow?.checkKind === 'both' ||
+          Boolean(scoreSummary.aiStatus && scoreSummary.plagiarismStatus),
+      }
+    );
+    return teacherStatusMatchesFilter(mapped, plagiarismStatusFilter);
+  });
   const plagiarismAssignmentTotalPages = submissionsTotalPages(
     plagiarismEligibleDetectionRows.length,
     PLAGIARISM_ASSIGNMENT_PAGE_SIZE
@@ -593,9 +623,14 @@ export default function TeacherDashboard() {
     rows: mergedContentCheckHistory,
     search: contentHistorySearch,
     assignmentFilter: contentHistoryAssignmentFilter,
-    statusFilter: contentHistoryStatusFilter,
+    statusFilter: 'all',
     checkTypeFilter: contentHistoryCheckTypeFilter,
-  });
+  }).filter((row) =>
+    teacherStatusMatchesFilter(
+      mapTeacherHistoryStatus(row),
+      contentHistoryStatusFilter
+    )
+  );
   const contentHistoryTotalPages = submissionsTotalPages(
     filteredContentCheckHistory.length,
     CONTENT_HISTORY_PAGE_SIZE
@@ -637,61 +672,6 @@ export default function TeacherDashboard() {
       hour: '2-digit',
       minute: '2-digit',
     });
-  };
-
-  const similarityStatusLabel = (status) => {
-    switch (status) {
-      case 'provider_not_connected':
-        return 'Provider Not Connected';
-      case 'queued':
-        return 'Queued';
-      case 'processing':
-        return 'Processing';
-      case 'completed':
-        return 'Completed';
-      case 'failed':
-        return 'Failed';
-      default:
-        return status ? String(status).replace(/_/g, ' ') : 'Unknown';
-    }
-  };
-
-  /** Map detection statuses to student StatusBadge tones (teacher UI only). */
-  const teacherDetectionStatusTone = (status) => {
-    const value = String(status || '').toLowerCase();
-    if (
-      value === 'completed' ||
-      value === ASSIGNMENT_CHECK_STATUS.COMPLETED ||
-      value === 'active'
-    ) {
-      return 'active'; // green (student Active)
-    }
-    if (value === 'published') return 'published'; // purple
-    if (
-      value === 'processing' ||
-      value === 'in_progress' ||
-      value === ASSIGNMENT_CHECK_STATUS.IN_PROGRESS ||
-      value === 'queued' ||
-      value === 'running' ||
-      value === 'submitted'
-    ) {
-      return 'submitted'; // blue
-    }
-    if (
-      value === 'failed' ||
-      value === ASSIGNMENT_CHECK_STATUS.FAILED ||
-      value === 'error'
-    ) {
-      return 'deactive'; // red
-    }
-    if (
-      value === 'provider_not_connected' ||
-      value === ASSIGNMENT_CHECK_STATUS.PROVIDER_NOT_CONNECTED
-    ) {
-      return 'in-progress'; // amber warning
-    }
-    // Not checked / pending / awaiting → amber (student Awaiting evaluation)
-    return 'in-progress';
   };
 
   const describePlagiarismApiError = (err, fallback) => {
@@ -977,6 +957,107 @@ export default function TeacherDashboard() {
           throw error;
         } finally {
           setClearingPlagiarismHistory(false);
+        }
+      },
+    });
+  };
+
+  const historyRowWasSharedWithStudent = (row) => {
+    const submissionId = String(row?.submission?._id || row?.submission || '');
+    if (!submissionId) return false;
+    const sub =
+      plagiarismSubmissionsList.find((s) => String(s._id) === submissionId) ||
+      submissions.find((s) => String(s._id) === submissionId);
+    if (!sub) return false;
+    const hasAi = Boolean(row?.aiRow || row?.aiDetectionCheckId);
+    const hasPlag = Boolean(row?.plagiarismRow || row?.plagiarismCheckId);
+    return (
+      (hasAi && sub.aiReportShared === true) ||
+      (hasPlag && sub.plagiarismReportShared === true)
+    );
+  };
+
+  const handleDeleteDetectionHistoryRow = (row) => {
+    if (deletingDetectionHistoryId) return;
+    const aiDetectionCheckId =
+      row?.aiDetectionCheckId || row?.aiRow?._id || row?.aiRow?.id || null;
+    const plagiarismCheckId =
+      row?.plagiarismCheckId ||
+      row?.plagiarismRow?._id ||
+      row?.plagiarismRow?.id ||
+      null;
+    const submissionId = String(row?.submission?._id || row?.submission || '') || null;
+    if (!aiDetectionCheckId && !plagiarismCheckId) {
+      setPlagiarismHistoryNotice('No detection record to delete.');
+      window.setTimeout(() => setPlagiarismHistoryNotice(''), 4000);
+      return;
+    }
+    const wasShared = historyRowWasSharedWithStudent(row);
+    setConfirmState({
+      title: 'Delete this detection record?',
+      description: wasShared
+        ? 'This report was shared with the student. Deleting it will also remove it from the student\'s Checked Results.'
+        : 'Delete this detection record? This cannot be undone.',
+      detail: 'Assignments, submissions, grades, and files are not deleted.',
+      confirmLabel: 'Delete',
+      cancelLabel: 'Cancel',
+      danger: true,
+      onConfirm: async () => {
+        if (deletingDetectionHistoryId) return;
+        const rowKey = String(row?.id || '');
+        setDeletingDetectionHistoryId(rowKey);
+        try {
+          const result = await teacherService.deleteDetectionHistoryRecord({
+            aiDetectionCheckId: aiDetectionCheckId
+              ? String(aiDetectionCheckId)
+              : undefined,
+            plagiarismCheckId: plagiarismCheckId
+              ? String(plagiarismCheckId)
+              : undefined,
+            submissionId: submissionId || undefined,
+          });
+          if (aiDetectionCheckId) {
+            setAiDetectionChecks((prev) =>
+              prev.filter(
+                (check) => String(check._id) !== String(aiDetectionCheckId)
+              )
+            );
+          }
+          if (plagiarismCheckId) {
+            setSimilarityChecks((prev) =>
+              prev.filter(
+                (check) => String(check._id) !== String(plagiarismCheckId)
+              )
+            );
+          }
+          if (submissionId && (result?.shareCleared?.ai || result?.shareCleared?.plagiarism)) {
+            const patchShare = (list) =>
+              (Array.isArray(list) ? list : []).map((sub) => {
+                if (String(sub._id) !== String(submissionId)) return sub;
+                const next = { ...sub };
+                if (result?.shareCleared?.ai) next.aiReportShared = false;
+                if (result?.shareCleared?.plagiarism) {
+                  next.plagiarismReportShared = false;
+                }
+                return next;
+              });
+            setPlagiarismSubmissionsList(patchShare);
+            setSubmissions(patchShare);
+          }
+          setPlagiarismHistoryNotice(result?.message || 'Record deleted');
+          window.setTimeout(() => setPlagiarismHistoryNotice(''), 4000);
+        } catch (error) {
+          const message =
+            error?.response?.data?.message ||
+            error.message ||
+            'Unable to delete detection record.';
+          if (!isRoleAccessDeniedMessage(message)) {
+            setPlagiarismHistoryNotice(message);
+            window.setTimeout(() => setPlagiarismHistoryNotice(''), 5000);
+          }
+          throw error;
+        } finally {
+          setDeletingDetectionHistoryId('');
         }
       },
     });
@@ -1348,9 +1429,11 @@ export default function TeacherDashboard() {
         scores.latestAiRow?.requestedAt ||
         scores.latestPlagiarismRow?.requestedAt ||
         null,
-      status: deriveAssignmentContentCheckStatus(target, {
-        plagiarismChecks: similarityChecks,
-        aiDetectionChecks,
+      status: deriveTeacherDetectionPairStatus(scores.aiStatus, scores.plagiarismStatus, {
+        treatAsBoth:
+          scores.latestAiRow?.checkKind === 'both' ||
+          scores.latestPlagiarismRow?.checkKind === 'both' ||
+          Boolean(scores.aiStatus && scores.plagiarismStatus),
       }),
       checkType: CONTENT_CHECK_TYPES.BOTH,
       aiProbability: scores.aiProbability,
@@ -1495,82 +1578,161 @@ export default function TeacherDashboard() {
   const buildSendItemsFromRows = (rows, reportType) => {
     return (Array.isArray(rows) ? rows : [])
       .map((row) => {
-        if (reportType === 'ai' && !row?.aiDetectionCheckId && !row?.aiRow?._id) return null;
-        if (reportType === 'plagiarism' && !row?.plagiarismCheckId && !row?.plagiarismRow?._id) {
-          return null;
-        }
+        const aiId = row?.aiDetectionCheckId || row?.aiRow?._id || null;
+        const plagId = row?.plagiarismCheckId || row?.plagiarismRow?._id || null;
+        const submissionId =
+          row?.submission?._id ||
+          row?.submission ||
+          row?.submissionId ||
+          null;
+        if (reportType === 'ai' && !aiId) return null;
+        if (reportType === 'plagiarism' && !plagId) return null;
         if (
-          reportType === 'combined' &&
-          !(row?.aiDetectionCheckId || row?.aiRow?._id) &&
-          !(row?.plagiarismCheckId || row?.plagiarismRow?._id)
-        ) {
-          return null;
-        }
-        if (
-          reportType === 'combined' &&
-          (!(row?.aiDetectionCheckId || row?.aiRow?._id) ||
-            !(row?.plagiarismCheckId || row?.plagiarismRow?._id))
+          (reportType === 'combined' || reportType === 'both') &&
+          !aiId &&
+          !plagId
         ) {
           return null;
         }
         return {
-          aiDetectionCheckId: row.aiDetectionCheckId || row.aiRow?._id || null,
-          plagiarismCheckId: row.plagiarismCheckId || row.plagiarismRow?._id || null,
+          aiDetectionCheckId: aiId,
+          plagiarismCheckId: plagId,
           runId: row.runId || null,
+          submissionId: submissionId ? String(submissionId) : null,
         };
       })
       .filter(Boolean);
   };
 
-  const confirmAndSendDetectionReports = (reportType, rows) => {
-    const items = buildSendItemsFromRows(rows, reportType);
-    if (!items.length) {
-      alert(
-        'No matching detection reports are available to send for the current selection.'
+  const detectionNotifyTypeLabel = (reportType) => {
+    if (reportType === 'ai') return 'AI Report';
+    if (reportType === 'plagiarism') return 'Plagiarism Report';
+    return 'Both Reports';
+  };
+
+  /** Enrich plagiarism list rows with check ids / share flags for notify. */
+  const enrichDetectionRowsForNotify = (rows) => {
+    return (Array.isArray(rows) ? rows : []).map((row) => {
+      if (row?.aiDetectionCheckId || row?.aiRow || row?.plagiarismCheckId || row?.plagiarismRow) {
+        return row;
+      }
+      const assignmentId = normalizePlagiarismAssignmentId(
+        row?.assignmentId || row?.assignment?._id
       );
+      const submissionId = String(row?.submission?._id || row?.submission || '');
+      const scoreSummary = summarizeSubmissionDetectionScores(
+        submissionId,
+        assignmentId,
+        {
+          plagiarismChecks: similarityChecks,
+          aiDetectionChecks,
+        }
+      );
+      const sub = row?.submission || {};
+      return {
+        ...row,
+        student: sub.student || row.student,
+        submission: submissionId,
+        submissionId,
+        aiDetectionCheckId:
+          scoreSummary.latestAiRow?._id || scoreSummary.latestAiRow?.id || null,
+        plagiarismCheckId:
+          scoreSummary.latestPlagiarismRow?._id ||
+          scoreSummary.latestPlagiarismRow?.id ||
+          null,
+        aiRow: scoreSummary.latestAiRow,
+        plagiarismRow: scoreSummary.latestPlagiarismRow,
+        aiStatus: scoreSummary.aiStatus,
+        plagiarismStatus: scoreSummary.plagiarismStatus,
+        aiReportShared: sub.aiReportShared === true,
+        plagiarismReportShared: sub.plagiarismReportShared === true,
+      };
+    });
+  };
+
+  const confirmAndSendDetectionReports = (reportType, rows) => {
+    const normalizedType =
+      reportType === 'both' || reportType === 'combined' ? 'both' : reportType;
+    const enriched = enrichDetectionRowsForNotify(rows);
+    // Prefer completed checks when counting recipients for the confirm dialog.
+    const completedOnly = enriched.filter((row) => {
+      const aiOk =
+        row.aiRow &&
+        String(row.aiStatus || row.aiRow?.status || '').toLowerCase() ===
+          'completed';
+      const plagOk =
+        row.plagiarismRow &&
+        String(row.plagiarismStatus || row.plagiarismRow?.status || '').toLowerCase() ===
+          'completed';
+      if (normalizedType === 'ai') return aiOk;
+      if (normalizedType === 'plagiarism') return plagOk;
+      return aiOk || plagOk;
+    });
+    const items = buildSendItemsFromRows(
+      completedOnly.length ? completedOnly : enriched,
+      normalizedType === 'both' ? 'combined' : normalizedType
+    );
+    if (!items.length) {
+      setPlagiarismHistoryNotice('No completed reports to send');
+      window.setTimeout(() => setPlagiarismHistoryNotice(''), 4000);
       return;
     }
-    const typeLabel =
-      reportType === 'ai'
-        ? 'AI score notifications'
-        : reportType === 'plagiarism'
-          ? 'Plagiarism score notifications'
-          : 'Combined score notifications';
-    const recipients = [
-      ...new Set(
-        (rows || [])
-          .map((row) => row?.student?.name || row?.studentName || '')
-          .filter(Boolean)
-      ),
-    ];
+    const typeLabel = detectionNotifyTypeLabel(normalizedType);
+    const count = items.length;
     setConfirmState({
-      title: `Notify students (${typeLabel})?`,
-      description: `Send ${items.length} in-app/email score notification(s) to the selected student(s). This does not attach a QuickCheck-generated Sapling PDF.`,
-      detail: recipients.length
-        ? `Recipients: ${recipients.slice(0, 8).join(', ')}${recipients.length > 8 ? '…' : ''}`
-        : `${items.length} notification(s)`,
-      confirmLabel: 'Notify Students',
+      title: `Send ${typeLabel} to ${count} student${count === 1 ? '' : 's'}?`,
+      description: `Students will see the shared report(s) on Checked Results. Grades and publish status are not changed.`,
+      detail: `${count} recipient${count === 1 ? '' : 's'} from the current list.`,
+      confirmLabel: 'Send',
       cancelLabel: 'Cancel',
       onConfirm: async () => {
         if (sendingDetectionReports) return;
         setSendingDetectionReports(true);
         try {
           const result = await teacherService.sendDetectionReports({
-            reportType,
+            reportType: normalizedType,
             items,
           });
-          alert(
+          const sent = Number(result?.sent) || 0;
+          const skipped = Number(result?.skipped) || 0;
+          let notice =
             result?.message ||
-              `Sent ${result?.sent || 0} report(s)${result?.failed ? `, ${result.failed} failed` : ''}.`
+            `${typeLabel} sent to ${sent} student${sent === 1 ? '' : 's'}`;
+          if (skipped > 0 && !/skipped/i.test(notice)) {
+            notice += `. ${skipped} skipped (not checked yet)`;
+          }
+          setPlagiarismHistoryNotice(notice);
+          window.setTimeout(() => setPlagiarismHistoryNotice(''), 6000);
+          // Refresh share flags on local submission lists.
+          const sharedIds = new Set(
+            (result?.details || result?.results || [])
+              .filter((row) => row?.ok && row?.submissionId && !row?.skipped)
+              .map((row) => String(row.submissionId))
           );
+          if (sharedIds.size) {
+            const patch = (list) =>
+              (Array.isArray(list) ? list : []).map((sub) => {
+                if (!sharedIds.has(String(sub._id))) return sub;
+                const next = { ...sub };
+                if (normalizedType === 'ai' || normalizedType === 'both') {
+                  next.aiReportShared = true;
+                }
+                if (normalizedType === 'plagiarism' || normalizedType === 'both') {
+                  next.plagiarismReportShared = true;
+                }
+                return next;
+              });
+            setPlagiarismSubmissionsList(patch);
+            setSubmissions(patch);
+          }
         } catch (error) {
           const sendError =
             error?.response?.data?.message ||
             error.message ||
             'Unable to send detection reports.';
-          // Do not surface raw RBAC denials via browser alert.
           if (!isRoleAccessDeniedMessage(sendError)) {
-            alert(sendError);
+            setPlagiarismHistoryNotice(sendError);
+            window.setTimeout(() => setPlagiarismHistoryNotice(''), 6000);
           }
           throw error;
         } finally {
@@ -1578,6 +1740,62 @@ export default function TeacherDashboard() {
         }
       },
     });
+  };
+
+  const buildDetectionNotifyMenuItems = ({
+    idPrefix,
+    hasAiReport,
+    hasPlagReport,
+    aiAlreadySent,
+    plagAlreadySent,
+    rows,
+  }) => {
+    const bothAlready = aiAlreadySent && plagAlreadySent;
+    const aiDisabled = !hasAiReport || aiAlreadySent;
+    const plagDisabled = !hasPlagReport || plagAlreadySent;
+    const bothDisabled = (!hasAiReport && !hasPlagReport) || bothAlready;
+    const aiTitle = !hasAiReport
+      ? 'Not checked'
+      : aiAlreadySent
+        ? 'Already sent'
+        : undefined;
+    const plagTitle = !hasPlagReport
+      ? 'Not checked'
+      : plagAlreadySent
+        ? 'Already sent'
+        : undefined;
+    const bothTitle =
+      !hasAiReport && !hasPlagReport
+        ? 'Not checked'
+        : bothAlready
+          ? 'Already sent'
+          : undefined;
+    return [
+      {
+        id: `${idPrefix}-notify-ai`,
+        label: 'Notify AI Report',
+        icon: <Send size={14} />,
+        disabled: aiDisabled,
+        title: aiTitle,
+        onSelect: () => confirmAndSendDetectionReports('ai', rows),
+      },
+      {
+        id: `${idPrefix}-notify-plag`,
+        label: 'Notify Plagiarism Report',
+        icon: <Send size={14} />,
+        disabled: plagDisabled,
+        title: plagTitle,
+        onSelect: () => confirmAndSendDetectionReports('plagiarism', rows),
+      },
+      {
+        id: `${idPrefix}-notify-both`,
+        label: 'Notify Both Reports',
+        icon: <Send size={14} />,
+        disabled: bothDisabled,
+        title: bothTitle,
+        onSelect: () => confirmAndSendDetectionReports('both', rows),
+      },
+    ];
   };
 
   const handleRefreshSimilarityCheck = async (checkId) => {
@@ -2171,6 +2389,34 @@ export default function TeacherDashboard() {
   };
 
   const visibleAssignments = filterAssignmentsByShelf(assignments, assignmentShelf);
+  const assignmentTotalPages = submissionsTotalPages(
+    visibleAssignments.length,
+    ASSIGNMENTS_PAGE_SIZE
+  );
+  const safeAssignmentPage = clampSubmissionPage(assignmentPage, assignmentTotalPages);
+  const assignmentRange = submissionPageMeta(
+    safeAssignmentPage,
+    ASSIGNMENTS_PAGE_SIZE,
+    visibleAssignments.length
+  );
+  const pagedAssignments = visibleAssignments.slice(
+    (safeAssignmentPage - 1) * ASSIGNMENTS_PAGE_SIZE,
+    safeAssignmentPage * ASSIGNMENTS_PAGE_SIZE
+  );
+
+  useEffect(() => {
+    if (assignmentPage !== safeAssignmentPage) {
+      setAssignmentPage(safeAssignmentPage);
+    }
+  }, [assignmentPage, safeAssignmentPage]);
+
+  const scrollTeacherListTop = (ref) => {
+    const node = ref?.current;
+    if (!node) return;
+    if (typeof node.scrollIntoView === 'function') {
+      node.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    }
+  };
 
   const describeDeleteError = (error) => {
     const status = error?.response?.status;
@@ -2855,6 +3101,7 @@ export default function TeacherDashboard() {
                 className={`qc-segmented__item ${assignmentShelf === 'active' ? 'is-active' : ''}`}
                 onClick={() => {
                   setAssignmentShelf('active');
+                  setAssignmentPage(1);
                   setSelectedAssignments([]);
                   setManageAssignments(false);
                 }}
@@ -2868,6 +3115,7 @@ export default function TeacherDashboard() {
                 className={`qc-segmented__item ${assignmentShelf === 'archived' ? 'is-active' : ''}`}
                 onClick={() => {
                   setAssignmentShelf('archived');
+                  setAssignmentPage(1);
                   setSelectedAssignments([]);
                   setManageAssignments(false);
                 }}
@@ -2966,8 +3214,8 @@ export default function TeacherDashboard() {
               );
             })()}
 
-            <div className="qc-assignment-list qc-asgn-box-list">
-              {visibleAssignments.map((asgn) => {
+            <div className="qc-assignment-list qc-asgn-box-list teacher-panel-wrap" ref={assignmentsListRef}>
+              {pagedAssignments.map((asgn) => {
                 const isArchived = asgn.status === 'archived';
                 const isOverdue = !isArchived && new Date(asgn.deadline) < new Date();
                 const isInactive = !isArchived && (asgn.status === 'deactive' || isOverdue);
@@ -3135,6 +3383,25 @@ export default function TeacherDashboard() {
                   message={assignmentShelf === 'archived' ? 'No archived assignments.' : 'No active assignments found.'}
                 />
               )}
+              <TeacherPagination
+                from={assignmentRange.from}
+                to={assignmentRange.to}
+                total={assignmentRange.total}
+                page={safeAssignmentPage}
+                totalPages={assignmentTotalPages}
+                onPrevious={() => {
+                  setAssignmentPage((p) =>
+                    goToPreviousSubmissionPage(p, assignmentTotalPages)
+                  );
+                  scrollTeacherListTop(assignmentsListRef);
+                }}
+                onNext={() => {
+                  setAssignmentPage((p) =>
+                    goToNextSubmissionPage(p, assignmentTotalPages)
+                  );
+                  scrollTeacherListTop(assignmentsListRef);
+                }}
+              />
             </div>
           </div>
         )}
@@ -3319,16 +3586,15 @@ export default function TeacherDashboard() {
                   setSubmissionPage(1);
                 }}
               >
-                <option value="all">All Statuses</option>
-                <option value="awaiting">Awaiting Evaluation</option>
-                <option value="ai_processing">AI Processing</option>
-                <option value="ai_graded">AI Graded</option>
-                <option value="graded">Graded</option>
-                <option value="published">Published</option>
+                {SUBMISSION_STATUS_FILTER_OPTIONS.map((key) => (
+                  <option key={key} value={key}>
+                    {teacherStatusFilterLabel(key)}
+                  </option>
+                ))}
               </select>
             </div>
 
-            <div className="qc-submissions-card teacher-panel-wrap">
+            <div className="qc-submissions-card teacher-panel-wrap" ref={submissionsListRef}>
               <table className={`qc-submissions-table${selectSubmissionsMode ? ' is-selecting' : ''}`}>
                 <colgroup>
                   {selectSubmissionsMode ? <col className="qc-submissions-col-check" /> : null}
@@ -3371,18 +3637,10 @@ export default function TeacherDashboard() {
                       sub.submissionFileSize ??
                       sub.file?.size ??
                       null;
-                    const statusTone =
-                      sub.status === 'PUBLISHED' ? 'is-published' :
-                      sub.status === 'AI_GRADED' ? 'is-evaluated' :
-                      sub.status === 'AI_PROCESSING' ? 'is-awaiting' :
-                      ['graded', 'GRADED', 'Graded', 'REVIEWED'].includes(sub.status) ? 'is-graded' :
-                      'is-awaiting';
+                    const submissionStatusKey = mapTeacherSubmissionStatus(sub.status);
+                    const submissionStatusMeta = getTeacherStatusMeta(submissionStatusKey);
                     const statusLabel =
-                      sub.status === 'AI_PROCESSING' ? 'AI PROCESSING' :
-                      sub.status === 'AI_GRADED' ? 'AI GRADED' :
-                      sub.status === 'PUBLISHED' ? 'PUBLISHED' :
-                      ['graded', 'GRADED', 'Graded', 'REVIEWED'].includes(sub.status) ? 'GRADED' :
-                      'AWAITING EVALUATION';
+                      submissionStatusMeta.labelUpper || submissionStatusMeta.label;
                     const aiScoreLabel =
                       sub.aiScore != null && Number.isFinite(Number(sub.aiScore))
                         ? `${sub.aiScore}/${maxPts}`
@@ -3489,7 +3747,10 @@ export default function TeacherDashboard() {
                           )}
                         </td>
                         <td className="qc-submissions-status-cell">
-                          <span className={`qc-status-badge qc-submissions-status ${statusTone}`}>
+                          <span
+                            className={teacherSubmissionPillClass(submissionStatusKey)}
+                            title={submissionStatusMeta.tooltip}
+                          >
                             {statusLabel}
                           </span>
                         </td>
@@ -3534,44 +3795,25 @@ export default function TeacherDashboard() {
               {submissions.length > 0 && filteredSubmissions.length === 0 && (
                 <NoDataMessage icon={<Search size={40}/>} message="No submissions match your search or filters." />
               )}
-              {filteredSubmissions.length > 0 && (
-                <div className="qc-submissions-pagination">
-                  <p className="qc-submissions-pagination__meta">
-                    Showing {submissionRange.from}–{submissionRange.to} of {submissionRange.total}
-                  </p>
-                  <div className="qc-submissions-pagination__controls">
-                    <button
-                      type="button"
-                      className="qc-btn qc-btn-ghost"
-                      disabled={safeSubmissionPage <= 1}
-                      onClick={() =>
-                        setSubmissionPage((p) =>
-                          goToPreviousSubmissionPage(p, submissionTotalPages)
-                        )
-                      }
-                      aria-label="Previous page"
-                    >
-                      <ChevronLeft size={14} aria-hidden="true" /> Previous
-                    </button>
-                    <span className="qc-submissions-pagination__page">
-                      {safeSubmissionPage} / {submissionTotalPages}
-                    </span>
-                    <button
-                      type="button"
-                      className="qc-btn qc-btn-ghost"
-                      disabled={safeSubmissionPage >= submissionTotalPages}
-                      onClick={() =>
-                        setSubmissionPage((p) =>
-                          goToNextSubmissionPage(p, submissionTotalPages)
-                        )
-                      }
-                      aria-label="Next page"
-                    >
-                      Next <ChevronRight size={14} aria-hidden="true" />
-                    </button>
-                  </div>
-                </div>
-              )}
+              <TeacherPagination
+                from={submissionRange.from}
+                to={submissionRange.to}
+                total={submissionRange.total}
+                page={safeSubmissionPage}
+                totalPages={submissionTotalPages}
+                onPrevious={() => {
+                  setSubmissionPage((p) =>
+                    goToPreviousSubmissionPage(p, submissionTotalPages)
+                  );
+                  scrollTeacherListTop(submissionsListRef);
+                }}
+                onNext={() => {
+                  setSubmissionPage((p) =>
+                    goToNextSubmissionPage(p, submissionTotalPages)
+                  );
+                  scrollTeacherListTop(submissionsListRef);
+                }}
+              />
             </div>
           </div>
         )}
@@ -3597,11 +3839,54 @@ export default function TeacherDashboard() {
                     loadSimilarityHub();
                   }}
                   disabled={similarityLoading || plagiarismDataLoading}
-                  className="qc-btn qc-btn-secondary"
+                  className="qc-btn qc-btn-secondary teacher-btn-border"
                 >
                   {(similarityLoading || plagiarismDataLoading) ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
                   Refresh
                 </button>
+                <OverflowMenu
+                  className="teacher-btn-border teacher-btn-border-menu"
+                  label="Notify students"
+                  disabled={sendingDetectionReports}
+                  buttonLabel={
+                    <span className="inline-flex items-center gap-1.5">
+                      {sendingDetectionReports ? 'Sending…' : 'Notify Students'}
+                      <ChevronDown size={14} aria-hidden="true" />
+                    </span>
+                  }
+                  items={[
+                    {
+                      id: 'plag-header-notify-ai',
+                      label: 'Notify AI Report',
+                      icon: <Send size={14} />,
+                      onSelect: () =>
+                        confirmAndSendDetectionReports(
+                          'ai',
+                          plagiarismEligibleDetectionRows
+                        ),
+                    },
+                    {
+                      id: 'plag-header-notify-plag',
+                      label: 'Notify Plagiarism Report',
+                      icon: <Send size={14} />,
+                      onSelect: () =>
+                        confirmAndSendDetectionReports(
+                          'plagiarism',
+                          plagiarismEligibleDetectionRows
+                        ),
+                    },
+                    {
+                      id: 'plag-header-notify-both',
+                      label: 'Notify Both Reports',
+                      icon: <Send size={14} />,
+                      onSelect: () =>
+                        confirmAndSendDetectionReports(
+                          'both',
+                          plagiarismEligibleDetectionRows
+                        ),
+                    },
+                  ]}
+                />
                 <button
                   type="button"
                   onClick={handlePlagiarismCheck}
@@ -3618,6 +3903,16 @@ export default function TeacherDashboard() {
                 </button>
               </div>
             </header>
+
+            {plagiarismHistoryNotice ? (
+              <div
+                className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-100"
+                role="status"
+                aria-live="polite"
+              >
+                {plagiarismHistoryNotice}
+              </div>
+            ) : null}
 
             {plagiarismDataError && !isRoleAccessDeniedMessage(plagiarismDataError) ? (
               <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-xs text-red-200" role="alert">
@@ -3682,12 +3977,11 @@ export default function TeacherDashboard() {
                   setPlagiarismAssignmentPage(1);
                 }}
               >
-                <option value="all">All Statuses</option>
-                <option value={ASSIGNMENT_CHECK_STATUS.NOT_CHECKED}>Not Checked</option>
-                <option value={ASSIGNMENT_CHECK_STATUS.IN_PROGRESS}>In Progress</option>
-                <option value={ASSIGNMENT_CHECK_STATUS.COMPLETED}>Completed</option>
-                <option value={ASSIGNMENT_CHECK_STATUS.FAILED}>Failed</option>
-                <option value={ASSIGNMENT_CHECK_STATUS.PROVIDER_NOT_CONNECTED}>Provider Not Connected</option>
+                {DETECTION_STATUS_FILTER_OPTIONS.map((key) => (
+                  <option key={key} value={key}>
+                    {teacherStatusFilterLabel(key)}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -3702,20 +3996,23 @@ export default function TeacherDashboard() {
                   ].map((type) => (
                     <label
                       key={type}
-                      className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs cursor-pointer ${
-                        contentCheckType === type
-                          ? 'border-[var(--accent)] text-white'
-                          : 'border-[var(--border)] theme-muted'
+                      className={`teacher-check-type${
+                        contentCheckType === type ? ' is-selected' : ''
                       }`}
                     >
                       <input
                         type="radio"
-                        className="qc-check"
+                        className="qc-check teacher-check-type__input"
                         name="content-check-type"
                         checked={contentCheckType === type}
-                        onChange={() => setContentCheckType(type)}
+                        onChange={() => {
+                          setContentCheckType(type);
+                          setPlagiarismAssignmentPage(1);
+                        }}
                       />
-                      {CONTENT_CHECK_TYPE_LABELS[type]}
+                      <span className="teacher-check-type__label">
+                        {CONTENT_CHECK_TYPE_LABELS[type]}
+                      </span>
                     </label>
                   ))}
                 </fieldset>
@@ -3828,7 +4125,7 @@ export default function TeacherDashboard() {
                   No eligible student solutions match the current search and filters.
                 </div>
               ) : (
-                <div className="teacher-detection-list">
+                <div className="teacher-detection-list" ref={plagiarismListRef}>
                   <div
                     className={`teacher-detect-grid teacher-detection-header${plagiarismSelectMode ? ' is-selecting' : ''}`}
                     role="row"
@@ -3840,7 +4137,7 @@ export default function TeacherDashboard() {
                     <span className="teacher-detection-header__cell teacher-detection-card__assignment">Assignment</span>
                     <span className="teacher-detection-header__cell teacher-detection-card__file">Solution File</span>
                     <span className="teacher-detection-header__cell teacher-detection-card__ai">AI Detection</span>
-                    <span className="teacher-detection-header__cell teacher-detection-card__plag">Plagiarism Detection</span>
+                    <span className="teacher-detection-header__cell teacher-detection-card__plag">Plagiarism</span>
                     <span className="teacher-detection-header__cell teacher-detection-card__status">Status</span>
                     <span className="teacher-detection-header__cell teacher-detection-card__menu">Actions</span>
                   </div>
@@ -3848,14 +4145,23 @@ export default function TeacherDashboard() {
                     const assignmentId = normalizePlagiarismAssignmentId(rawAssignmentId || asgn._id);
                     const submissionId = String(sub?._id || '');
                     const selected = isIdSelected(plagiarismSelectedAssignmentIds, assignmentId);
-                    const checkStatus = deriveAssignmentContentCheckStatus(assignmentId, {
-                      plagiarismChecks: similarityChecks,
-                      aiDetectionChecks,
-                    });
                     const scoreSummary = summarizeSubmissionDetectionScores(submissionId, assignmentId, {
                       plagiarismChecks: similarityChecks,
                       aiDetectionChecks,
                     });
+                    const checkStatus = deriveTeacherDetectionPairStatus(
+                      scoreSummary.aiStatus,
+                      scoreSummary.plagiarismStatus,
+                      {
+                        treatAsBoth:
+                          scoreSummary.latestAiRow?.checkKind === 'both' ||
+                          scoreSummary.latestPlagiarismRow?.checkKind === 'both' ||
+                          Boolean(
+                            scoreSummary.aiStatus && scoreSummary.plagiarismStatus
+                          ),
+                      }
+                    );
+                    const checkStatusMeta = getTeacherStatusMeta(checkStatus);
                     const mergedRow = {
                       ...latestMergedRowForAssignment(assignmentId),
                       student: sub.student || null,
@@ -3998,23 +4304,16 @@ export default function TeacherDashboard() {
                           >
                             <div className="teacher-detection-card__badges">
                               <StatusBadge
-                                className="teacher-status-pill"
+                                className="teacher-status-pill teacher-status-pill--assignment-active"
                                 status="active"
                                 label="Active"
                               />
-                              <StatusBadge
-                                className={`teacher-status-pill${
-                                  checkStatus === ASSIGNMENT_CHECK_STATUS.NOT_CHECKED
-                                    ? ' teacher-plagiarism-not-checked'
-                                    : ''
-                                }`}
-                                tone={teacherDetectionStatusTone(
-                                  checkStatus === ASSIGNMENT_CHECK_STATUS.IN_PROGRESS
-                                    ? 'processing'
-                                    : checkStatus
-                                )}
-                                label={assignmentPlagiarismStatusLabel(checkStatus)}
-                              />
+                              <span
+                                className={`qc-status-pill ${teacherStatusPillClass(checkStatus)}`}
+                                title={checkStatusMeta.tooltip}
+                              >
+                                {checkStatusMeta.label}
+                              </span>
                             </div>
                           </div>
 
@@ -4024,9 +4323,23 @@ export default function TeacherDashboard() {
                             onDoubleClick={(e) => e.stopPropagation()}
                           >
                             <OverflowMenu
-                              className="teacher-box"
+                              className="teacher-btn-border teacher-btn-border-menu"
                               label={`More for ${studentName} · ${assignmentTitle}`}
                               items={[
+                                ...buildDetectionNotifyMenuItems({
+                                  idPrefix: `plag-row-${assignmentId}-${submissionId}`,
+                                  hasAiReport:
+                                    hasAiReport &&
+                                    String(scoreSummary.aiStatus || '').toLowerCase() ===
+                                      'completed',
+                                  hasPlagReport:
+                                    hasPlagReport &&
+                                    String(scoreSummary.plagiarismStatus || '').toLowerCase() ===
+                                      'completed',
+                                  aiAlreadySent: sub.aiReportShared === true,
+                                  plagAlreadySent: sub.plagiarismReportShared === true,
+                                  rows: [mergedRow],
+                                }),
                                 {
                                   id: `view-${assignmentId}-${submissionId}`,
                                   label: 'View Sapling Results',
@@ -4049,45 +4362,26 @@ export default function TeacherDashboard() {
                       </article>
                     );
                   })}
-                  {plagiarismEligibleDetectionRows.length > 0 ? (
-                    <div className="qc-submissions-pagination" data-testid="qc-plagiarism-assignment-pagination">
-                      <p className="qc-submissions-pagination__meta">
-                        Showing {plagiarismAssignmentRange.from}–{plagiarismAssignmentRange.to} of{' '}
-                        {plagiarismAssignmentRange.total}
-                      </p>
-                      <div className="qc-submissions-pagination__controls">
-                        <button
-                          type="button"
-                          className="qc-btn qc-btn-ghost"
-                          disabled={safePlagiarismAssignmentPage <= 1}
-                          onClick={() =>
-                            setPlagiarismAssignmentPage((p) =>
-                              goToPreviousSubmissionPage(p, plagiarismAssignmentTotalPages)
-                            )
-                          }
-                          aria-label="Previous assignments page"
-                        >
-                          <ChevronLeft size={14} aria-hidden="true" /> Previous
-                        </button>
-                        <span className="qc-submissions-pagination__page">
-                          {safePlagiarismAssignmentPage} / {plagiarismAssignmentTotalPages}
-                        </span>
-                        <button
-                          type="button"
-                          className="qc-btn qc-btn-ghost"
-                          disabled={safePlagiarismAssignmentPage >= plagiarismAssignmentTotalPages}
-                          onClick={() =>
-                            setPlagiarismAssignmentPage((p) =>
-                              goToNextSubmissionPage(p, plagiarismAssignmentTotalPages)
-                            )
-                          }
-                          aria-label="Next assignments page"
-                        >
-                          Next <ChevronRight size={14} aria-hidden="true" />
-                        </button>
-                      </div>
-                    </div>
-                  ) : null}
+                  <TeacherPagination
+                    testId="qc-plagiarism-assignment-pagination"
+                    from={plagiarismAssignmentRange.from}
+                    to={plagiarismAssignmentRange.to}
+                    total={plagiarismAssignmentRange.total}
+                    page={safePlagiarismAssignmentPage}
+                    totalPages={plagiarismAssignmentTotalPages}
+                    onPrevious={() => {
+                      setPlagiarismAssignmentPage((p) =>
+                        goToPreviousSubmissionPage(p, plagiarismAssignmentTotalPages)
+                      );
+                      scrollTeacherListTop(plagiarismListRef);
+                    }}
+                    onNext={() => {
+                      setPlagiarismAssignmentPage((p) =>
+                        goToNextSubmissionPage(p, plagiarismAssignmentTotalPages)
+                      );
+                      scrollTeacherListTop(plagiarismListRef);
+                    }}
+                  />
                 </div>
               )}
             </div>
@@ -4107,7 +4401,7 @@ export default function TeacherDashboard() {
                   AI Detection and Plagiarism check records from your Plagiarism & AI Detection runs. Gemini assignment evaluation remains available from Submissions.
                 </p>
               </div>
-              <div className="qc-submissions-toolbar flex flex-wrap gap-2">
+              <div className="qc-submissions-toolbar flex flex-wrap gap-3">
                 <button
                   type="button"
                   onClick={() => {
@@ -4115,57 +4409,14 @@ export default function TeacherDashboard() {
                     loadSimilarityHub();
                   }}
                   disabled={similarityLoading || plagiarismDataLoading}
-                  className="qc-btn qc-btn-secondary"
+                  className="qc-btn qc-btn-secondary teacher-btn-border"
                 >
                   {(similarityLoading || plagiarismDataLoading) ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
                   Refresh
                 </button>
-                <OverflowMenu
-                  label="Notify students of detection scores"
-                  buttonLabel={sendingDetectionReports ? 'Sending…' : 'Notify Students'}
-                  disabled={sendingDetectionReports || !contentHistorySelectedIds.length}
-                  items={[
-                    {
-                      id: 'hist-send-ai',
-                      label: 'Notify AI scores',
-                      icon: <Send size={14} />,
-                      onSelect: () =>
-                        confirmAndSendDetectionReports(
-                          'ai',
-                          filteredContentCheckHistory.filter((row) =>
-                            contentHistorySelectedIds.includes(String(row.id))
-                          )
-                        ),
-                    },
-                    {
-                      id: 'hist-send-plag',
-                      label: 'Notify Plagiarism scores',
-                      icon: <Send size={14} />,
-                      onSelect: () =>
-                        confirmAndSendDetectionReports(
-                          'plagiarism',
-                          filteredContentCheckHistory.filter((row) =>
-                            contentHistorySelectedIds.includes(String(row.id))
-                          )
-                        ),
-                    },
-                    {
-                      id: 'hist-send-combined',
-                      label: 'Notify Combined scores',
-                      icon: <Send size={14} />,
-                      onSelect: () =>
-                        confirmAndSendDetectionReports(
-                          'combined',
-                          filteredContentCheckHistory.filter((row) =>
-                            contentHistorySelectedIds.includes(String(row.id))
-                          )
-                        ),
-                    },
-                  ]}
-                />
                 <button
                   type="button"
-                  className="qc-btn qc-btn-secondary"
+                  className="qc-btn qc-btn-secondary teacher-btn-border"
                   onClick={handleClearPlagiarismHistory}
                   disabled={
                     clearingPlagiarismHistory ||
@@ -4254,18 +4505,17 @@ export default function TeacherDashboard() {
                   setContentHistoryPage(1);
                 }}
               >
-                <option value="all">All Statuses</option>
-                <option value="provider_not_connected">Provider Not Connected</option>
-                <option value="in_progress">In Progress</option>
-                <option value="completed">Completed</option>
-                <option value="failed">Failed</option>
+                {HISTORY_STATUS_FILTER_OPTIONS.map((key) => (
+                  <option key={key} value={key}>
+                    {teacherStatusFilterLabel(key)}
+                  </option>
+                ))}
               </select>
             </div>
 
             <div className="teacher-history-table-wrap">
               <table className="teacher-history-table">
                 <colgroup>
-                  <col className="teacher-history-col-check" />
                   <col className="teacher-history-col-student" />
                   <col className="teacher-history-col-assignment" />
                   <col className="teacher-history-col-type" />
@@ -4277,33 +4527,6 @@ export default function TeacherDashboard() {
                 </colgroup>
                 <thead>
                   <tr>
-                    <th>
-                      <input
-                        type="checkbox"
-                        className="qc-check"
-                        aria-label="Select all history rows on this page"
-                        checked={
-                          pagedContentCheckHistory.length > 0 &&
-                          pagedContentCheckHistory.every((row) =>
-                            contentHistorySelectedIds.includes(String(row.id))
-                          )
-                        }
-                        onChange={(e) => {
-                          const pageIds = pagedContentCheckHistory.map((row) =>
-                            String(row.id)
-                          );
-                          if (e.target.checked) {
-                            setContentHistorySelectedIds((prev) => [
-                              ...new Set([...prev.map(String), ...pageIds]),
-                            ]);
-                          } else {
-                            setContentHistorySelectedIds((prev) =>
-                              prev.filter((id) => !pageIds.includes(String(id)))
-                            );
-                          }
-                        }}
-                      />
-                    </th>
                     <th>Student</th>
                     <th>Assignment</th>
                     <th>Check Type</th>
@@ -4317,32 +4540,22 @@ export default function TeacherDashboard() {
                 <tbody>
                   {similarityLoading && (
                     <tr>
-                      <td colSpan="9" className="teacher-history-empty">
+                      <td colSpan="8" className="teacher-history-empty">
                         <Loader2 size={18} className="inline animate-spin mr-2" />
                         Loading detection history…
                       </td>
                     </tr>
                   )}
                   {!similarityLoading && pagedContentCheckHistory.map((row) => {
-                    const selected = contentHistorySelectedIds.includes(String(row.id));
-                    const hasAny = Boolean(row.aiRow || row.plagiarismRow);
+                    const hasAi = Boolean(row.aiRow || row.aiDetectionCheckId);
+                    const hasPlag = Boolean(row.plagiarismRow || row.plagiarismCheckId);
+                    const historyStatusKey = mapTeacherHistoryStatus(row);
+                    const historyStatusMeta = getTeacherStatusMeta(historyStatusKey);
+                    const rowBusy =
+                      deletingDetectionHistoryId &&
+                      deletingDetectionHistoryId === String(row.id);
                     return (
                       <tr key={String(row.id)} className="teacher-history-row">
-                        <td>
-                          <input
-                            type="checkbox"
-                            className="qc-check"
-                            aria-label={`Select detection row for ${row.student?.name || 'student'}`}
-                            checked={selected}
-                            onChange={() =>
-                              setContentHistorySelectedIds((prev) =>
-                                selected
-                                  ? prev.filter((id) => String(id) !== String(row.id))
-                                  : [...prev.map(String), String(row.id)]
-                              )
-                            }
-                          />
-                        </td>
                         <td className="teacher-history-student">{row.student?.name || 'Student'}</td>
                         <td>{row.assignmentTitle || 'Assignment'}</td>
                         <td>{contentCheckTypeLabel(row.checkType)}</td>
@@ -4353,46 +4566,45 @@ export default function TeacherDashboard() {
                           {row.similarityPercent != null ? `${row.similarityPercent}%` : '—'}
                         </td>
                         <td>{formatPlagiarismDate(row.requestedAt)}</td>
-                        <td>
-                          <StatusBadge
-                            className="teacher-status-pill"
-                            tone={teacherDetectionStatusTone(row.status)}
-                            label={similarityStatusLabel(row.status)}
-                          />
+                        <td className="teacher-history-status-cell">
+                          <span
+                            className={`qc-status-pill ${teacherStatusPillClass(historyStatusKey)}`}
+                            title={historyStatusMeta.tooltip}
+                          >
+                            {historyStatusMeta.label}
+                          </span>
                         </td>
                         <td>
                           <OverflowMenu
+                            className="teacher-btn-border teacher-btn-border-menu"
                             label={`Report actions for ${row.student?.name || 'student'}`}
+                            disabled={Boolean(rowBusy)}
                             items={[
                               {
-                                id: `hist-view-${row.id}`,
-                                label: 'View Sapling Results',
+                                id: `hist-view-ai-${row.id}`,
+                                label: 'View AI Report',
                                 icon: <Eye size={14} />,
-                                disabled: !hasAny,
-                                onSelect: () => viewDetectionReportDetails(row, 'combined'),
+                                disabled: !hasAi,
+                                title: hasAi ? undefined : 'No AI result',
+                                onSelect: () => viewDetectionReportDetails(row, 'ai'),
                               },
                               {
-                                id: `hist-send-ai-${row.id}`,
-                                label: 'Notify Student (AI scores)',
-                                icon: <Send size={14} />,
-                                disabled: !row.aiRow,
-                                onSelect: () => confirmAndSendDetectionReports('ai', [row]),
-                              },
-                              {
-                                id: `hist-send-plag-${row.id}`,
-                                label: 'Notify Student (Plagiarism scores)',
-                                icon: <Send size={14} />,
-                                disabled: !row.plagiarismRow,
+                                id: `hist-view-plag-${row.id}`,
+                                label: 'View Plagiarism Report',
+                                icon: <Eye size={14} />,
+                                disabled: !hasPlag,
+                                title: hasPlag ? undefined : 'No plagiarism result',
                                 onSelect: () =>
-                                  confirmAndSendDetectionReports('plagiarism', [row]),
+                                  viewDetectionReportDetails(row, 'plagiarism'),
                               },
+                              { id: `hist-divider-${row.id}`, divider: true },
                               {
-                                id: `hist-send-combined-${row.id}`,
-                                label: 'Notify Student (Combined scores)',
-                                icon: <Send size={14} />,
-                                disabled: !(row.aiRow && row.plagiarismRow),
-                                onSelect: () =>
-                                  confirmAndSendDetectionReports('combined', [row]),
+                                id: `hist-delete-${row.id}`,
+                                label: rowBusy ? 'Deleting…' : 'Delete',
+                                icon: <Trash2 size={14} />,
+                                danger: true,
+                                disabled: Boolean(rowBusy),
+                                onSelect: () => handleDeleteDetectionHistoryRow(row),
                               },
                             ]}
                           />
@@ -4403,7 +4615,7 @@ export default function TeacherDashboard() {
                   {!similarityLoading &&
                     mergedContentCheckHistory.length === 0 && (
                     <tr>
-                      <td colSpan="9" className="teacher-history-empty">
+                      <td colSpan="8" className="teacher-history-empty">
                         No detection checks yet. Run checks from Plagiarism & AI Detection.
                       </td>
                     </tr>
@@ -4412,52 +4624,33 @@ export default function TeacherDashboard() {
                     mergedContentCheckHistory.length > 0 &&
                     filteredContentCheckHistory.length === 0 && (
                     <tr>
-                      <td colSpan="9" className="teacher-history-empty">
+                      <td colSpan="8" className="teacher-history-empty">
                         No detection checks match your search or filters.
                       </td>
                     </tr>
                   )}
                 </tbody>
               </table>
-              {filteredContentCheckHistory.length > 0 && (
-                <div className="qc-submissions-pagination" data-testid="qc-content-check-history-pagination">
-                  <p className="qc-submissions-pagination__meta">
-                    Showing {contentHistoryRange.from}–{contentHistoryRange.to} of{' '}
-                    {contentHistoryRange.total}
-                  </p>
-                  <div className="qc-submissions-pagination__controls">
-                    <button
-                      type="button"
-                      className="qc-btn qc-btn-ghost"
-                      disabled={safeContentHistoryPage <= 1}
-                      onClick={() =>
-                        setContentHistoryPage((p) =>
-                          goToPreviousSubmissionPage(p, contentHistoryTotalPages)
-                        )
-                      }
-                      aria-label="Previous page"
-                    >
-                      <ChevronLeft size={14} aria-hidden="true" /> Previous
-                    </button>
-                    <span className="qc-submissions-pagination__page">
-                      {safeContentHistoryPage} / {contentHistoryTotalPages}
-                    </span>
-                    <button
-                      type="button"
-                      className="qc-btn qc-btn-ghost"
-                      disabled={safeContentHistoryPage >= contentHistoryTotalPages}
-                      onClick={() =>
-                        setContentHistoryPage((p) =>
-                          goToNextSubmissionPage(p, contentHistoryTotalPages)
-                        )
-                      }
-                      aria-label="Next page"
-                    >
-                      Next <ChevronRight size={14} aria-hidden="true" />
-                    </button>
-                  </div>
-                </div>
-              )}
+              <TeacherPagination
+                testId="qc-content-check-history-pagination"
+                from={contentHistoryRange.from}
+                to={contentHistoryRange.to}
+                total={contentHistoryRange.total}
+                page={safeContentHistoryPage}
+                totalPages={contentHistoryTotalPages}
+                onPrevious={() => {
+                  setContentHistoryPage((p) =>
+                    goToPreviousSubmissionPage(p, contentHistoryTotalPages)
+                  );
+                  scrollTeacherListTop(historyListRef);
+                }}
+                onNext={() => {
+                  setContentHistoryPage((p) =>
+                    goToNextSubmissionPage(p, contentHistoryTotalPages)
+                  );
+                  scrollTeacherListTop(historyListRef);
+                }}
+              />
             </div>
           </div>
         )}
@@ -4794,6 +4987,7 @@ export default function TeacherDashboard() {
         error={detectionReportViewer.error || ''}
         reportKind={detectionReportViewer.reportKind}
         report={detectionReportViewer.report}
+        viewerRole="teacher"
         onClose={closeDetectionReportViewer}
       />
 
@@ -4851,7 +5045,7 @@ export default function TeacherDashboard() {
       confirmLabel={confirmState?.confirmLabel}
       cancelLabel={confirmState?.cancelLabel || 'Cancel'}
       danger={Boolean(confirmState?.danger)}
-      busy={confirmBusy || clearingPlagiarismHistory}
+      busy={confirmBusy || clearingPlagiarismHistory || Boolean(deletingDetectionHistoryId)}
       onCancel={closeConfirm}
       onConfirm={runConfirm}
     />

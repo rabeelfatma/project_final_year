@@ -240,6 +240,7 @@ export default function DashboardTopBar({
   onOpenProfile,
   onOpenSettings,
   onRegistrationNotificationClick,
+  onDetectionReportNotificationClick,
 }) {
   const [profile, setProfile] = useState({
     name: localStorage.getItem("userName") || "User",
@@ -435,6 +436,17 @@ export default function DashboardTopBar({
       typeof onRegistrationNotificationClick === "function"
     ) {
       onRegistrationNotificationClick(item);
+      setNotificationsOpen(false);
+      return;
+    }
+    const isDetectionShare =
+      item.type === "detection_report_shared" ||
+      item.meta?.kind === "detection_report";
+    if (
+      isDetectionShare &&
+      typeof onDetectionReportNotificationClick === "function"
+    ) {
+      onDetectionReportNotificationClick(item);
       setNotificationsOpen(false);
     }
   };

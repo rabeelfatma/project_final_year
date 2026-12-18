@@ -297,7 +297,7 @@ function userMessageForFetchFailure(meta) {
     case "PROVIDER_REPORT_NOT_FOUND":
       return "Sapling returned report not found. The hosted link may have expired or been revoked.";
     case "PROVIDER_HTTP_ERROR":
-      return "Sapling refused or failed the original report request. Try Open Original Sapling AI Report.";
+      return "Sapling refused or failed the hosted report request. Try Open Full Report.";
     case "PROVIDER_REDIRECT_BLOCKED":
       return "Sapling redirected the report link outside the allowed Sapling report host.";
     case "UNEXPECTED_CONTENT_TYPE":
@@ -307,7 +307,7 @@ function userMessageForFetchFailure(meta) {
     case "HTML_PREPARE_FAILED":
       return "The Sapling report HTML could not be prepared for in-app display.";
     default:
-      return "Unable to retrieve the original Sapling AI report content. Use Open Original Sapling AI Report as a fallback.";
+      return "Unable to retrieve the hosted AI report content. Use Open Full Report as a fallback.";
   }
 }
 

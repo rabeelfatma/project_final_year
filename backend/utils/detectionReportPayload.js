@@ -408,7 +408,7 @@ function buildPlagiarismReportLimitations(
   );
   if (openUrl) {
     limitations.push(
-      "An original Sapling-hosted plagiarism report URL was returned by the provider and can be shown in-app when embeddable. Anyone with the provider link can also open it externally; it is not private to QuickCheck Hub. QuickCheck Hub does not generate Sapling PDF reports."
+      "A Sapling-hosted plagiarism report URL was returned by the provider and can be shown in-app when embeddable. Anyone with the provider link can also open it externally; it is not private to QuickCheck Hub. QuickCheck Hub does not generate Sapling PDF reports."
     );
   } else if (hostedReportError && typeof hostedReportError === "object") {
     const status = hostedReportError.status != null ? `HTTP ${hostedReportError.status}` : "HTTP error";
@@ -425,7 +425,7 @@ function buildPlagiarismReportLimitations(
     );
   } else {
     limitations.push(
-      "No original Sapling-hosted plagiarism report URL is stored for this check. QuickCheck Hub shows provider API evidence only and does not invent a Sapling plagiarism report link or PDF."
+      "No Sapling-hosted plagiarism report URL is stored for this check. QuickCheck Hub shows provider API evidence only and does not invent a Sapling plagiarism report link or PDF."
     );
   }
   if (legacyMissingEvidence) {
@@ -550,7 +550,7 @@ function buildAiDetailedReport({ row, evidence, context, fromCache }) {
   });
   if (openUrl) {
     limitations.push(
-      "An original Sapling-hosted AI report is available and can be shown in-app (Sapling HTML). Anyone with the provider link can also open it externally; it is not private to QuickCheck Hub. QuickCheck Hub does not generate Sapling PDF reports."
+      "A Sapling-hosted AI report is available and can be shown in-app (Sapling HTML). Anyone with the provider link can also open it externally; it is not private to QuickCheck Hub. QuickCheck Hub does not generate Sapling PDF reports."
     );
   } else if (reportSkipReason) {
     limitations.push(
@@ -558,7 +558,7 @@ function buildAiDetailedReport({ row, evidence, context, fromCache }) {
     );
   } else {
     limitations.push(
-      "No original Sapling AI report URL is stored for this check. Re-run AI Detection when create_report is enabled to obtain one. QuickCheck Hub does not invent report URLs or Sapling PDFs."
+      "No Sapling-hosted AI report URL is stored for this check. Re-run AI Detection when create_report is enabled to obtain one. QuickCheck Hub does not invent report URLs or Sapling PDFs."
     );
   }
 

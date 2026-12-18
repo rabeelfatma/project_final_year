@@ -40,7 +40,7 @@ describe("detectionReportEvidence (isolated)", () => {
     expect(report.provider).toBe("none");
   });
 
-  it("wires original-only Sapling modal (no QuickCheck duplicate AI report UI)", () => {
+  it("wires detection report modal wording and header actions", () => {
     expect(teacherDash).toMatch(/DetectionReportModal/);
     expect(teacherDash).toMatch(/getAiDetectionReport/);
     expect(teacherDash).toMatch(/getSimilarityReport/);
@@ -54,11 +54,11 @@ describe("detectionReportEvidence (isolated)", () => {
       /alert\(\s*resolvedKind === 'ai'\s*\?\s*'AI Detection report data/
     );
 
-    expect(modalSrc).toMatch(/Sapling AI Detection/);
-    expect(modalSrc).toMatch(/Sapling Plagiarism Results/);
-    expect(modalSrc).toMatch(/Original Sapling AI Report/);
-    expect(modalSrc).toMatch(/Open Original Sapling AI Report/);
-    expect(modalSrc).toMatch(/Open Original Sapling Plagiarism Report/);
+    expect(modalSrc).toMatch(/AI Detection Report/);
+    expect(modalSrc).toMatch(/Plagiarism Report/);
+    expect(modalSrc).toMatch(/Detailed Report/);
+    expect(modalSrc).toMatch(/Open Full Report/);
+    expect(modalSrc).toMatch(/Source: Sapling/);
     expect(modalSrc).toMatch(/getAiDetectionOriginalReportHtml/);
     expect(modalSrc).toMatch(/getPlagiarismOriginalReportHtml/);
     expect(modalSrc).toMatch(/embedToken/);
@@ -66,22 +66,32 @@ describe("detectionReportEvidence (isolated)", () => {
     expect(modalSrc).toMatch(/originalFrameUrl/);
     expect(modalSrc).toMatch(/getApiBaseUrl/);
     expect(modalSrc).toMatch(/failureCategory/);
-    expect(modalSrc).toMatch(/missing an id, so the original Sapling report/);
-    expect(modalSrc).toMatch(/Original Sapling hosted report unavailable/);
+    expect(modalSrc).toMatch(/missing an id, so the hosted report/);
+    expect(modalSrc).toMatch(/Hosted report unavailable/);
     expect(modalSrc).toMatch(/does not invent a Sapling|QuickCheck Hub does not invent/);
     expect(modalSrc).toMatch(/Download PDF[\s\S]*control inside the report/);
+    expect(modalSrc).toMatch(/qc-detection-report__action-btn/);
+    expect(modalSrc).toMatch(/handleDownload/);
+    expect(modalSrc).toMatch(/handlePrint/);
+    expect(modalSrc).toMatch(/handleShare/);
+    expect(modalSrc).toMatch(/\/detection\/\$\{encodeURIComponent\(checkId\)\}\/report\/download/);
+    expect(modalSrc).toMatch(/Link copied/);
+    expect(modalSrc).toMatch(/navigator\.share/);
+    expect(modalSrc).not.toMatch(/Original Sapling/);
+    expect(modalSrc).not.toMatch(/Original hosted report/);
+    expect(modalSrc).not.toMatch(/Open Original Sapling/);
+    expect(modalSrc).not.toMatch(/Provider: Sapling ·/);
 
-    // AI: original hosted report only — no QuickCheck duplicate AI evidence UI.
-    expect(modalSrc).not.toMatch(/Flagged Passages/);
-    expect(modalSrc).not.toMatch(/buildFlaggedAiPassages/);
-    expect(modalSrc).not.toMatch(/buildAiHighlightRanges/);
+    // Teacher AI: hosted embed path — student AI may use flagged helpers.
+    expect(modalSrc).toMatch(/buildFlaggedAiPassages/);
+    expect(modalSrc).toMatch(/buildAiHighlightRanges/);
+    expect(modalSrc).toMatch(/isStudentViewer/);
     expect(modalSrc).not.toMatch(/printProfessionalDetectionReport/);
     expect(modalSrc).not.toMatch(/downloadProfessionalDetectionReportPdf/);
     expect(modalSrc).not.toMatch(/downloadDetectionReportPdf/);
     expect(modalSrc).not.toMatch(/>\s*PDF\s*</);
 
     // Plagiarism: professional Sapling API results report (no hosted-error clutter).
-    expect(modalSrc).toMatch(/Web-source similarity report/);
     expect(modalSrc).toMatch(/Assignment Information/);
     expect(modalSrc).toMatch(/Overall Results/);
     expect(modalSrc).toMatch(/StatCard/);
@@ -135,7 +145,6 @@ describe("detectionReportEvidence (isolated)", () => {
     expect(modalSrc).toMatch(/Minor-Changes Similarity/);
     expect(modalSrc).toMatch(/ScoreCircle/);
     expect(modalSrc).toMatch(/qc-detection-report__circle/);
-    expect(modalSrc).toMatch(/Original Sapling AI Report/);
     expect(modalSrc).toMatch(/getAiDetectionOriginalReportHtml/);
     expect(teacherDash).toMatch(
       /prefer plagiarism when present[\s\S]*resolveDetectionCheckId\(row, 'plagiarism'\)/

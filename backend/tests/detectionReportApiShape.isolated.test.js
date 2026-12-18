@@ -49,7 +49,9 @@ describe("detailed detection report API shape (isolated)", () => {
       path.join(__dirname, "../routes/studentRoutes.js"),
       "utf8"
     );
-    assert.doesNotMatch(studentRoutes, /ai-detection/);
+    // Student has submission-scoped *-report routes; not the teacher /api/ai-detection mount.
+    assert.doesNotMatch(studentRoutes, /\/ai-detection\//);
+    assert.match(studentRoutes, /ai-detection-report/);
     assert.doesNotMatch(studentRoutes, /openUrl/);
     assert.doesNotMatch(studentRoutes, /hostedReport/);
   });
@@ -247,7 +249,7 @@ describe("detailed detection report API shape (isolated)", () => {
     });
     assert.equal(report.openUrl, "https://sapling.ai/report/plag_hosted");
     assert.ok(
-      report.limitations.some((line) => /original Sapling-hosted plagiarism/i.test(line))
+      report.limitations.some((line) => /Sapling-hosted plagiarism/i.test(line))
     );
   });
 });

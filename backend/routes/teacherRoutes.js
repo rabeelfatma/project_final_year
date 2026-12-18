@@ -94,6 +94,19 @@ router.post(
   '/detection-reports/send',
   detectionReportController.sendDetectionReports
 );
+router.post(
+  '/detection/notify-students',
+  detectionReportController.notifyStudents
+);
+router.delete(
+  '/detection/history',
+  detectionReportController.deleteHistoryRecord
+);
+// Alias with :id path segment (id unused; check ids come from body/query).
+router.delete(
+  '/detection/history/:id',
+  detectionReportController.deleteHistoryRecord
+);
 
 
 module.exports = router;

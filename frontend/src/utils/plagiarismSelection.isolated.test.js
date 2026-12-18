@@ -232,14 +232,23 @@ describe("Teacher Content Check workspace wiring", () => {
     expect(teacherDash).toMatch(/Delete All/);
     expect(teacherDash).toMatch(/handlePlagiarismDeleteAssignment/);
     expect(teacherDash).toMatch(/All Assignments/);
-    expect(teacherDash).toMatch(/All Statuses/);
-    expect(teacherDash).toMatch(/Not Checked/);
+    expect(teacherDash).toMatch(/teacherStatusFilterLabel/);
+    expect(teacherDash).toMatch(/DETECTION_STATUS_FILTER_OPTIONS/);
     expect(teacherDash).toMatch(/name=["']content-check-type["']/);
     expect(teacherDash).toMatch(/CONTENT_CHECK_TYPES/);
     expect(teacherDash).toMatch(/This assignment has no student submissions yet|has no student submissions yet/);
-    expect(teacherDash).toMatch(
+    expect(teacherDash).not.toMatch(
       /<option value=\{ASSIGNMENT_CHECK_STATUS\.PROVIDER_NOT_CONNECTED\}>/
     );
+    expect(teacherDash).not.toMatch(/>Provider Not Connected</);
+    const statusConfig = fs.readFileSync(
+      path.resolve(__dirname, "../pages/dashboards/teacherStatusConfig.js"),
+      "utf8"
+    );
+    expect(statusConfig).toMatch(/All Statuses/);
+    expect(statusConfig).toMatch(/Not Checked/);
+    expect(statusConfig).toMatch(/Partially Checked/);
+    expect(statusConfig).toMatch(/provider_not_connected/);
   });
 
   it("keeps Run Check clickable and shows requirement messages", () => {

@@ -1,20 +1,30 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  Download,
   ExternalLink,
   Loader2,
+  Printer,
   ScanSearch,
+  Share2,
   ShieldAlert,
   X,
 } from "lucide-react";
 import teacherService from "../../services/teacherService";
+import api from "../../utils/api";
 import { getApiBaseUrl } from "../../utils/apiBase";
+import { downloadBlob, safeFilePart } from "../../utils/profileDocumentExport";
 import {
+  buildAiHighlightRanges,
+  buildFlaggedAiPassages,
   buildHighlightTokens,
   buildPlagiarismHighlightRanges,
+  describeOverallAiResult,
   describeOverallPlagiarismResult,
   formatCheckedAt,
   formatPercentOrNA,
+  formatProfessionalVerdict,
   formatScoreCircleValue,
+  formatVerdictLabel,
   hasPlagiarismPassageEvidence,
   normalizeMatchedSources,
   passageHasNavigableOffsets,
@@ -259,20 +269,20 @@ export default function DetectionReportModal({
   reportKind,
   report,
   onClose,
+  viewerRole = "teacher",
+  submissionId = "",
 }) {
   const isAi = reportKind === "ai" || reportKind === "ai_detection";
-  const title = isAi ? "Sapling AI Detection" : "Sapling Plagiarism Results";
+  const isStudentViewer = viewerRole === "student";
+  const title = isAi ? "AI Detection Report" : "Plagiarism Report";
+  const openFullReportLabel = "Open Full Report";
 
-  // Only a genuine Sapling HTTPS URL from the Teacher API — never invent.
+  // Only a genuine Sapling HTTPS URL from the API — never invent.
   const saplingOpenUrl = useMemo(() => {
     if (!report) return "";
     const url = String(report.openUrl || "").trim();
     return /^https:\/\//i.test(url) ? url : "";
   }, [report]);
-
-  const openOriginalLabel = isAi
-    ? "Open Original Sapling AI Report"
-    : "Open Original Sapling Plagiarism Report";
 
   const checkId = report?.checkId ? String(report.checkId) : "";
 
@@ -284,11 +294,13 @@ export default function DetectionReportModal({
   const [passageNavMessage, setPassageNavMessage] = useState("");
   const [showAllSentences, setShowAllSentences] = useState(false);
   const [showAdvancedDetails, setShowAdvancedDetails] = useState(false);
+  const [downloadBusy, setDownloadBusy] = useState(false);
+  const [printBusy, setPrintBusy] = useState(false);
+  const [actionToast, setActionToast] = useState("");
   const checkedTextRef = useRef(null);
+  const printFrameRef = useRef(null);
 
-  const documentText = !isAi
-    ? report?.documentText || report?.submissionText || ""
-    : "";
+  const documentText = report?.documentText || report?.submissionText || "";
 
   const plagTokens = useMemo(() => {
     if (isAi || !report) return [];
@@ -300,6 +312,17 @@ export default function DetectionReportModal({
       })
     );
   }, [isAi, report, documentText, selectedPassageIndex]);
+
+  const studentAiTokens = useMemo(() => {
+    if (!isStudentViewer || !isAi || !report || !documentText) return [];
+    return buildHighlightTokens(documentText, buildAiHighlightRanges(report));
+  }, [isStudentViewer, isAi, report, documentText]);
+
+  const studentFlaggedPassages = useMemo(
+    () =>
+      isStudentViewer && isAi && report ? buildFlaggedAiPassages(report) : [],
+    [isStudentViewer, isAi, report]
+  );
 
   const sources = useMemo(
     () => (isAi || !report ? [] : normalizeMatchedSources(report)),
@@ -426,11 +449,178 @@ export default function DetectionReportModal({
         ? sources.length
         : null;
 
+  const showToast = (message) => {
+    setActionToast(String(message || "").trim());
+  };
+
+  useEffect(() => {
+    if (!actionToast) return undefined;
+    const timer = window.setTimeout(() => setActionToast(""), 2800);
+    return () => window.clearTimeout(timer);
+  }, [actionToast]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKeyDown = (event) => {
+      if (event.key === "Escape" && !loading && !downloadBusy && !printBusy) {
+        onClose?.();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, loading, downloadBusy, printBusy, onClose]);
+
+  const downloadType = isAi ? "ai" : "plagiarism";
+
+  const canDownloadOrPrint = Boolean(checkId);
+  const canShare = Boolean(
+    isStudentViewer
+      ? submissionId || checkId
+      : checkId
+  );
+  const canOpenFullReport = Boolean(saplingOpenUrl);
+
+  const buildInAppShareUrl = () => {
+    const origin = window.location.origin;
+    if (isStudentViewer) {
+      const sid = encodeURIComponent(String(submissionId || ""));
+      const kind = encodeURIComponent(downloadType);
+      return `${origin}/dashboard/student?tab=Checked&submissionId=${sid}&report=${kind}`;
+    }
+    const cid = encodeURIComponent(String(checkId || ""));
+    const kind = encodeURIComponent(downloadType);
+    return `${origin}/dashboard/teacher?tab=contentCheckHistory&checkId=${cid}&report=${kind}`;
+  };
+
+  const fetchReportPdfBlob = async () => {
+    if (!checkId) {
+      throw new Error("This report is missing an id, so it cannot be downloaded.");
+    }
+    const response = await api.get(
+      `/detection/${encodeURIComponent(checkId)}/report/download`,
+      {
+        params: { type: downloadType },
+        responseType: "blob",
+      }
+    );
+    const contentType = String(response?.headers?.["content-type"] || "");
+    if (contentType.includes("application/json")) {
+      const text = await response.data.text();
+      let message = "Unable to download report.";
+      try {
+        const parsed = JSON.parse(text);
+        if (parsed?.message) message = String(parsed.message);
+      } catch (_err) {
+        /* keep default */
+      }
+      throw new Error(message);
+    }
+    const disposition = String(
+      response?.headers?.["content-disposition"] || ""
+    );
+    const matched = /filename="?([^"]+)"?/i.exec(disposition);
+    const fallbackName = `${safeFilePart(
+      report?.student?.name || (isStudentViewer ? "Student" : "Student")
+    )}_${safeFilePart(report?.assignmentTitle || "Assignment")}_${
+      isAi ? "AI-Report" : "Plagiarism-Report"
+    }.pdf`;
+    return {
+      blob: response.data,
+      filename: matched?.[1] || fallbackName,
+    };
+  };
+
+  const readErrorMessage = async (err, fallback) => {
+    const data = err?.response?.data;
+    if (data instanceof Blob) {
+      try {
+        const text = await data.text();
+        const parsed = JSON.parse(text);
+        if (parsed?.message) return String(parsed.message);
+      } catch (_parseErr) {
+        /* keep fallback */
+      }
+    }
+    return (
+      err?.response?.data?.message || err?.message || fallback
+    );
+  };
+
+  const handleDownload = async () => {
+    if (!canDownloadOrPrint || downloadBusy) return;
+    setDownloadBusy(true);
+    try {
+      const { blob, filename } = await fetchReportPdfBlob();
+      downloadBlob(blob, filename);
+    } catch (err) {
+      showToast(await readErrorMessage(err, "Download failed. Please try again."));
+    } finally {
+      setDownloadBusy(false);
+    }
+  };
+
+  const handlePrint = async () => {
+    if (!canDownloadOrPrint || printBusy) return;
+    setPrintBusy(true);
+    try {
+      const { blob } = await fetchReportPdfBlob();
+      const objectUrl = URL.createObjectURL(blob);
+      const frame = printFrameRef.current;
+      if (!frame) {
+        URL.revokeObjectURL(objectUrl);
+        throw new Error("Print view is unavailable.");
+      }
+      const onLoad = () => {
+        try {
+          frame.contentWindow?.focus();
+          frame.contentWindow?.print();
+        } catch (_err) {
+          showToast("Unable to open the print dialog.");
+        } finally {
+          window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
+          frame.removeEventListener("load", onLoad);
+          setPrintBusy(false);
+        }
+      };
+      frame.addEventListener("load", onLoad);
+      frame.src = objectUrl;
+    } catch (err) {
+      setPrintBusy(false);
+      showToast(await readErrorMessage(err, "Print failed. Please try again."));
+    }
+  };
+
+  const handleShare = async () => {
+    if (!canShare) return;
+    const shareUrl = buildInAppShareUrl();
+    const shareTitle = title;
+    try {
+      if (typeof navigator.share === "function") {
+        await navigator.share({
+          title: shareTitle,
+          text: shareTitle,
+          url: shareUrl,
+        });
+        return;
+      }
+    } catch (err) {
+      if (err?.name === "AbortError") return;
+    }
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      showToast("Link copied");
+    } catch (_err) {
+      showToast("Unable to copy link.");
+    }
+  };
+
   useEffect(() => {
     let cancelled = false;
 
     async function loadOriginal() {
-      if (!open || !saplingOpenUrl) {
+      // Teacher embeds hosted report via authorized original-report API.
+      // Students never call teacher original-report routes.
+      if (!open || !saplingOpenUrl || isStudentViewer) {
         setOriginalFrameUrl("");
         setOriginalLoading(false);
         setOriginalError("");
@@ -442,7 +632,7 @@ export default function DetectionReportModal({
         setOriginalLoading(false);
         setOriginalFrameReady(false);
         setOriginalError(
-          `This check is missing an id, so the original Sapling report cannot be loaded in-app. Use ${openOriginalLabel}.`
+          `This check is missing an id, so the hosted report cannot be loaded in-app. Use ${openFullReportLabel}.`
         );
         return;
       }
@@ -464,8 +654,8 @@ export default function DetectionReportModal({
           setOriginalError(
             `${
               result?.message ||
-              "Original Sapling report HTML could not be loaded in-app."
-            }${category} Use ${openOriginalLabel} as a fallback.`
+              "Hosted report HTML could not be loaded in-app."
+            }${category} Use ${openFullReportLabel} as a fallback.`
           );
           return;
         }
@@ -488,7 +678,7 @@ export default function DetectionReportModal({
         }
 
         setOriginalError(
-          `Original Sapling report frame token was missing. Use ${openOriginalLabel} as a fallback.`
+          `Hosted report frame token was missing. Use ${openFullReportLabel} as a fallback.`
         );
       } catch (err) {
         if (cancelled) return;
@@ -497,8 +687,8 @@ export default function DetectionReportModal({
           `${
             err?.response?.data?.message ||
             err?.message ||
-            "Original Sapling report HTML could not be loaded in-app."
-          } Use ${openOriginalLabel} as a fallback.`
+            "Hosted report HTML could not be loaded in-app."
+          } Use ${openFullReportLabel} as a fallback.`
         );
       } finally {
         if (!cancelled) setOriginalLoading(false);
@@ -509,13 +699,26 @@ export default function DetectionReportModal({
     return () => {
       cancelled = true;
     };
-  }, [open, isAi, saplingOpenUrl, checkId, openOriginalLabel]);
+  }, [open, isAi, saplingOpenUrl, checkId, isStudentViewer]);
 
   if (!open) return null;
 
-  const showAiOriginalAttempt = Boolean(isAi && saplingOpenUrl);
-  const showAiOriginalFrame = Boolean(showAiOriginalAttempt && originalFrameUrl);
-  const showPlagOriginalAttempt = Boolean(!isAi && saplingOpenUrl);
+  const showAiOriginalAttempt = Boolean(
+    isAi && saplingOpenUrl && !isStudentViewer
+  );
+  const showPlagOriginalAttempt = Boolean(
+    !isAi && saplingOpenUrl && !isStudentViewer
+  );
+
+  const studentName =
+    (report?.student?.name && String(report.student.name).trim()) || "Student";
+  const assignmentTitle =
+    (report?.assignmentTitle && String(report.assignmentTitle).trim()) ||
+    "Assignment";
+  const checkedLabel = formatCheckedAt(report?.checkedAt);
+  const subtitlePrimary = isStudentViewer
+    ? `${assignmentTitle} · Checked ${checkedLabel}`
+    : `${studentName} · ${assignmentTitle} · Checked ${checkedLabel}`;
 
   return (
     <div
@@ -547,30 +750,70 @@ export default function DetectionReportModal({
                 {title}
               </h2>
               <p className="qc-detection-report__subtitle">
-                {isAi
-                  ? showAiOriginalFrame
-                    ? "Provider: Sapling · Original hosted report only"
-                    : saplingOpenUrl
-                      ? "Provider: Sapling · Original hosted report"
-                      : "Provider: Sapling · No original hosted report"
-                  : "Provider: Sapling · Web-source similarity report"}
+                <span className="qc-detection-report__subtitle-primary">
+                  {subtitlePrimary}
+                </span>
+                <span className="qc-detection-report__subtitle-source">
+                  Source: Sapling
+                </span>
               </p>
             </div>
           </div>
           <div className="qc-detection-report__actions">
-            {saplingOpenUrl ? (
+            {canDownloadOrPrint ? (
+              <button
+                type="button"
+                className="qc-btn qc-btn-secondary qc-detection-report__action-btn"
+                onClick={handleDownload}
+                disabled={downloadBusy}
+                aria-busy={downloadBusy}
+              >
+                {downloadBusy ? (
+                  <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+                ) : (
+                  <Download size={14} aria-hidden="true" />
+                )}{" "}
+                {downloadBusy ? "Downloading…" : "Download"}
+              </button>
+            ) : null}
+            {canDownloadOrPrint ? (
+              <button
+                type="button"
+                className="qc-btn qc-btn-secondary qc-detection-report__action-btn"
+                onClick={handlePrint}
+                disabled={printBusy}
+                aria-busy={printBusy}
+              >
+                {printBusy ? (
+                  <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+                ) : (
+                  <Printer size={14} aria-hidden="true" />
+                )}{" "}
+                {printBusy ? "Preparing…" : "Print"}
+              </button>
+            ) : null}
+            {canShare ? (
+              <button
+                type="button"
+                className="qc-btn qc-btn-secondary qc-detection-report__action-btn"
+                onClick={handleShare}
+              >
+                <Share2 size={14} aria-hidden="true" /> Share
+              </button>
+            ) : null}
+            {canOpenFullReport ? (
               <a
-                className="qc-btn qc-btn-secondary"
+                className="qc-btn qc-btn-secondary qc-detection-report__action-btn"
                 href={saplingOpenUrl}
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                <ExternalLink size={14} aria-hidden="true" /> {openOriginalLabel}
+                <ExternalLink size={14} aria-hidden="true" /> {openFullReportLabel}
               </a>
             ) : null}
             <button
               type="button"
-              className="qc-btn qc-btn-ghost"
+              className="qc-btn qc-btn-secondary qc-detection-report__action-btn qc-detection-report__action-btn--close"
               onClick={onClose}
               aria-label="Close report"
             >
@@ -578,6 +821,17 @@ export default function DetectionReportModal({
             </button>
           </div>
         </header>
+        {actionToast ? (
+          <div className="qc-detection-report__toast" role="status">
+            {actionToast}
+          </div>
+        ) : null}
+        <iframe
+          ref={printFrameRef}
+          className="qc-detection-report__print-frame"
+          title="Print detection report"
+          aria-hidden="true"
+        />
 
         <div className="qc-detection-report__body">
           {loading ? (
@@ -595,25 +849,25 @@ export default function DetectionReportModal({
                 isAi ? " qc-detection-report__paper--original-only" : ""
               }`}
             >
-              {/* ── AI Detection: original hosted Sapling report only ── */}
+              {/* ── AI Detection: hosted report embed (teacher) ── */}
               {isAi && showAiOriginalAttempt ? (
                 <section
                   className="qc-detection-report__original"
-                  aria-label="Original Sapling AI report"
+                  aria-label="AI detection detailed report"
                 >
                   <div className="qc-detection-report__panel-head">
-                    <h3>Original Sapling AI Report</h3>
+                    <h3>Detailed Report</h3>
                   </div>
                   {originalLoading ? (
                     <div className="qc-detection-report__loading">
                       <Loader2 className="animate-spin" size={22} aria-hidden="true" />
-                      <p>Loading original Sapling report…</p>
+                      <p>Loading detailed report…</p>
                     </div>
                   ) : originalFrameUrl ? (
                     <>
                       <iframe
                         className="qc-detection-report__original-frame"
-                        title="Original Sapling AI Detection report"
+                        title="AI Detection detailed report"
                         sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms"
                         referrerPolicy="no-referrer"
                         src={originalFrameUrl}
@@ -621,11 +875,11 @@ export default function DetectionReportModal({
                       />
                       {!originalFrameReady ? (
                         <p className="qc-detection-report__note">
-                          Rendering original Sapling report…
+                          Rendering detailed report…
                         </p>
                       ) : null}
                       <p className="qc-detection-report__scope">
-                        This is Sapling’s original hosted report. Use Sapling’s own Download PDF
+                        This is Sapling’s hosted report. Use Sapling’s own Download PDF
                         control inside the report when available. The external link remains a
                         fallback. Anyone with that link can view it; it is not private to
                         QuickCheck Hub. QuickCheck Hub does not generate Sapling PDF reports.
@@ -633,13 +887,13 @@ export default function DetectionReportModal({
                     </>
                   ) : (
                     <div className="qc-detection-report__unavailable" role="status">
-                      <h3>Original Sapling hosted report unavailable in-app</h3>
+                      <h3>Hosted report unavailable in-app</h3>
                       <p>
                         {originalError ||
-                          "The original Sapling AI report could not be embedded."}
+                          "The AI detection report could not be embedded."}
                       </p>
                       <p>
-                        Use Open Original Sapling AI Report if the provider link is still valid.
+                        Use Open Full Report if the provider link is still valid.
                         QuickCheck Hub does not invent a Sapling report or substitute a
                         QuickCheck-generated report.
                       </p>
@@ -648,19 +902,79 @@ export default function DetectionReportModal({
                 </section>
               ) : null}
 
-              {isAi && !showAiOriginalAttempt ? (
+              {isAi && isStudentViewer ? (
+                <section
+                  className="qc-detection-report__student-ai"
+                  aria-label="AI detection detailed report"
+                >
+                  <div className="qc-detection-report__panel-head">
+                    <h3>Detailed Report</h3>
+                  </div>
+                  <div className="qc-detection-report__stats" aria-label="AI detection summary">
+                    <StatCard
+                      label="AI probability"
+                      value={formatPercentOrNA(report?.summary?.aiProbability)}
+                    />
+                    <StatCard
+                      label="Verdict"
+                      value={
+                        formatProfessionalVerdict(report?.summary?.verdict, {
+                          flaggedCount: studentFlaggedPassages.length,
+                        }) ||
+                        formatVerdictLabel(report?.summary?.verdict) ||
+                        "N/A"
+                      }
+                    />
+                    <StatCard
+                      label="Flagged parts"
+                      value={
+                        studentFlaggedPassages.length
+                          ? String(studentFlaggedPassages.length)
+                          : "—"
+                      }
+                    />
+                  </div>
+                  {describeOverallAiResult(report) ? (
+                    <p className="qc-detection-report__explain">
+                      {describeOverallAiResult(report)}
+                    </p>
+                  ) : null}
+                  {studentFlaggedPassages.length ? (
+                    <ol className="qc-detection-report__flagged-list">
+                      {studentFlaggedPassages.map((passage, index) => (
+                        <li key={`student-ai-flag-${index}`}>
+                          <p className="qc-detection-report__flagged-text">
+                            {passage.text || passage.sentence || "Flagged passage"}
+                          </p>
+                        </li>
+                      ))}
+                    </ol>
+                  ) : null}
+                  <div className="qc-detection-report__panel-head">
+                    <h3>Checked Text</h3>
+                  </div>
+                  <HighlightedDocument
+                    tokens={studentAiTokens}
+                    containerRef={checkedTextRef}
+                    selectedPassageIndex={null}
+                    emptyMessage="No checked text is available from the provider for this report."
+                  />
+                </section>
+              ) : null}
+
+              {isAi && !showAiOriginalAttempt && !isStudentViewer ? (
                 <section
                   className="qc-detection-report__unavailable"
-                  aria-label="Original Sapling AI report unavailable"
+                  aria-label="AI detection report unavailable"
                 >
-                  <h3>Original Sapling hosted report unavailable</h3>
+                  <h3>Hosted report unavailable</h3>
                   <p>
-                    No original Sapling-hosted AI report URL is stored for this check. Re-run AI
+                    No Sapling-hosted AI report URL is stored for this check. Re-run AI
                     Detection when Sapling create_report succeeds to obtain one.
                   </p>
                   <p>
                     QuickCheck Hub does not invent a Sapling report URL or show a
-                    QuickCheck-generated report in place of Sapling’s original.
+                    QuickCheck-generated report in place of Sapling’s hosted report.
                   </p>
                 </section>
               ) : null}
@@ -669,17 +983,20 @@ export default function DetectionReportModal({
               {!isAi && showPlagOriginalAttempt ? (
                 <section
                   className="qc-detection-report__original"
-                  aria-label="Original Sapling plagiarism report"
+                  aria-label="Plagiarism detailed report"
                 >
+                  <div className="qc-detection-report__panel-head">
+                    <h3>Detailed Report</h3>
+                  </div>
                   {originalLoading ? (
                     <div className="qc-detection-report__original-status">
                       <Loader2 className="qc-spin" size={18} aria-hidden="true" />
-                      <p>Loading original Sapling plagiarism report…</p>
+                      <p>Loading detailed report…</p>
                     </div>
                   ) : originalFrameUrl ? (
                     <iframe
                       className="qc-detection-report__original-frame"
-                      title="Original Sapling plagiarism report"
+                      title="Plagiarism detailed report"
                       sandbox="allow-scripts allow-same-origin allow-popups allow-forms"
                       referrerPolicy="no-referrer"
                       src={originalFrameUrl}
@@ -692,6 +1009,11 @@ export default function DetectionReportModal({
               {!isAi ? (
                 plagHasEvidence ? (
                   <>
+                    {!showPlagOriginalAttempt ? (
+                      <div className="qc-detection-report__panel-head">
+                        <h3>Detailed Report</h3>
+                      </div>
+                    ) : null}
                     {/* A. Assignment Information */}
                     <section
                       className="qc-detection-report__assignment"

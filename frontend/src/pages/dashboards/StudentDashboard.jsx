@@ -586,6 +586,10 @@ export default function StudentDashboard() {
           onLogout={handleLogout}
           onOpenProfile={() => setShellView('profile')}
           onOpenSettings={() => setShellView('settings')}
+          onDetectionReportNotificationClick={() => {
+            setShellView('main');
+            setActiveTab('Checked');
+          }}
         />
       }
 
@@ -1257,36 +1261,12 @@ export default function StudentDashboard() {
                         <StudentAiDetectionReportPanel
                           submissionId={selectedAsgn.submissionId}
                         />
-                      ) : (
-                        <section
-                          className="qc-student-detail-modal__section qc-student-detection qc-student-detection--ai"
-                          aria-label="AI Detection Report"
-                        >
-                          <p className="qc-student-detail-modal__stat-label">
-                            AI Detection Report
-                          </p>
-                          <p className="qc-student-detection__empty">
-                            This AI detection report has not been shared with you.
-                          </p>
-                        </section>
-                      )}
+                      ) : null}
                       {selectedAsgn.plagiarism != null ? (
                         <StudentPlagiarismReportPanel
                           submissionId={selectedAsgn.submissionId}
                         />
-                      ) : (
-                        <section
-                          className="qc-student-detail-modal__section qc-student-detection qc-student-detection--plagiarism"
-                          aria-label="Plagiarism Report"
-                        >
-                          <p className="qc-student-detail-modal__stat-label">
-                            Plagiarism Report
-                          </p>
-                          <p className="qc-student-detection__empty">
-                            This plagiarism report has not been shared with you.
-                          </p>
-                        </section>
-                      )}
+                      ) : null}
                     </>
                   ) : null}
 
@@ -1491,51 +1471,43 @@ function CheckedResultCard({
               <span className="qc-checked-result-card__metric-value">{scoreText}</span>
             </div>
 
-            <div className="qc-checked-result-card__metric qc-checked-result-card__metric--ai min-w-0">
-              <span className="qc-checked-result-card__metric-head">
-                <Sparkles size={18} className="qc-checked-result-card__metric-icon is-purple" aria-hidden="true" />
-                <span className="qc-checked-result-card__metric-label">AI Detection</span>
-              </span>
-              {aiInfo.shared ? (
-                <>
-                  <span className="qc-checked-result-card__metric-value">{aiInfo.label}</span>
-                  <button
-                    type="button"
-                    className={`qc-checked-result-card__report-link${openReportKind === "ai" ? " is-open" : ""}`}
-                    onClick={() => toggleReportLink("ai")}
-                    aria-expanded={openReportKind === "ai"}
-                  >
-                    <FileBarChart size={12} aria-hidden="true" />
-                    AI report
-                  </button>
-                </>
-              ) : (
-                <span className="qc-checked-result-card__metric-muted">Not shared</span>
-              )}
-            </div>
+            {aiInfo.shared ? (
+              <div className="qc-checked-result-card__metric qc-checked-result-card__metric--ai min-w-0">
+                <span className="qc-checked-result-card__metric-head">
+                  <Sparkles size={18} className="qc-checked-result-card__metric-icon is-purple" aria-hidden="true" />
+                  <span className="qc-checked-result-card__metric-label">AI Detection</span>
+                </span>
+                <span className="qc-checked-result-card__metric-value">{aiInfo.label}</span>
+                <button
+                  type="button"
+                  className={`qc-checked-result-card__report-link${openReportKind === "ai" ? " is-open" : ""}`}
+                  onClick={() => toggleReportLink("ai")}
+                  aria-expanded={openReportKind === "ai"}
+                >
+                  <FileBarChart size={12} aria-hidden="true" />
+                  View AI Report
+                </button>
+              </div>
+            ) : null}
 
-            <div className="qc-checked-result-card__metric qc-checked-result-card__metric--plagiarism min-w-0">
-              <span className="qc-checked-result-card__metric-head">
-                <Layers size={18} className="qc-checked-result-card__metric-icon is-red" aria-hidden="true" />
-                <span className="qc-checked-result-card__metric-label">Plagiarism</span>
-              </span>
-              {plagiarismInfo.shared ? (
-                <>
-                  <span className="qc-checked-result-card__metric-value">{plagiarismInfo.label}</span>
-                  <button
-                    type="button"
-                    className={`qc-checked-result-card__report-link${openReportKind === "plagiarism" ? " is-open" : ""}`}
-                    onClick={() => toggleReportLink("plagiarism")}
-                    aria-expanded={openReportKind === "plagiarism"}
-                  >
-                    <FileBarChart size={12} aria-hidden="true" />
-                    Plagiarism report
-                  </button>
-                </>
-              ) : (
-                <span className="qc-checked-result-card__metric-muted">Not shared</span>
-              )}
-            </div>
+            {plagiarismInfo.shared ? (
+              <div className="qc-checked-result-card__metric qc-checked-result-card__metric--plagiarism min-w-0">
+                <span className="qc-checked-result-card__metric-head">
+                  <Layers size={18} className="qc-checked-result-card__metric-icon is-red" aria-hidden="true" />
+                  <span className="qc-checked-result-card__metric-label">Plagiarism</span>
+                </span>
+                <span className="qc-checked-result-card__metric-value">{plagiarismInfo.label}</span>
+                <button
+                  type="button"
+                  className={`qc-checked-result-card__report-link${openReportKind === "plagiarism" ? " is-open" : ""}`}
+                  onClick={() => toggleReportLink("plagiarism")}
+                  aria-expanded={openReportKind === "plagiarism"}
+                >
+                  <FileBarChart size={12} aria-hidden="true" />
+                  View Plagiarism Report
+                </button>
+              </div>
+            ) : null}
           </div>
 
           <StatusBadge status="published" className="qc-checked-result-card__badge" />

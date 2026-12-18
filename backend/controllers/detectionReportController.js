@@ -1,6 +1,9 @@
 /**
  * Authorized send of AI / plagiarism / combined detection reports to students.
- * Never invents percentages. Never claims email delivery when SMTP is down.
+ * Sets submission share flags (aiReportShared / plagiarismReportShared) and
+ * creates in-app notifications. Never invents percentages. Never claims email
+ * delivery when SMTP is down. Idempotent: already-shared reports skip a second
+ * notification.
  */
 const mongoose = require("mongoose");
 const SimilarityCheck = require("../models/SimilarityCheck");
@@ -9,6 +12,7 @@ const Submission = require("../models/Submission");
 const User = require("../models/User");
 const { create: createNotification } = require("./notificationController");
 const { sendTransactionalEmail } = require("../services/transactionalEmail");
+const { applyReportShareFlags } = require("../utils/publicationVisibility");
 
 const MAX_BATCH = 40;
 
@@ -24,6 +28,10 @@ function normalizeReportType(value) {
   if (raw === "plagiarism" || raw === "plagiarism_check") return "plagiarism";
   if (raw === "combined" || raw === "both") return "combined";
   return null;
+}
+
+function isCompletedCheck(row) {
+  return String(row?.status || "").toLowerCase() === "completed";
 }
 
 function scoreLine(label, status, percent) {
@@ -58,7 +66,7 @@ function buildEmailBodies({
       ? "AI Detection Report"
       : reportType === "plagiarism"
         ? "Plagiarism Report"
-        : "Combined Detection Report";
+        : "AI Detection and Plagiarism Reports";
 
   const lines = [
     `Your teacher (${teacherName || "Teacher"}) shared a QuickCheck Hub ${typeLabel}.`,
@@ -69,7 +77,7 @@ function buildEmailBodies({
   if (reportType === "plagiarism" || reportType === "combined") lines.push(plagLine);
   lines.push(
     "",
-    "Scores appear only when a connected provider completed the check. Sign in to QuickCheck Hub to review authorized details.",
+    "Open Checked Results in QuickCheck Hub to view the shared report(s).",
     "",
     "— QuickCheck Hub"
   );
@@ -78,6 +86,19 @@ function buildEmailBodies({
     .map((line) => (line ? String(line).replace(/</g, "&lt;") : "<br/>"))
     .join("<br/>")}</p>`;
   return { subject: `QuickCheck Hub — ${typeLabel}`, text, html, typeLabel };
+}
+
+function notificationCopy(reportType, assignmentTitle) {
+  const title = "New report available";
+  let message;
+  if (reportType === "ai") {
+    message = `Your teacher shared the AI Detection report for ${assignmentTitle}.`;
+  } else if (reportType === "plagiarism") {
+    message = `Your teacher shared the Plagiarism report for ${assignmentTitle}.`;
+  } else {
+    message = `Your teacher shared the AI Detection and Plagiarism reports for ${assignmentTitle}.`;
+  }
+  return { title, message };
 }
 
 async function loadOwnedBundle(req, item) {
@@ -98,7 +119,6 @@ async function loadOwnedBundle(req, item) {
     }).lean();
   }
 
-  // Combined by runId when ids omitted.
   if ((!aiRow || !plagRow) && item.runId) {
     const runId = String(item.runId).trim();
     if (runId) {
@@ -115,12 +135,33 @@ async function loadOwnedBundle(req, item) {
     }
   }
 
+  if ((!aiRow || !plagRow) && item.submissionId && isObjectId(item.submissionId)) {
+    if (!aiRow) {
+      aiRow = await AiDetectionCheck.findOne({
+        teacherId,
+        submission: item.submissionId,
+      })
+        .sort({ createdAt: -1 })
+        .lean();
+    }
+    if (!plagRow) {
+      plagRow = await SimilarityCheck.findOne({
+        teacherId,
+        submission: item.submissionId,
+      })
+        .sort({ createdAt: -1 })
+        .lean();
+    }
+  }
+
   return { aiRow, plagRow };
 }
 
 /**
  * POST /api/teacher/detection-reports/send
- * Body: { reportType, items: [{ aiDetectionCheckId?, plagiarismCheckId?, runId? }] }
+ * POST /api/teacher/detection/notify-students
+ * Body: { reportType: "ai"|"plagiarism"|"both"|"combined", items: [...] }
+ *   or  { reportType, submissionIds: string[] }
  */
 exports.sendDetectionReports = async (req, res) => {
   try {
@@ -129,12 +170,18 @@ exports.sendDetectionReports = async (req, res) => {
       return res.status(400).json({
         success: false,
         code: "INVALID_REPORT_TYPE",
-        message:
-          "reportType must be ai, plagiarism, or combined.",
+        message: "reportType must be ai, plagiarism, or both.",
       });
     }
 
-    const items = Array.isArray(req.body?.items) ? req.body.items : [];
+    let items = Array.isArray(req.body?.items) ? req.body.items.slice() : [];
+
+    if (!items.length && Array.isArray(req.body?.submissionIds)) {
+      items = req.body.submissionIds
+        .filter((id) => isObjectId(id))
+        .map((submissionId) => ({ submissionId: String(submissionId) }));
+    }
+
     if (!items.length) {
       return res.status(400).json({
         success: false,
@@ -151,92 +198,130 @@ exports.sendDetectionReports = async (req, res) => {
     }
 
     const teacherName = req.user?.name || "Teacher";
-    const results = [];
+    const details = [];
     let sent = 0;
-    let failed = 0;
+    let skipped = 0;
 
     for (const raw of items.slice(0, MAX_BATCH)) {
       const { aiRow, plagRow } = await loadOwnedBundle(req, raw || {});
 
-      if (reportType === "ai" && !aiRow) {
-        failed += 1;
-        results.push({
+      const wantAi = reportType === "ai" || reportType === "combined";
+      const wantPlag = reportType === "plagiarism" || reportType === "combined";
+
+      const aiReady = wantAi && aiRow && isCompletedCheck(aiRow);
+      const plagReady = wantPlag && plagRow && isCompletedCheck(plagRow);
+
+      if (reportType === "ai" && !aiReady) {
+        skipped += 1;
+        details.push({
           ok: false,
-          code: "REPORT_NOT_FOUND",
-          message: "AI detection report not found for this teacher.",
+          skipped: true,
+          reason: aiRow ? "not_completed" : "not_checked",
+          message: "AI report is missing or not completed.",
         });
         continue;
       }
-      if (reportType === "plagiarism" && !plagRow) {
-        failed += 1;
-        results.push({
+      if (reportType === "plagiarism" && !plagReady) {
+        skipped += 1;
+        details.push({
           ok: false,
-          code: "REPORT_NOT_FOUND",
-          message: "Plagiarism report not found for this teacher.",
+          skipped: true,
+          reason: plagRow ? "not_completed" : "not_checked",
+          message: "Plagiarism report is missing or not completed.",
         });
         continue;
       }
-      if (reportType === "combined" && !aiRow && !plagRow) {
-        failed += 1;
-        results.push({
+      if (reportType === "combined" && !aiReady && !plagReady) {
+        skipped += 1;
+        details.push({
           ok: false,
-          code: "REPORT_NOT_FOUND",
-          message: "Combined report parts not found for this teacher.",
-        });
-        continue;
-      }
-      if (reportType === "combined" && (!aiRow || !plagRow)) {
-        failed += 1;
-        results.push({
-          ok: false,
-          code: "PARTIAL_COMBINED",
-          message:
-            "Combined report requires both AI detection and plagiarism checks. One part is missing.",
+          skipped: true,
+          reason: "not_checked",
+          message: "No completed AI or Plagiarism report to send.",
         });
         continue;
       }
 
-      const studentId = aiRow?.studentId || plagRow?.studentId;
-      const assignmentId = aiRow?.assignment || plagRow?.assignment;
-      const submissionId = aiRow?.submission || plagRow?.submission;
+      // Effective type for this item (may be partial for combined).
+      let effectiveType = reportType;
+      if (reportType === "combined") {
+        if (aiReady && plagReady) effectiveType = "combined";
+        else if (aiReady) effectiveType = "ai";
+        else effectiveType = "plagiarism";
+      }
+
+      const studentId =
+        (aiReady && aiRow?.studentId) ||
+        (plagReady && plagRow?.studentId) ||
+        aiRow?.studentId ||
+        plagRow?.studentId;
+      const assignmentId =
+        (aiReady && aiRow?.assignment) ||
+        (plagReady && plagRow?.assignment) ||
+        aiRow?.assignment ||
+        plagRow?.assignment;
+      const submissionId =
+        raw?.submissionId ||
+        (aiReady && aiRow?.submission) ||
+        (plagReady && plagRow?.submission) ||
+        aiRow?.submission ||
+        plagRow?.submission;
 
       if (!studentId) {
-        failed += 1;
-        results.push({
+        skipped += 1;
+        details.push({
           ok: false,
-          code: "STUDENT_MISSING",
+          skipped: true,
+          reason: "student_missing",
           message: "Report has no student recipient.",
         });
         continue;
       }
 
-      // Ownership re-check via submission when present.
-      if (submissionId) {
-        const submission = await Submission.findOne({
+      let submission = null;
+      if (submissionId && isObjectId(submissionId)) {
+        submission = await Submission.findOne({
           _id: submissionId,
           teacherId: req.user._id,
-        })
-          .select("_id student")
-          .lean();
+        });
         if (!submission) {
-          failed += 1;
-          results.push({
+          skipped += 1;
+          details.push({
             ok: false,
-            code: "FORBIDDEN",
+            skipped: true,
+            reason: "forbidden",
             message: "Submission is not owned by this teacher.",
           });
           continue;
         }
+      } else if (assignmentId && studentId) {
+        submission = await Submission.findOne({
+          assignment: assignmentId,
+          student: studentId,
+          teacherId: req.user._id,
+        }).sort({ createdAt: -1 });
+      }
+
+      if (!submission) {
+        skipped += 1;
+        details.push({
+          ok: false,
+          skipped: true,
+          reason: "submission_missing",
+          message: "Could not resolve the student submission for this report.",
+        });
+        continue;
       }
 
       const student = await User.findById(studentId)
         .select("name email role")
         .lean();
       if (!student || student.role !== "student") {
-        failed += 1;
-        results.push({
+        skipped += 1;
+        details.push({
           ok: false,
-          code: "STUDENT_NOT_FOUND",
+          skipped: true,
+          reason: "student_not_found",
           message: "Student recipient was not found.",
         });
         continue;
@@ -254,28 +339,51 @@ exports.sendDetectionReports = async (req, res) => {
         if (asgn?.title) assignmentTitle = asgn.title;
       }
 
+      const shareAi =
+        effectiveType === "ai" || effectiveType === "combined";
+      const sharePlag =
+        effectiveType === "plagiarism" || effectiveType === "combined";
+
+      const alreadyAi = submission.aiReportShared === true;
+      const alreadyPlag = submission.plagiarismReportShared === true;
+      const alreadyFullyShared =
+        (shareAi ? alreadyAi : true) && (sharePlag ? alreadyPlag : true);
+
+      // Set share flags (idempotent — setting true again is fine).
+      applyReportShareFlags(submission, {
+        aiReportShared: shareAi ? true : undefined,
+        plagiarismReportShared: sharePlag ? true : undefined,
+      });
+      await submission.save();
+
+      let notificationCreated = false;
+      if (!alreadyFullyShared) {
+        const copy = notificationCopy(effectiveType, assignmentTitle);
+        await createNotification({
+          recipient: student._id,
+          title: copy.title,
+          message: copy.message,
+          type: "detection_report_shared",
+          meta: {
+            kind: "detection_report",
+            reportType: effectiveType,
+            aiDetectionCheckId: aiReady ? aiRow?._id || null : null,
+            plagiarismCheckId: plagReady ? plagRow?._id || null : null,
+            assignmentId: assignmentId || null,
+            submissionId: submission._id,
+            tab: "Checked",
+          },
+          url: "/dashboard/student?tab=Checked",
+        });
+        notificationCreated = true;
+      }
+
       const mail = buildEmailBodies({
-        reportType,
+        reportType: effectiveType,
         assignmentTitle,
         teacherName,
-        aiRow,
-        plagRow,
-      });
-
-      await createNotification({
-        recipient: student._id,
-        title: mail.typeLabel,
-        message: `${assignmentTitle}: ${mail.typeLabel} shared by your teacher.`,
-        type: "system",
-        meta: {
-          kind: "detection_report",
-          reportType,
-          aiDetectionCheckId: aiRow?._id || null,
-          plagiarismCheckId: plagRow?._id || null,
-          assignmentId: assignmentId || null,
-          submissionId: submissionId || null,
-        },
-        url: "/dashboard/student",
+        aiRow: aiReady ? aiRow : null,
+        plagRow: plagReady ? plagRow : null,
       });
 
       let emailResult = {
@@ -283,57 +391,70 @@ exports.sendDetectionReports = async (req, res) => {
         code: "EMAIL_SKIPPED_NO_ADDRESS",
         message: "Student has no email address on file.",
       };
-      if (student.email) {
+      if (!alreadyFullyShared && student.email) {
         emailResult = await sendTransactionalEmail({
           to: student.email,
           subject: mail.subject,
           text: mail.text,
           html: mail.html,
         });
+      } else if (alreadyFullyShared) {
+        emailResult = {
+          ok: true,
+          code: "ALREADY_SENT",
+          message: "Report was already shared; skipped duplicate notify.",
+        };
       }
 
-      if (emailResult.ok) {
-        sent += 1;
-        results.push({
+      if (alreadyFullyShared) {
+        skipped += 1;
+        details.push({
           ok: true,
+          skipped: true,
+          reason: "already_sent",
           studentId: student._id,
           studentName: student.name,
-          emailDelivered: true,
-          notificationCreated: true,
+          submissionId: submission._id,
+          message: "Already sent.",
+          notificationCreated: false,
         });
-      } else if (emailResult.code === "EMAIL_NOT_CONFIGURED") {
-        // In-app notification still delivered — report honest email status.
+        continue;
+      }
+
+      const emailOk =
+        emailResult.ok ||
+        emailResult.code === "EMAIL_NOT_CONFIGURED" ||
+        emailResult.code === "EMAIL_SKIPPED_NO_ADDRESS";
+
+      if (emailOk) {
         sent += 1;
-        results.push({
+        details.push({
           ok: true,
           studentId: student._id,
           studentName: student.name,
-          emailDelivered: false,
-          notificationCreated: true,
-          emailCode: emailResult.code,
-          emailMessage: emailResult.message,
-          message:
-            "In-app notification created. Transactional email is not configured.",
-        });
-      } else if (emailResult.code === "EMAIL_SKIPPED_NO_ADDRESS") {
-        sent += 1;
-        results.push({
-          ok: true,
-          studentId: student._id,
-          studentName: student.name,
-          emailDelivered: false,
-          notificationCreated: true,
-          emailCode: emailResult.code,
-          emailMessage: emailResult.message,
+          submissionId: submission._id,
+          emailDelivered: Boolean(emailResult.ok && emailResult.code !== "EMAIL_NOT_CONFIGURED"),
+          notificationCreated,
+          effectiveType,
+          partialCombined:
+            reportType === "combined" && effectiveType !== "combined",
+          skippedParts:
+            reportType === "combined" && effectiveType !== "combined"
+              ? effectiveType === "ai"
+                ? ["plagiarism"]
+                : ["ai"]
+              : [],
         });
       } else {
-        failed += 1;
-        results.push({
-          ok: false,
+        // Notification created but email failed — still count as sent for in-app.
+        sent += 1;
+        details.push({
+          ok: true,
           studentId: student._id,
           studentName: student.name,
+          submissionId: submission._id,
           emailDelivered: false,
-          notificationCreated: true,
+          notificationCreated,
           code: emailResult.code || "EMAIL_PROVIDER_ERROR",
           message:
             emailResult.message ||
@@ -342,21 +463,176 @@ exports.sendDetectionReports = async (req, res) => {
       }
     }
 
+    const typeWord =
+      reportType === "ai"
+        ? "AI Report"
+        : reportType === "plagiarism"
+          ? "Plagiarism Report"
+          : "Both Reports";
+
+    let message = `${typeWord} sent to ${sent} student${sent === 1 ? "" : "s"}`;
+    if (skipped > 0) {
+      message += `. ${skipped} skipped (not checked yet or already sent)`;
+    }
+
     return res.json({
-      success: failed === 0,
+      success: true,
       sent,
-      failed,
+      skipped,
+      failed: 0,
       reportType,
-      results,
-      message:
-        failed === 0
-          ? `Sent ${sent} ${reportType} report(s).`
-          : `Completed with ${sent} sent and ${failed} failed.`,
+      details,
+      results: details,
+      message,
     });
   } catch (error) {
     return res.status(500).json({
       success: false,
       message: "Unable to send detection reports.",
+      error: error.message,
+    });
+  }
+};
+
+/** Alias matching POST /api/teacher/detection/notify-students */
+exports.notifyStudents = exports.sendDetectionReports;
+
+/**
+ * DELETE /api/teacher/detection/history
+ * Body: { aiDetectionCheckId?, plagiarismCheckId?, submissionId? }
+ * Deletes only the named detection check(s) owned by this teacher.
+ * Clears matching share flags on the submission. Never deletes the submission,
+ * grades, marks, or files. Removes related student "report shared" notifications.
+ */
+exports.deleteHistoryRecord = async (req, res) => {
+  try {
+    const teacherId = req.user?._id;
+    if (!teacherId) {
+      return res.status(401).json({
+        success: false,
+        code: "UNAUTHORIZED",
+        message: "Authentication required.",
+      });
+    }
+
+    const aiId = String(req.body?.aiDetectionCheckId || req.query?.aiDetectionCheckId || "").trim();
+    const plagId = String(
+      req.body?.plagiarismCheckId || req.query?.plagiarismCheckId || ""
+    ).trim();
+    let submissionId = String(
+      req.body?.submissionId || req.query?.submissionId || ""
+    ).trim();
+
+    if ((!aiId || !isObjectId(aiId)) && (!plagId || !isObjectId(plagId))) {
+      return res.status(400).json({
+        success: false,
+        code: "INVALID_IDS",
+        message: "Provide a valid aiDetectionCheckId and/or plagiarismCheckId.",
+      });
+    }
+
+    let aiRow = null;
+    let plagRow = null;
+    let deletedAi = 0;
+    let deletedPlag = 0;
+
+    if (aiId && isObjectId(aiId)) {
+      aiRow = await AiDetectionCheck.findOne({ _id: aiId, teacherId });
+      if (!aiRow) {
+        return res.status(404).json({
+          success: false,
+          code: "NOT_FOUND",
+          message: "AI detection record not found for this teacher.",
+        });
+      }
+    }
+    if (plagId && isObjectId(plagId)) {
+      plagRow = await SimilarityCheck.findOne({ _id: plagId, teacherId });
+      if (!plagRow) {
+        return res.status(404).json({
+          success: false,
+          code: "NOT_FOUND",
+          message: "Plagiarism detection record not found for this teacher.",
+        });
+      }
+    }
+
+    if (!submissionId) {
+      submissionId = String(
+        aiRow?.submission || plagRow?.submission || ""
+      ).trim();
+    }
+
+    if (aiRow) {
+      await AiDetectionCheck.deleteOne({ _id: aiRow._id, teacherId });
+      deletedAi = 1;
+    }
+    if (plagRow) {
+      await SimilarityCheck.deleteOne({ _id: plagRow._id, teacherId });
+      deletedPlag = 1;
+    }
+
+    let shareCleared = { ai: false, plagiarism: false };
+    let wasShared = false;
+    if (submissionId && isObjectId(submissionId)) {
+      const submission = await Submission.findOne({
+        _id: submissionId,
+        teacherId,
+      });
+      if (submission) {
+        wasShared =
+          (deletedAi > 0 && submission.aiReportShared === true) ||
+          (deletedPlag > 0 && submission.plagiarismReportShared === true);
+        if (deletedAi > 0 && submission.aiReportShared === true) {
+          applyReportShareFlags(submission, { aiReportShared: false });
+          shareCleared.ai = true;
+        }
+        if (deletedPlag > 0 && submission.plagiarismReportShared === true) {
+          applyReportShareFlags(submission, { plagiarismReportShared: false });
+          shareCleared.plagiarism = true;
+        }
+        if (shareCleared.ai || shareCleared.plagiarism) {
+          await submission.save();
+        }
+      }
+
+      // Remove related student notifications for this submission / checks.
+      const Notification = require("../models/Notification");
+      const orClauses = [
+        { "meta.submissionId": submissionId },
+        { "meta.submissionId": String(submissionId) },
+      ];
+      if (aiId) {
+        orClauses.push(
+          { "meta.aiDetectionCheckId": aiId },
+          { "meta.aiDetectionCheckId": String(aiId) }
+        );
+      }
+      if (plagId) {
+        orClauses.push(
+          { "meta.plagiarismCheckId": plagId },
+          { "meta.plagiarismCheckId": String(plagId) }
+        );
+      }
+      await Notification.deleteMany({
+        type: "detection_report_shared",
+        $or: orClauses,
+      });
+    }
+
+    return res.json({
+      success: true,
+      deletedAi,
+      deletedPlagiarism: deletedPlag,
+      shareCleared,
+      wasShared,
+      submissionId: submissionId || null,
+      message: "Record deleted",
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: "Unable to delete detection history record.",
       error: error.message,
     });
   }

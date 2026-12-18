@@ -74,7 +74,7 @@ async function fetchOwnedOriginalHtml(row) {
         code: "ORIGINAL_REPORT_NOT_AVAILABLE",
         failureCategory: "MISSING_STORED_URL",
         message:
-          "No original Sapling-hosted AI report URL is stored for this check.",
+          "No Sapling-hosted AI report URL is stored for this check.",
       },
     };
   }
@@ -739,7 +739,7 @@ exports.getOriginalReportHtml = async (req, res) => {
       success: false,
       code: "ORIGINAL_REPORT_INTERNAL_ERROR",
       failureCategory: "INTERNAL_ERROR",
-      message: "Unable to load original Sapling AI report.",
+      message: "Unable to load the hosted AI report.",
     });
   }
 };
@@ -793,6 +793,6 @@ exports.getOriginalReportFrame = async (req, res) => {
     return res
       .status(500)
       .type("text/plain")
-      .send("Unable to load original Sapling AI report.");
+      .send("Unable to load the hosted AI report.");
   }
 };

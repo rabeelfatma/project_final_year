@@ -213,10 +213,10 @@ export function StudentAiDetectionReportPanel({ submissionId }) {
             <MetaRow label="Report date" value={formatCheckedAt(report.checkedAt)} />
             {openUrl ? (
               <MetaRow
-                label="Original provider report"
+                label="Full report"
                 value={
                   <a href={openUrl} target="_blank" rel="noreferrer">
-                    Open provider link
+                    Open Full Report
                   </a>
                 }
               />
@@ -317,10 +317,10 @@ export function StudentPlagiarismReportPanel({ submissionId }) {
             <MetaRow label="Report date" value={formatCheckedAt(report.checkedAt)} />
             {openUrl ? (
               <MetaRow
-                label="Original provider report"
+                label="Full report"
                 value={
                   <a href={openUrl} target="_blank" rel="noreferrer">
-                    Open provider link
+                    Open Full Report
                   </a>
                 }
               />

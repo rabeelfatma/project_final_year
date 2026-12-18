@@ -81,7 +81,7 @@ export default function OverflowMenu({
     <div className={`qc-overflow-menu ${className}`.trim()} ref={rootRef}>
       <button
         type="button"
-        className={`qc-overflow-trigger${buttonLabel ? " qc-overflow-trigger--labelled" : ""}`}
+        className={`qc-overflow-trigger${buttonLabel ? " qc-overflow-trigger--labelled" : ""}${className ? ` ${className}` : ""}`}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={menuId}
@@ -105,37 +105,45 @@ export default function OverflowMenu({
             id={menuId}
             ref={panelRef}
             role="menu"
-            className="qc-overflow-panel qc-overflow-panel--fixed"
+            className={`qc-overflow-panel qc-overflow-panel--fixed${className ? ` ${className}` : ""}`}
             style={{ top: coords.top, left: coords.left }}
           >
-            {visibleItems.map((item) => (
-              <button
-                key={item.id || item.label}
-                type="button"
-                role="menuitem"
-                className={`qc-overflow-item ${item.danger ? "is-danger" : ""} ${item.disabled ? "is-disabled" : ""}`}
-                disabled={Boolean(item.disabled)}
-                title={item.title || undefined}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  if (item.disabled) return;
-                  setOpen(false);
-                  // Defer confirm/dialogs until after the portaled menu unmounts
-                  // (sync window.confirm here made Archive look unreliable).
-                  const select = item.onSelect;
-                  if (typeof select === "function") {
-                    window.setTimeout(() => select(), 0);
-                  }
-                }}
-              >
-                {item.icon ? (
-                  <span className="qc-overflow-item__icon" aria-hidden="true">
-                    {item.icon}
-                  </span>
-                ) : null}
-                <span>{item.label}</span>
-              </button>
-            ))}
+            {visibleItems.map((item, index) =>
+              item.divider ? (
+                <div
+                  key={item.id || `divider-${index}`}
+                  className="qc-overflow-divider"
+                  role="separator"
+                />
+              ) : (
+                <button
+                  key={item.id || item.label}
+                  type="button"
+                  role="menuitem"
+                  className={`qc-overflow-item ${item.danger ? "is-danger" : ""} ${item.disabled ? "is-disabled" : ""}`}
+                  disabled={Boolean(item.disabled)}
+                  title={item.title || undefined}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    if (item.disabled) return;
+                    setOpen(false);
+                    // Defer confirm/dialogs until after the portaled menu unmounts
+                    // (sync window.confirm here made Archive look unreliable).
+                    const select = item.onSelect;
+                    if (typeof select === "function") {
+                      window.setTimeout(() => select(), 0);
+                    }
+                  }}
+                >
+                  {item.icon ? (
+                    <span className="qc-overflow-item__icon" aria-hidden="true">
+                      {item.icon}
+                    </span>
+                  ) : null}
+                  <span>{item.label}</span>
+                </button>
+              )
+            )}
           </div>,
           document.body
         )}
