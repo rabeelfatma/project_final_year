@@ -979,14 +979,112 @@
   text-align: left;
 }
 
-.qc-teacher-dashboard .teacher-history-col-student { width: 15%; }
-.qc-teacher-dashboard .teacher-history-col-assignment { width: 16%; }
-.qc-teacher-dashboard .teacher-history-col-type { width: 14%; }
+.qc-teacher-dashboard .teacher-history-col-student { width: 18%; min-width: 8.5rem; }
+.qc-teacher-dashboard .teacher-history-col-assignment { width: 15%; }
+.qc-teacher-dashboard .teacher-history-col-type { width: 13%; }
 .qc-teacher-dashboard .teacher-history-col-ai { width: 9%; }
 .qc-teacher-dashboard .teacher-history-col-plag { width: 11%; }
-.qc-teacher-dashboard .teacher-history-col-checked { width: 14%; }
+.qc-teacher-dashboard .teacher-history-col-checked { width: 13%; }
 .qc-teacher-dashboard .teacher-history-col-status { width: 12%; }
 .qc-teacher-dashboard .teacher-history-col-report { width: 9%; }
+
+/* Detection History / Evaluation History student cell (name + roll). */
+.qc-teacher-dashboard .teacher-history-student-cell {
+  min-width: 0;
+}
+.qc-teacher-dashboard .teacher-history-student-cell .qc-submissions-student-name,
+.qc-teacher-dashboard .teacher-history-student-cell .qc-submissions-student-reg {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Submissions: assignment title stays on one line; widen ASSIGNMENT, shrink file cols. */
+.qc-teacher-dashboard .qc-submissions-col-assignment {
+  width: 14%;
+}
+.qc-teacher-dashboard .qc-submissions-col-qfile {
+  width: 16.5%;
+}
+.qc-teacher-dashboard .qc-submissions-col-solution {
+  width: 16.5%;
+}
+.qc-teacher-dashboard .qc-submissions-assignment-title {
+  display: block;
+  -webkit-line-clamp: unset;
+  -webkit-box-orient: unset;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  word-break: normal;
+}
+
+/* Evaluation History table — shared grid alignment with Detection History chrome. */
+.qc-teacher-dashboard .teacher-eval-history-col-student { width: 16%; min-width: 8.5rem; }
+.qc-teacher-dashboard .teacher-eval-history-col-assignment { width: 14%; }
+.qc-teacher-dashboard .teacher-eval-history-col-solution { width: 16%; }
+.qc-teacher-dashboard .teacher-eval-history-col-ai { width: 9%; }
+.qc-teacher-dashboard .teacher-eval-history-col-teacher { width: 10%; }
+.qc-teacher-dashboard .teacher-eval-history-col-evaluated { width: 14%; }
+.qc-teacher-dashboard .teacher-eval-history-col-status { width: 12%; }
+.qc-teacher-dashboard .teacher-eval-history-col-actions { width: 9%; }
+
+.qc-teacher-dashboard .teacher-eval-history-assignment {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.qc-teacher-dashboard .teacher-eval-history-score {
+  font-weight: 800;
+  color: var(--accent, #1683F8);
+  white-space: nowrap;
+}
+
+.qc-teacher-dashboard .teacher-eval-history-score--muted {
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.qc-teacher-dashboard .teacher-history-table tbody tr.teacher-history-row,
+.qc-teacher-dashboard .teacher-history-table tbody tr.teacher-history-row:hover {
+  cursor: default;
+}
+
+.qc-eval-feedback-modal .qc-eval-feedback-section {
+  margin-top: 0.75rem;
+}
+.qc-eval-feedback-modal .qc-eval-feedback-section h4 {
+  margin: 0 0 0.35rem;
+  font-size: 0.75rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.qc-eval-feedback-modal .qc-eval-feedback-section ul {
+  margin: 0;
+  padding-left: 1.1rem;
+  font-size: 0.8125rem;
+}
+.qc-eval-feedback-modal .qc-eval-feedback-instructions {
+  margin: 0;
+  font-size: 0.8125rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* Evaluation History popups: transparent overlay only (no tint/blur). */
+.qc-eval-history-backdrop {
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
 
 .qc-teacher-dashboard .teacher-history-table thead th {
   padding: 0.4rem 0.35rem;

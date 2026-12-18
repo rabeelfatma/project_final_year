@@ -26,6 +26,7 @@ import DetectionReportModal from '../../components/detection/DetectionReportModa
 import ProfilePage from '../account/ProfilePage';
 import SettingsPage from '../account/SettingsPage';
 import TeacherPagination from './TeacherPagination';
+import WelcomeHeader from '../../components/common/WelcomeHeader';
 import { downloadProtectedFile, openProtectedPreview } from '../../services/fileService';
 import StatusBadge from '../../components/ui/StatusBadge';
 import {
@@ -78,6 +79,7 @@ import {
   SUBMISSION_STATUS_FILTER_OPTIONS,
   DETECTION_STATUS_FILTER_OPTIONS,
   HISTORY_STATUS_FILTER_OPTIONS,
+  EVALUATION_HISTORY_STATUS_FILTER_OPTIONS,
   mapTeacherSubmissionStatus,
   mapTeacherHistoryStatus,
   deriveTeacherDetectionPairStatus,
@@ -248,6 +250,20 @@ export default function TeacherDashboard() {
   const [contentHistoryPage, setContentHistoryPage] = useState(1);
   const [deletingDetectionHistoryId, setDeletingDetectionHistoryId] = useState('');
   const [sendingDetectionReports, setSendingDetectionReports] = useState(false);
+  const [evaluationHistoryItems, setEvaluationHistoryItems] = useState([]);
+  const [evaluationHistoryLoading, setEvaluationHistoryLoading] = useState(false);
+  const [evaluationHistoryError, setEvaluationHistoryError] = useState('');
+  const [evaluationHistorySearch, setEvaluationHistorySearch] = useState('');
+  const [evaluationHistoryAssignmentFilter, setEvaluationHistoryAssignmentFilter] = useState('all');
+  const [evaluationHistoryStatusFilter, setEvaluationHistoryStatusFilter] = useState('all');
+  const [evaluationHistoryPage, setEvaluationHistoryPage] = useState(1);
+  const [evaluationHistoryTotal, setEvaluationHistoryTotal] = useState(0);
+  const [evaluationHistoryTotalPages, setEvaluationHistoryTotalPages] = useState(0);
+  const [clearingEvaluationHistory, setClearingEvaluationHistory] = useState(false);
+  const [deletingEvaluationHistoryId, setDeletingEvaluationHistoryId] = useState('');
+  const [evaluationFeedbackRow, setEvaluationFeedbackRow] = useState(null);
+  const evaluationHistoryListRef = useRef(null);
+  const EVALUATION_HISTORY_PAGE_SIZE = 10;
   const PLAGIARISM_ASSIGNMENT_PAGE_SIZE = 10;
   const CONTENT_HISTORY_PAGE_SIZE = 10;
   const [plagiarismAssignmentsList, setPlagiarismAssignmentsList] = useState([]);
@@ -309,6 +325,21 @@ export default function TeacherDashboard() {
   };
 
   useEffect(() => { fetchAllData(); }, []);
+
+  useEffect(() => {
+    if (activeTab !== 'evaluationHistory') return undefined;
+    const timer = window.setTimeout(() => {
+      loadEvaluationHistory();
+    }, 0);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reload when tab/filters/page change
+  }, [
+    activeTab,
+    evaluationHistorySearch,
+    evaluationHistoryAssignmentFilter,
+    evaluationHistoryStatusFilter,
+    evaluationHistoryPage,
+  ]);
 
   // Legacy display helper: mark overdue non-archived rows as deactive in UI only.
   // Never auto-archive, and never rewrite archived status.
@@ -674,19 +705,43 @@ export default function TeacherDashboard() {
     });
   };
 
+  /** Visible copy only — never rename API fields or status values. */
+  const neutralizeTeacherDetectionCopy = (message) => {
+    let text = String(message || '');
+    if (!text) return text;
+    text = text.replace(
+      /No plagiarism provider is connected[^.]*\.?/gi,
+      'Detection service is unavailable right now.'
+    );
+    text = text.replace(
+      /No AI detection provider is connected[^.]*\.?/gi,
+      'Detection service is unavailable right now.'
+    );
+    text = text.replace(/\bplagiarism provider status\b/gi, 'plagiarism detection status');
+    text = text.replace(/\bAI detection provider status\b/gi, 'AI detection status');
+    text = text.replace(/\bprovider report\b/gi, 'detailed report');
+    text = text.replace(/\bprovider evidence\b/gi, 'detailed evidence');
+    text = text.replace(/\bconnected provider\b/gi, 'detection service');
+    text = text.replace(/\bprovider is not connected\b/gi, 'detection service is unavailable right now');
+    text = text.replace(/\bno .*provider is connected\b/gi, 'Detection service is unavailable right now');
+    return text;
+  };
+
   const describePlagiarismApiError = (err, fallback) => {
     const status = err?.response?.status;
     if (!err?.response) {
-      return describeNetworkOrApiError(err, fallback);
+      return neutralizeTeacherDetectionCopy(
+        describeNetworkOrApiError(err, fallback)
+      );
     }
     const apiMessage = err?.response?.data?.message || err?.response?.data?.code;
     if (status === 404) {
-      return (
+      return neutralizeTeacherDetectionCopy(
         apiMessage ||
         'Plagiarism API routes were not found on this backend (404). Restart the local API with APP_RUNTIME_MODE=full after the latest plagiarism routes are loaded, or deploy the backend update. No similarity score was generated.'
       );
     }
-    return apiMessage || err?.message || fallback;
+    return neutralizeTeacherDetectionCopy(apiMessage || err?.message || fallback);
   };
 
   /** Hide raw RBAC denials on Teacher Content Check UI (do not weaken backend auth). */
@@ -774,13 +829,13 @@ export default function TeacherDashboard() {
           apiUnavailable: status === 404 || networkDown,
           message: describePlagiarismApiError(
             providerResult.err,
-            'Unable to read plagiarism provider status.'
+            'Unable to read plagiarism detection status.'
           ),
         });
         if (!networkDown && status !== 404 && status !== 503 && !preserveError) {
           const providerError = describePlagiarismApiError(
             providerResult.err,
-            'Unable to read plagiarism provider status.'
+            'Unable to read plagiarism detection status.'
           );
           if (!isRoleAccessDeniedMessage(providerError)) {
             setSimilarityError(providerError);
@@ -821,7 +876,7 @@ export default function TeacherDashboard() {
           apiUnavailable: status === 404 || networkDown,
           message: describePlagiarismApiError(
             aiProviderResult.err,
-            'Unable to read AI detection provider status.'
+            'Unable to read AI detection status.'
           ),
         });
       }
@@ -863,6 +918,121 @@ export default function TeacherDashboard() {
     setActiveTab('contentCheckHistory');
     loadPlagiarismWorkspace();
     loadSimilarityHub();
+  };
+
+  const loadEvaluationHistory = async () => {
+    setEvaluationHistoryLoading(true);
+    setEvaluationHistoryError('');
+    try {
+      const data = await teacherService.listEvaluationHistoryRecords({
+        search: evaluationHistorySearch.trim() || undefined,
+        assignmentId:
+          evaluationHistoryAssignmentFilter !== 'all'
+            ? evaluationHistoryAssignmentFilter
+            : undefined,
+        status:
+          evaluationHistoryStatusFilter !== 'all'
+            ? evaluationHistoryStatusFilter
+            : undefined,
+        page: evaluationHistoryPage,
+        limit: EVALUATION_HISTORY_PAGE_SIZE,
+      });
+      setEvaluationHistoryItems(Array.isArray(data?.items) ? data.items : []);
+      setEvaluationHistoryTotal(Number(data?.total) || 0);
+      setEvaluationHistoryTotalPages(Number(data?.totalPages) || 0);
+      if (data?.page && Number(data.page) !== evaluationHistoryPage) {
+        setEvaluationHistoryPage(Number(data.page));
+      }
+    } catch (err) {
+      setEvaluationHistoryItems([]);
+      setEvaluationHistoryTotal(0);
+      setEvaluationHistoryTotalPages(0);
+      setEvaluationHistoryError(
+        describeNetworkOrApiError(err, 'Unable to load evaluation history.')
+      );
+    } finally {
+      setEvaluationHistoryLoading(false);
+    }
+  };
+
+  const openEvaluationHistoryTab = () => {
+    setShellView('main');
+    setActiveTab('evaluationHistory');
+  };
+
+  const handleClearEvaluationHistory = () => {
+    if (clearingEvaluationHistory) return;
+    setConfirmState({
+      title: 'Clear Evaluation History?',
+      description:
+        'Clear all evaluation history? This does not delete submissions or marks.',
+      confirmLabel: 'Clear History',
+      cancelLabel: 'Cancel',
+      danger: true,
+      onConfirm: async () => {
+        if (clearingEvaluationHistory) return;
+        setClearingEvaluationHistory(true);
+        try {
+          const result = await teacherService.clearEvaluationHistoryRecords();
+          if (!result?.success) {
+            throw new Error(result?.message || 'Unable to clear evaluation history.');
+          }
+          setEvaluationHistoryPage(1);
+          await loadEvaluationHistory();
+        } catch (err) {
+          setEvaluationHistoryError(
+            describeNetworkOrApiError(err, 'Unable to clear evaluation history.')
+          );
+        } finally {
+          setClearingEvaluationHistory(false);
+        }
+      },
+    });
+  };
+
+  const handleDeleteEvaluationHistoryRow = (row) => {
+    const id = String(row?.id || row?._id || '');
+    if (!id || deletingEvaluationHistoryId) return;
+    setConfirmState({
+      title: 'Delete evaluation record?',
+      description:
+        'Delete this evaluation history record? The submission, marks, and files will not be deleted.',
+      confirmLabel: 'Delete',
+      cancelLabel: 'Cancel',
+      danger: true,
+      onConfirm: async () => {
+        setDeletingEvaluationHistoryId(id);
+        try {
+          const result = await teacherService.deleteEvaluationHistoryRecord(id);
+          if (!result?.success) {
+            throw new Error(result?.message || 'Unable to delete record.');
+          }
+          await loadEvaluationHistory();
+        } catch (err) {
+          setEvaluationHistoryError(
+            describeNetworkOrApiError(err, 'Unable to delete evaluation history record.')
+          );
+        } finally {
+          setDeletingEvaluationHistoryId('');
+        }
+      },
+    });
+  };
+
+  const openSubmissionFromEvaluationHistory = (row) => {
+    const name = row?.student?.name || '';
+    const reg = row?.student?.registrationNumber || '';
+    const title = row?.assignmentTitle || row?.assignment?.title || '';
+    setSubmissionSearch(String(reg || name || title || '').trim());
+    setSubmissionAssignmentFilter(
+      row?.assignmentId && String(row.assignmentId) !== 'undefined'
+        ? String(row.assignmentId)
+        : 'all'
+    );
+    setSubmissionStatusFilter('all');
+    setSubmissionPage(1);
+    setShellView('main');
+    setActiveTab('submissions');
   };
 
   const handlePlagiarismAssignmentDoubleClick = (assignmentId) => {
@@ -1267,9 +1437,10 @@ export default function TeacherDashboard() {
                 ...(prev || {}),
                 connected: false,
                 status: 'provider_not_connected',
-                message:
+                message: neutralizeTeacherDetectionCopy(
                   result?.message ||
-                  'No plagiarism provider is connected. No similarity percentage was generated.',
+                    'Detection service is unavailable right now. No similarity percentage was generated.'
+                ),
               }));
             }
           } else if (result?.httpStatus === 404) {
@@ -1280,7 +1451,9 @@ export default function TeacherDashboard() {
           } else if (result?.thrown && result?.code !== 'PROVIDER_NOT_CONNECTED') {
             pendingError =
               `${job.title} (Plagiarism): ` +
-              (result?.message || 'Plagiarism check failed.');
+              neutralizeTeacherDetectionCopy(
+                result?.message || 'Plagiarism check failed.'
+              );
           }
         }
 
@@ -1308,9 +1481,10 @@ export default function TeacherDashboard() {
                 ...(prev || {}),
                 connected: false,
                 status: 'provider_not_connected',
-                message:
+                message: neutralizeTeacherDetectionCopy(
                   result?.message ||
-                  'No AI detection provider is connected. No AI probability was generated.',
+                    'Detection service is unavailable right now. No AI probability was generated.'
+                ),
               }));
             }
           } else if (result?.httpStatus === 404) {
@@ -1321,7 +1495,9 @@ export default function TeacherDashboard() {
           } else if (result?.thrown && result?.code !== 'PROVIDER_NOT_CONNECTED') {
             pendingError =
               `${job.title} (AI Detection): ` +
-              (result?.message || 'AI detection check failed.');
+              neutralizeTeacherDetectionCopy(
+                result?.message || 'AI detection check failed.'
+              );
           }
         }
       }
@@ -1330,7 +1506,9 @@ export default function TeacherDashboard() {
         pendingError = skipNotes.join(' ');
       }
       await loadSimilarityHub({ preserveError: true });
-      if (pendingError) setSimilarityError(pendingError);
+      if (pendingError) {
+        setSimilarityError(neutralizeTeacherDetectionCopy(pendingError));
+      }
     } catch (err) {
       setSimilarityError(
         describePlagiarismApiError(err, 'Content check failed.')
@@ -1353,7 +1531,7 @@ export default function TeacherDashboard() {
 
   const handleOpenProviderReport = async (check) => {
     if (!check?.reportAvailable || check.status !== 'completed') {
-      alert('No provider report is available for this check yet.');
+      alert('No detailed report is available for this check yet.');
       return;
     }
     setDetectionReportViewer({
@@ -1369,7 +1547,7 @@ export default function TeacherDashboard() {
         setDetectionReportViewer({
           open: true,
           loading: false,
-          error: result?.message || 'Provider report is not available.',
+          error: result?.message || 'Detailed report is not available.',
           reportKind: 'plagiarism',
           report: null,
         });
@@ -1393,7 +1571,7 @@ export default function TeacherDashboard() {
         loading: false,
         error: report
           ? ''
-          : 'Detailed report payload was missing from the provider response.',
+          : 'Detailed report payload was missing from the response.',
         reportKind: 'plagiarism',
         report,
       });
@@ -1404,7 +1582,7 @@ export default function TeacherDashboard() {
         error:
           err.response?.data?.message ||
           err.message ||
-          'Unable to open provider report.',
+          'Unable to open the detailed report.',
         reportKind: 'plagiarism',
         report: null,
       });
@@ -1519,13 +1697,13 @@ export default function TeacherDashboard() {
       if (result?.thrown || result?.success === false) {
         const rawMessage =
           result?.message ||
-          'Unable to load the provider report for this check.';
+          'Unable to load the detailed report for this check.';
         // Cache-expiry messages must never block durable Mongo reports; if the
         // API still returns one (legacy backend), show a re-run guidance note.
         const error =
           result?.code === 'REPORT_EXPIRED' ||
           /no longer available in cache/i.test(String(rawMessage))
-            ? 'Detailed provider evidence is not available for this check. Re-run the check to persist a durable report.'
+            ? 'Detailed evidence is not available for this check. Re-run the check to persist a durable report.'
             : rawMessage;
         setDetectionReportViewer({
           open: true,
@@ -1551,7 +1729,7 @@ export default function TeacherDashboard() {
         loading: false,
         error: report
           ? ''
-          : 'Detailed report payload was missing from the provider response.',
+          : 'Detailed report payload was missing from the response.',
         reportKind: resolvedKind,
         report,
       });
@@ -1559,11 +1737,11 @@ export default function TeacherDashboard() {
       const rawMessage =
         err?.response?.data?.message ||
         err?.message ||
-        'Unable to load the provider report for this check.';
+        'Unable to load the detailed report for this check.';
       const error =
         err?.response?.data?.code === 'REPORT_EXPIRED' ||
         /no longer available in cache/i.test(String(rawMessage))
-          ? 'Detailed provider evidence is not available for this check. Re-run the check to persist a durable report.'
+          ? 'Detailed evidence is not available for this check. Re-run the check to persist a durable report.'
           : rawMessage;
       setDetectionReportViewer({
         open: true,
@@ -1808,7 +1986,7 @@ export default function TeacherDashboard() {
       }
       if (result?.thrown || result?.code === 'PROVIDER_NOT_CONNECTED') {
         setSimilarityError(
-          result?.message || 'No plagiarism provider is connected.'
+          result?.message || 'Detection service is unavailable right now.'
         );
       }
     } catch (err) {
@@ -2789,6 +2967,10 @@ export default function TeacherDashboard() {
       openContentCheckHistoryTab();
       return;
     }
+    if (tab === 'evaluationHistory') {
+      openEvaluationHistoryTab();
+      return;
+    }
     setShellView('main');
     setActiveTab(tab);
     if (tab !== 'create') setEditingId(null);
@@ -2802,6 +2984,7 @@ export default function TeacherDashboard() {
       : activeTab === 'contentCheck' || activeTab === 'plagiarism'
         ? 'Plagiarism & AI Detection'
       : activeTab === 'contentCheckHistory' ? 'Detection History'
+      : activeTab === 'evaluationHistory' ? 'Evaluation History'
       : 'Students';
 
   const pageTitle =
@@ -2841,6 +3024,7 @@ export default function TeacherDashboard() {
             <DashboardNavItem icon={<ClipboardCheck size={18}/>} label="Submissions" active={shellView === 'main' && activeTab==='submissions'} onClick={() => openMainTab('submissions')} />
             <DashboardNavItem icon={<ShieldAlert size={18}/>} label="Plagiarism & AI Detection" active={shellView === 'main' && (activeTab==='contentCheck' || activeTab==='plagiarism')} onClick={() => openMainTab('contentCheck')} />
             <DashboardNavItem icon={<History size={18}/>} label="Detection History" active={shellView === 'main' && activeTab==='contentCheckHistory'} onClick={() => openMainTab('contentCheckHistory')} />
+            <DashboardNavItem icon={<Sparkles size={18}/>} label="Evaluation History" active={shellView === 'main' && activeTab==='evaluationHistory'} onClick={() => openMainTab('evaluationHistory')} />
             <DashboardNavItem icon={<Users size={18}/>} label="Students" active={shellView === 'main' && activeTab==='students'} onClick={() => openMainTab('students')} />
           </nav>
           <SidebarControls />
@@ -2856,10 +3040,10 @@ export default function TeacherDashboard() {
         {activeTab === 'dashboard' && (
           <div className="qc-overview">
             <div className="qc-page-header">
-              <div>
-                <h2 className="qc-page-title">Teacher Dashboard</h2>
-                <p className="qc-page-subtitle">Live analytics and classroom performance.</p>
-              </div>
+              <WelcomeHeader
+                name={localStorage.getItem('userName') || ''}
+                subtitle="Live analytics and classroom performance."
+              />
             </div>
             <div className="qc-overview__stats grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <StatCard label="Total Assignments" value={stats.totalCreated} icon={<BookOpen size={16}/>}/>
@@ -3828,7 +4012,7 @@ export default function TeacherDashboard() {
                   <h1 className="qc-page-title">Plagiarism & AI Detection</h1>
                 </div>
                 <p className="qc-page-subtitle max-w-2xl">
-                  Run AI Detection, Plagiarism Check, or Both. Completed percentages appear when a connected provider returns results.
+                  Run AI Detection, Plagiarism Check, or Both on student submissions. Results appear here as soon as each check is completed.
                 </p>
               </div>
               <div className="qc-submissions-toolbar flex flex-wrap gap-2">
@@ -4398,7 +4582,7 @@ export default function TeacherDashboard() {
                   <h1 className="qc-page-title">Detection History</h1>
                 </div>
                 <p className="qc-page-subtitle max-w-2xl">
-                  AI Detection and Plagiarism check records from your Plagiarism & AI Detection runs. Gemini assignment evaluation remains available from Submissions.
+                  AI Detection and Plagiarism check records from your Plagiarism & AI Detection runs. AI assignment evaluations are listed in Evaluation History.
                 </p>
               </div>
               <div className="qc-submissions-toolbar flex flex-wrap gap-3">
@@ -4556,7 +4740,12 @@ export default function TeacherDashboard() {
                       deletingDetectionHistoryId === String(row.id);
                     return (
                       <tr key={String(row.id)} className="teacher-history-row">
-                        <td className="teacher-history-student">{row.student?.name || 'Student'}</td>
+                        <td className="teacher-history-student teacher-history-student-cell">
+                          <p className="qc-submissions-student-name">{row.student?.name || 'Student'}</p>
+                          <p className="qc-submissions-student-reg">
+                            {row.student?.registrationNumber || 'Not assigned'}
+                          </p>
+                        </td>
                         <td>{row.assignmentTitle || 'Assignment'}</td>
                         <td>{contentCheckTypeLabel(row.checkType)}</td>
                         <td className="teacher-history-ai">
@@ -4649,6 +4838,309 @@ export default function TeacherDashboard() {
                     goToNextSubmissionPage(p, contentHistoryTotalPages)
                   );
                   scrollTeacherListTop(historyListRef);
+                }}
+              />
+            </div>
+          </div>
+        )}
+
+
+        {/* ══ EVALUATION HISTORY TAB ══ */}
+        {activeTab === 'evaluationHistory' && (
+          <div className="qc-plagiarism-page animate-in fade-in duration-500 space-y-5">
+            <header className="qc-submissions-header">
+              <div className="qc-submissions-header__copy">
+                <div className="qc-submissions-header__title-row">
+                  <Sparkles size={22} className="qc-submissions-header__icon" aria-hidden="true" />
+                  <h1 className="qc-page-title">Evaluation History</h1>
+                </div>
+                <p className="qc-page-subtitle max-w-2xl">
+                  Records of every AI evaluation run on student submissions.
+                </p>
+              </div>
+              <div className="qc-submissions-toolbar flex flex-wrap gap-3">
+                <button
+                  type="button"
+                  onClick={() => loadEvaluationHistory()}
+                  disabled={evaluationHistoryLoading}
+                  className="qc-btn qc-btn-secondary teacher-btn-border"
+                >
+                  {evaluationHistoryLoading ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
+                  Refresh
+                </button>
+                <button
+                  type="button"
+                  className="qc-btn qc-btn-secondary teacher-btn-border"
+                  onClick={handleClearEvaluationHistory}
+                  disabled={
+                    clearingEvaluationHistory ||
+                    evaluationHistoryLoading ||
+                    evaluationHistoryTotal === 0
+                  }
+                  aria-label="Clear evaluation history"
+                >
+                  {clearingEvaluationHistory ? (
+                    <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Trash2 size={14} aria-hidden="true" />
+                  )}
+                  Clear History
+                </button>
+              </div>
+            </header>
+
+            {evaluationHistoryError ? (
+              <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-xs text-red-200" role="alert">
+                {evaluationHistoryError}
+              </div>
+            ) : null}
+
+            <div className="qc-submissions-filters" role="search" aria-label="Filter evaluation history">
+              <label className="qc-search-field qc-submissions-filters__search teacher-box">
+                <Search size={14} className="qc-search-field__icon" aria-hidden="true" />
+                <span className="sr-only">Search by student, roll number or assignment</span>
+                <input
+                  type="search"
+                  value={evaluationHistorySearch}
+                  onChange={(e) => {
+                    setEvaluationHistorySearch(e.target.value);
+                    setEvaluationHistoryPage(1);
+                  }}
+                  placeholder="Search student, roll number or assignment"
+                  className="qc-search-field__input"
+                />
+              </label>
+              <select
+                className="qc-submissions-filter-select teacher-box"
+                value={evaluationHistoryAssignmentFilter}
+                aria-label="Filter by assignment"
+                onChange={(e) => {
+                  setEvaluationHistoryAssignmentFilter(e.target.value);
+                  setEvaluationHistoryPage(1);
+                }}
+              >
+                <option value="all">All Assignments</option>
+                {(plagiarismAssignments.length ? plagiarismAssignments : assignments).map((asgn) => (
+                  <option key={`eval-hist-${String(asgn._id)}`} value={String(asgn._id)}>
+                    {asgn.title || 'Untitled assignment'}
+                  </option>
+                ))}
+              </select>
+              <select
+                className="qc-submissions-filter-select teacher-box"
+                value={evaluationHistoryStatusFilter}
+                aria-label="Filter by status"
+                onChange={(e) => {
+                  setEvaluationHistoryStatusFilter(e.target.value);
+                  setEvaluationHistoryPage(1);
+                }}
+              >
+                {EVALUATION_HISTORY_STATUS_FILTER_OPTIONS.map((key) => (
+                  <option key={key} value={key}>
+                    {teacherStatusFilterLabel(key)}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="teacher-history-table-wrap" ref={evaluationHistoryListRef}>
+              <table className="teacher-history-table">
+                <colgroup>
+                  <col className="teacher-eval-history-col-student" />
+                  <col className="teacher-eval-history-col-assignment" />
+                  <col className="teacher-eval-history-col-solution" />
+                  <col className="teacher-eval-history-col-ai" />
+                  <col className="teacher-eval-history-col-teacher" />
+                  <col className="teacher-eval-history-col-evaluated" />
+                  <col className="teacher-eval-history-col-status" />
+                  <col className="teacher-eval-history-col-actions" />
+                </colgroup>
+                <thead>
+                  <tr>
+                    <th>Student</th>
+                    <th>Assignment</th>
+                    <th>Solution File</th>
+                    <th>AI Score</th>
+                    <th>Teacher Score</th>
+                    <th>Evaluated</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {evaluationHistoryLoading && (
+                    <tr>
+                      <td colSpan="8" className="teacher-history-empty">
+                        <Loader2 size={18} className="inline animate-spin mr-2" />
+                        Loading evaluation history…
+                      </td>
+                    </tr>
+                  )}
+                  {!evaluationHistoryLoading && evaluationHistoryItems.map((row) => {
+                    const statusKey = String(row.status || 'ai_graded');
+                    const statusMeta = getTeacherStatusMeta(statusKey);
+                    const maxMarks = row.maxMarks != null ? Number(row.maxMarks) : 10;
+                    const aiLabel =
+                      row.aiScore != null && Number.isFinite(Number(row.aiScore))
+                        ? `${row.aiScore}/${maxMarks}`
+                        : `—/${maxMarks}`;
+                    const teacherLabel =
+                      row.teacherScore != null && Number.isFinite(Number(row.teacherScore))
+                        ? `${row.teacherScore}/${maxMarks}`
+                        : `—/${maxMarks}`;
+                    const assignmentTitle = row.assignmentTitle || row.assignment?.title || 'Assignment';
+                    const fileName = row.solutionFileName || 'Solution';
+                    const rowBusy =
+                      deletingEvaluationHistoryId &&
+                      deletingEvaluationHistoryId === String(row.id || row._id);
+                    return (
+                      <tr key={String(row.id || row._id)} className="teacher-history-row">
+                        <td className="teacher-history-student teacher-history-student-cell">
+                          <p className="qc-submissions-student-name">{row.student?.name || 'Student'}</p>
+                          <p className="qc-submissions-student-reg">
+                            {row.student?.registrationNumber || 'Not assigned'}
+                          </p>
+                        </td>
+                        <td>
+                          <span className="teacher-eval-history-assignment" title={assignmentTitle}>
+                            {assignmentTitle}
+                          </span>
+                        </td>
+                        <td>
+                          {row.submissionId ? (
+                            <div className="qc-submissions-file-cell">
+                              <SubmissionFileBlock
+                                fileName={fileName}
+                                fileSizeBytes={row.solutionFileSize}
+                                onOpen={async () => {
+                                  try {
+                                    await openProtectedPreview(
+                                      teacherService.previewSubmission(row.submissionId),
+                                      fileName,
+                                      {
+                                        downloadUrl: teacherService.downloadSubmission(row.submissionId),
+                                        downloadLabel: 'Download File',
+                                      }
+                                    );
+                                  } catch (err) {
+                                    alert(err.message);
+                                  }
+                                }}
+                              />
+                            </div>
+                          ) : (
+                            <span className="qc-file-unavailable">Not Available</span>
+                          )}
+                        </td>
+                        <td>
+                          <span
+                            className={
+                              row.aiScore != null
+                                ? 'teacher-eval-history-score'
+                                : 'teacher-eval-history-score teacher-eval-history-score--muted'
+                            }
+                          >
+                            {aiLabel}
+                          </span>
+                        </td>
+                        <td>
+                          <span
+                            className={
+                              row.teacherScore != null
+                                ? 'teacher-eval-history-score'
+                                : 'teacher-eval-history-score teacher-eval-history-score--muted'
+                            }
+                          >
+                            {teacherLabel}
+                          </span>
+                        </td>
+                        <td>{formatPlagiarismDate(row.evaluatedAt)}</td>
+                        <td className="teacher-history-status-cell">
+                          <span
+                            className={`qc-status-pill ${teacherStatusPillClass(statusKey)}`}
+                            title={statusMeta.tooltip}
+                          >
+                            {statusMeta.label}
+                          </span>
+                        </td>
+                        <td>
+                          <OverflowMenu
+                            className="teacher-btn-border teacher-btn-border-menu"
+                            label={`Evaluation actions for ${row.student?.name || 'student'}`}
+                            disabled={Boolean(rowBusy)}
+                            items={[
+                              {
+                                id: `eval-view-${row.id || row._id}`,
+                                label: 'View AI Feedback',
+                                icon: <Eye size={14} />,
+                                onSelect: () => setEvaluationFeedbackRow(row),
+                              },
+                              {
+                                id: `eval-open-${row.id || row._id}`,
+                                label: 'Open in Submissions',
+                                icon: <ExternalLink size={14} />,
+                                onSelect: () => openSubmissionFromEvaluationHistory(row),
+                              },
+                              { id: `eval-divider-${row.id || row._id}`, divider: true },
+                              {
+                                id: `eval-delete-${row.id || row._id}`,
+                                label: rowBusy ? 'Deleting…' : 'Delete',
+                                icon: <Trash2 size={14} />,
+                                danger: true,
+                                disabled: Boolean(rowBusy),
+                                onSelect: () => handleDeleteEvaluationHistoryRow(row),
+                              },
+                            ]}
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {!evaluationHistoryLoading &&
+                    evaluationHistoryTotal === 0 &&
+                    !evaluationHistoryError && (
+                    <tr>
+                      <td colSpan="8" className="teacher-history-empty">
+                        No AI evaluations yet. Run AI Evaluate from Submissions.
+                      </td>
+                    </tr>
+                  )}
+                  {!evaluationHistoryLoading &&
+                    evaluationHistoryTotal > 0 &&
+                    evaluationHistoryItems.length === 0 && (
+                    <tr>
+                      <td colSpan="8" className="teacher-history-empty">
+                        No evaluation records match your search or filters.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+              <TeacherPagination
+                testId="qc-evaluation-history-pagination"
+                from={
+                  evaluationHistoryTotal === 0
+                    ? 0
+                    : (evaluationHistoryPage - 1) * EVALUATION_HISTORY_PAGE_SIZE + 1
+                }
+                to={Math.min(
+                  evaluationHistoryPage * EVALUATION_HISTORY_PAGE_SIZE,
+                  evaluationHistoryTotal
+                )}
+                total={evaluationHistoryTotal}
+                page={evaluationHistoryPage}
+                totalPages={Math.max(1, evaluationHistoryTotalPages)}
+                onPrevious={() => {
+                  setEvaluationHistoryPage((p) =>
+                    goToPreviousSubmissionPage(p, Math.max(1, evaluationHistoryTotalPages))
+                  );
+                  scrollTeacherListTop(evaluationHistoryListRef);
+                }}
+                onNext={() => {
+                  setEvaluationHistoryPage((p) =>
+                    goToNextSubmissionPage(p, Math.max(1, evaluationHistoryTotalPages))
+                  );
+                  scrollTeacherListTop(evaluationHistoryListRef);
                 }}
               />
             </div>
@@ -5037,6 +5529,92 @@ export default function TeacherDashboard() {
       )}
 
     </DashboardNavShell>
+    {evaluationFeedbackRow ? (
+      <div
+        className="qc-modal-backdrop qc-modal-backdrop--elevated qc-eval-history-backdrop"
+        role="presentation"
+        onMouseDown={(event) => {
+          if (event.target === event.currentTarget) setEvaluationFeedbackRow(null);
+        }}
+      >
+        <div
+          className="qc-modal qc-eval-feedback-modal teacher-box"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="qc-eval-feedback-title"
+        >
+          <div className="flex items-start justify-between gap-3 mb-3">
+            <div className="min-w-0">
+              <h3 id="qc-eval-feedback-title" className="qc-page-title mb-1">
+                AI Feedback
+              </h3>
+              <p className="qc-page-subtitle mb-0">
+                {evaluationFeedbackRow.student?.name || 'Student'}
+                {evaluationFeedbackRow.student?.registrationNumber
+                  ? ` · ${evaluationFeedbackRow.student.registrationNumber}`
+                  : ''}
+                {' · '}
+                {evaluationFeedbackRow.assignmentTitle ||
+                  evaluationFeedbackRow.assignment?.title ||
+                  'Assignment'}
+              </p>
+            </div>
+            <button
+              type="button"
+              className="qc-btn qc-btn-secondary teacher-btn-border"
+              onClick={() => setEvaluationFeedbackRow(null)}
+              aria-label="Close AI feedback"
+            >
+              <X size={14} />
+            </button>
+          </div>
+          <p className="teacher-eval-history-score mb-2">
+            AI Score:{' '}
+            {evaluationFeedbackRow.aiScore != null
+              ? `${evaluationFeedbackRow.aiScore}/${evaluationFeedbackRow.maxMarks ?? 10}`
+              : `—/${evaluationFeedbackRow.maxMarks ?? 10}`}
+          </p>
+          <p className="text-xs theme-muted mb-3">
+            Evaluated {formatPlagiarismDate(evaluationFeedbackRow.evaluatedAt)}
+          </p>
+          <div className="qc-eval-feedback-section">
+            <h4>Strengths</h4>
+            {Array.isArray(evaluationFeedbackRow.strengths) &&
+            evaluationFeedbackRow.strengths.length ? (
+              <ul>
+                {evaluationFeedbackRow.strengths.map((item, idx) => (
+                  <li key={`str-${idx}`}>{item}</li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-xs theme-muted mb-0">No strengths recorded.</p>
+            )}
+          </div>
+          <div className="qc-eval-feedback-section">
+            <h4>Improvements</h4>
+            {Array.isArray(evaluationFeedbackRow.improvements) &&
+            evaluationFeedbackRow.improvements.length ? (
+              <ul>
+                {evaluationFeedbackRow.improvements.map((item, idx) => (
+                  <li key={`imp-${idx}`}>{item}</li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-xs theme-muted mb-0">No improvements recorded.</p>
+            )}
+          </div>
+          <div className="qc-eval-feedback-section">
+            <h4>Grading instructions</h4>
+            <p className="qc-eval-feedback-instructions">
+              {evaluationFeedbackRow.gradingInstructions?.trim()
+                ? evaluationFeedbackRow.gradingInstructions
+                : 'No grading instructions stored for this run.'}
+            </p>
+          </div>
+        </div>
+      </div>
+    ) : null}
+
     <ConfirmDialog
       open={Boolean(confirmState)}
       title={confirmState?.title}

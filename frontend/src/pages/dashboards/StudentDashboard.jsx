@@ -38,6 +38,8 @@ import DashboardNavItem from '../../components/common/DashboardNavItem';
 
 import DashboardTopBar from '../../components/common/DashboardTopBar';
 
+import WelcomeHeader from '../../components/common/WelcomeHeader';
+
 import ProfilePage from '../account/ProfilePage';
 
 import SettingsPage from '../account/SettingsPage';
@@ -633,14 +635,18 @@ export default function StudentDashboard() {
         ) : (
         <div className="qc-student-dashboard">
         <header className="qc-page-header qc-student-heading">
-            <div>
-              <h1 className="qc-page-title">Dashboard</h1>
+            <div className="min-w-0">
               {activeTab === "Overview" ? (
-                <p className="qc-page-welcome">
-                  Welcome back, {studentData.name || userName}
-                </p>
-              ) : null}
-              <p className="qc-page-subtitle">Track assignments, submissions, and published results.</p>
+                <WelcomeHeader
+                  name={studentData.name || userName}
+                  subtitle="Track assignments, submissions, and published results."
+                />
+              ) : (
+                <>
+                  <h1 className="qc-page-title">Dashboard</h1>
+                  <p className="qc-page-subtitle">Track assignments, submissions, and published results.</p>
+                </>
+              )}
             </div>
             <div className="text-right">
               <p className="text-xs font-semibold theme-muted uppercase tracking-wide">Roll Number</p>

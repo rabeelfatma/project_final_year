@@ -108,6 +108,16 @@ export const HISTORY_STATUS_FILTER_OPTIONS = Object.freeze([
   TEACHER_STATUS.FAILED,
 ]);
 
+/** Evaluation History (AI Evaluate runs) status dropdown. */
+export const EVALUATION_HISTORY_STATUS_FILTER_OPTIONS = Object.freeze([
+  TEACHER_STATUS.ALL,
+  TEACHER_STATUS.AI_PROCESSING,
+  TEACHER_STATUS.AI_GRADED,
+  TEACHER_STATUS.GRADED,
+  TEACHER_STATUS.PUBLISHED,
+  TEACHER_STATUS.FAILED,
+]);
+
 function normalizeRaw(value) {
   return String(value || "")
     .trim()

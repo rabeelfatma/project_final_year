@@ -322,7 +322,11 @@ exports.createChecks = async (req, res) => {
           plagiarismProvider.toPublicCheck({
             ...row.toObject(),
             student: submission.student
-              ? { _id: submission.student._id, name: submission.student.name }
+              ? {
+                  _id: submission.student._id,
+                  name: submission.student.name,
+                  registrationNumber: submission.student.registrationNumber || "",
+                }
               : null,
             assignmentTitle: submission.assignment?.title || "Assignment",
             submissionOriginalFileName: submission.originalFileName || "",
@@ -376,7 +380,11 @@ exports.createChecks = async (req, res) => {
           plagiarismProvider.toPublicCheck({
             ...row.toObject(),
             student: submission.student
-              ? { _id: submission.student._id, name: submission.student.name }
+              ? {
+                  _id: submission.student._id,
+                  name: submission.student.name,
+                  registrationNumber: submission.student.registrationNumber || "",
+                }
               : null,
             assignmentTitle: submission.assignment?.title || "Assignment",
             submissionOriginalFileName: submission.originalFileName || "",
@@ -400,7 +408,11 @@ exports.createChecks = async (req, res) => {
           plagiarismProvider.toPublicCheck({
             ...row.toObject(),
             student: submission.student
-              ? { _id: submission.student._id, name: submission.student.name }
+              ? {
+                  _id: submission.student._id,
+                  name: submission.student.name,
+                  registrationNumber: submission.student.registrationNumber || "",
+                }
               : null,
             assignmentTitle: submission.assignment?.title || "Assignment",
             submissionOriginalFileName: submission.originalFileName || "",
@@ -512,7 +524,11 @@ exports.listChecks = async (req, res) => {
       plagiarismProvider.toPublicCheck({
         ...row,
         student: row.studentId
-          ? { _id: row.studentId._id, name: row.studentId.name }
+          ? {
+              _id: row.studentId._id,
+              name: row.studentId.name,
+              registrationNumber: row.studentId.registrationNumber || "",
+            }
           : null,
         assignmentTitle: row.assignment?.title || "Assignment",
         submissionOriginalFileName: row.submission?.originalFileName || "",
@@ -568,7 +584,11 @@ exports.getCheck = async (req, res) => {
       check: plagiarismProvider.toPublicCheck({
         ...row,
         student: row.studentId
-          ? { _id: row.studentId._id, name: row.studentId.name }
+          ? {
+              _id: row.studentId._id,
+              name: row.studentId.name,
+              registrationNumber: row.studentId.registrationNumber || "",
+            }
           : null,
         assignmentTitle: row.assignment?.title || "Assignment",
         submissionOriginalFileName: row.submission?.originalFileName || "",

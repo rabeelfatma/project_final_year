@@ -239,7 +239,7 @@ function describeSearchCoverageStatus(coverage) {
   if (coverage?.status) {
     return {
       label: String(coverage.status),
-      summary: "Provider search-coverage details.",
+      summary: "Search-coverage details.",
     };
   }
   return null;
@@ -434,7 +434,7 @@ export default function DetectionReportModal({
           pickCoverageField(searchCoverage, "elapsed_ms", "elapsedMs"),
         ],
         [
-          "Search provider",
+          "Search source",
           pickCoverageField(searchCoverage, "provider"),
         ],
       ].filter(([, value]) => value != null)
@@ -837,7 +837,7 @@ export default function DetectionReportModal({
           {loading ? (
             <div className="qc-detection-report__loading">
               <Loader2 className="animate-spin" size={22} aria-hidden="true" />
-              <p>Loading provider report…</p>
+              <p>Loading detailed report…</p>
             </div>
           ) : error ? (
             <div className="qc-detection-report__error" role="alert">
@@ -893,7 +893,7 @@ export default function DetectionReportModal({
                           "The AI detection report could not be embedded."}
                       </p>
                       <p>
-                        Use Open Full Report if the provider link is still valid.
+                        Use Open Full Report if the report link is still valid.
                         QuickCheck Hub does not invent a Sapling report or substitute a
                         QuickCheck-generated report.
                       </p>
@@ -957,7 +957,7 @@ export default function DetectionReportModal({
                     tokens={studentAiTokens}
                     containerRef={checkedTextRef}
                     selectedPassageIndex={null}
-                    emptyMessage="No checked text is available from the provider for this report."
+                    emptyMessage="No checked text is available for this report."
                   />
                 </section>
               ) : null}
@@ -1039,7 +1039,7 @@ export default function DetectionReportModal({
                           label="Checked"
                           value={formatCheckedAt(report.checkedAt)}
                         />
-                        <MetaRow label="Provider" value="Sapling" />
+                        <MetaRow label="Source" value="Sapling" />
                       </div>
                     </section>
 
@@ -1515,7 +1515,7 @@ export default function DetectionReportModal({
                     <h3>No Sapling plagiarism evidence available</h3>
                     <p>
                       This check has no persisted plagiarism similarity, sources, or
-                      passage evidence. Re-run Plagiarism Check to capture provider
+                      passage evidence. Re-run Plagiarism Check to capture detection
                       results.
                     </p>
                   </section>

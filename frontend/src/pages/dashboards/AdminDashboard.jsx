@@ -14,6 +14,7 @@ import SidebarControls from '../../components/common/SidebarControls';
 import DashboardNavShell from '../../components/common/DashboardNavShell';
 import DashboardNavItem from '../../components/common/DashboardNavItem';
 import DashboardTopBar from '../../components/common/DashboardTopBar';
+import WelcomeHeader from '../../components/common/WelcomeHeader';
 import AIChatbot from '../../components/common/AIChatbot';
 import MessagePanel from '../../components/common/MessagePanel';
 import ProfileAvatar from '../../components/common/ProfileAvatar';
@@ -542,8 +543,17 @@ export default function AdminDashboard() {
         <div className="qc-admin-dashboard">
         <div className="qc-page-header">
           <div>
-            <h2 className="qc-page-title">{pageCopy.title}</h2>
-            <p className="qc-page-subtitle">{pageCopy.subtitle}</p>
+            {activeTab === 'Dashboard' ? (
+              <WelcomeHeader
+                name={localStorage.getItem('userName') || ''}
+                subtitle={pageCopy.subtitle || 'Manage students, teachers and registrations.'}
+              />
+            ) : (
+              <>
+                <h2 className="qc-page-title">{pageCopy.title}</h2>
+                <p className="qc-page-subtitle">{pageCopy.subtitle}</p>
+              </>
+            )}
           </div>
         </div>
 

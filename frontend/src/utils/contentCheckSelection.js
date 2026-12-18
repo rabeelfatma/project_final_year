@@ -204,7 +204,10 @@ export function filterContentCheckHistory({
     if (q) {
       const title = String(row?.assignmentTitle || "").toLowerCase();
       const student = String(row?.student?.name || "").toLowerCase();
-      if (!title.includes(q) && !student.includes(q)) return false;
+      const reg = String(row?.student?.registrationNumber || "").toLowerCase();
+      if (!title.includes(q) && !student.includes(q) && !reg.includes(q)) {
+        return false;
+      }
     }
     return true;
   });

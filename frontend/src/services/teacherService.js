@@ -452,6 +452,22 @@ const teacherService = {
     return response.data;
   },
 
+  /** Dedicated Evaluation History collection (AI Evaluate runs from Submissions). */
+  listEvaluationHistoryRecords: async (params = {}) => {
+    const response = await api.get('/evaluation-history', { params });
+    return response.data;
+  },
+
+  deleteEvaluationHistoryRecord: async (id) => {
+    const response = await api.delete(`/evaluation-history/${id}`);
+    return response.data;
+  },
+
+  clearEvaluationHistoryRecords: async () => {
+    const response = await api.delete('/evaluation-history');
+    return response.data;
+  },
+
   /** Send AI / plagiarism / both detection reports to owned students (sets share flags). */
   sendDetectionReports: async ({ reportType, items, submissionIds } = {}) => {
     const response = await api.post('/teacher/detection/notify-students', {

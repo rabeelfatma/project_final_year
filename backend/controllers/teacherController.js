@@ -10,6 +10,8 @@ const SimilarityCheck = require("../models/SimilarityCheck");
 
 const AiDetectionCheck = require("../models/AiDetectionCheck");
 
+const evaluationHistoryController = require("./evaluationHistoryController");
+
 const { approvedRoleFilter } = require("../utils/approvedUserQuery");
 
 const path = require("path");
@@ -1368,6 +1370,8 @@ exports.evaluateWithGemini = async (req, res) => {
 
     for (const id of ids) {
 
+      let evaluationHistoryId = null;
+
       try {
 
         const submission = await Submission.findOne({
@@ -1411,6 +1415,17 @@ exports.evaluateWithGemini = async (req, res) => {
 
 
         if (!Number.isFinite(totalMarks) || totalMarks <= 0) {
+          const marksError =
+            "This assignment has no valid maximum marks configured.";
+          try {
+            await evaluationHistoryController.createFailedRecord({
+              teacherId: req.user._id,
+              submission,
+              instructions,
+              maxMarks: null,
+              errorReason: marksError,
+            });
+          } catch (_) {}
 
           results.push({
 
@@ -1418,7 +1433,7 @@ exports.evaluateWithGemini = async (req, res) => {
 
             status: "Failed",
 
-            error: "This assignment has no valid maximum marks configured.",
+            error: marksError,
 
           });
 
@@ -1430,7 +1445,21 @@ exports.evaluateWithGemini = async (req, res) => {
         submission.status = "AI_PROCESSING";
         await submission.save();
 
-
+        try {
+          const historyRow =
+            await evaluationHistoryController.createProcessingRecord({
+              teacherId: req.user._id,
+              submission,
+              instructions,
+              maxMarks: totalMarks,
+            });
+          evaluationHistoryId = historyRow?._id || null;
+        } catch (historyStartErr) {
+          console.error(
+            "Evaluation history start failed:",
+            historyStartErr.message
+          );
+        }
 
         const inlineAnswer = String(submission.answerText || "").trim();
         let materialized = null;
@@ -1442,6 +1471,17 @@ exports.evaluateWithGemini = async (req, res) => {
           if (matErr.code === "R2_NOT_CONFIGURED") {
             submission.status = "submitted";
             await submission.save();
+            if (evaluationHistoryId) {
+              try {
+                await evaluationHistoryController.finishRecord(
+                  evaluationHistoryId,
+                  {
+                    status: "failed",
+                    errorReason: matErr.message || "R2_NOT_CONFIGURED",
+                  }
+                );
+              } catch (_) {}
+            }
             throw matErr;
           }
         }
@@ -1449,6 +1489,17 @@ exports.evaluateWithGemini = async (req, res) => {
         if (!filePath && !inlineAnswer) {
           submission.status = "submitted";
           await submission.save();
+          if (evaluationHistoryId) {
+            try {
+              await evaluationHistoryController.finishRecord(
+                evaluationHistoryId,
+                {
+                  status: "failed",
+                  errorReason: "Submitted file was not found on the server.",
+                }
+              );
+            } catch (_) {}
+          }
           results.push({
             id,
             status: "Failed",
@@ -1493,11 +1544,20 @@ exports.evaluateWithGemini = async (req, res) => {
           if (materialized) await materialized.cleanup();
           submission.status = "submitted";
           await submission.save();
+          const unreadError =
+            `The uploaded ${path.extname(filePath || "") || "file"} format could not be read by the AI checker. Use a supported text/code, DOCX, PDF, spreadsheet, presentation, ZIP, or supported image/audio/video file, or review it manually.`;
+          if (evaluationHistoryId) {
+            try {
+              await evaluationHistoryController.finishRecord(
+                evaluationHistoryId,
+                { status: "failed", errorReason: unreadError }
+              );
+            } catch (_) {}
+          }
           results.push({
             id,
             status: "Failed",
-            error:
-              `The uploaded ${path.extname(filePath || "") || "file"} format could not be read by the AI checker. Use a supported text/code, DOCX, PDF, spreadsheet, presentation, ZIP, or supported image/audio/video file, or review it manually.`,
+            error: unreadError,
           });
           continue;
         }
@@ -1668,6 +1728,23 @@ exports.evaluateWithGemini = async (req, res) => {
 
         await submission.save();
 
+        if (evaluationHistoryId) {
+          try {
+            await evaluationHistoryController.finishRecord(evaluationHistoryId, {
+              status: "ai_graded",
+              aiScore: ai.score,
+              maxMarks: totalMarks,
+              strengths: Array.isArray(ai.strengths) ? ai.strengths : [],
+              improvements: Array.isArray(ai.improvements) ? ai.improvements : [],
+            });
+          } catch (historyDoneErr) {
+            console.error(
+              "Evaluation history complete failed:",
+              historyDoneErr.message
+            );
+          }
+        }
+
 
 
         // Scores stay teacher-only until publish — do not leak marks in notifications.
@@ -1721,6 +1798,15 @@ exports.evaluateWithGemini = async (req, res) => {
           if (failed && failed.status === "AI_PROCESSING") {
             failed.status = "submitted";
             await failed.save();
+          }
+        } catch (_) {}
+
+        try {
+          if (evaluationHistoryId) {
+            await evaluationHistoryController.finishRecord(evaluationHistoryId, {
+              status: "failed",
+              errorReason: error.message || "AI evaluation failed",
+            });
           }
         } catch (_) {}
 

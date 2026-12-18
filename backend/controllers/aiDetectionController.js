@@ -283,7 +283,11 @@ exports.createChecks = async (req, res) => {
           aiDetectionProvider.toPublicCheck({
             ...row.toObject(),
             student: submission.student
-              ? { _id: submission.student._id, name: submission.student.name }
+              ? {
+                  _id: submission.student._id,
+                  name: submission.student.name,
+                  registrationNumber: submission.student.registrationNumber || "",
+                }
               : null,
             assignmentTitle: submission.assignment?.title || "Assignment",
             submissionOriginalFileName: submission.originalFileName || "",
@@ -324,7 +328,11 @@ exports.createChecks = async (req, res) => {
           aiDetectionProvider.toPublicCheck({
             ...row.toObject(),
             student: submission.student
-              ? { _id: submission.student._id, name: submission.student.name }
+              ? {
+                  _id: submission.student._id,
+                  name: submission.student.name,
+                  registrationNumber: submission.student.registrationNumber || "",
+                }
               : null,
             assignmentTitle: submission.assignment?.title || "Assignment",
             submissionOriginalFileName: submission.originalFileName || "",
@@ -346,7 +354,11 @@ exports.createChecks = async (req, res) => {
           aiDetectionProvider.toPublicCheck({
             ...row.toObject(),
             student: submission.student
-              ? { _id: submission.student._id, name: submission.student.name }
+              ? {
+                  _id: submission.student._id,
+                  name: submission.student.name,
+                  registrationNumber: submission.student.registrationNumber || "",
+                }
               : null,
             assignmentTitle: submission.assignment?.title || "Assignment",
             submissionOriginalFileName: submission.originalFileName || "",
@@ -421,7 +433,7 @@ exports.listChecks = async (req, res) => {
     const submissions = submissionIds.length
       ? await Submission.find({ _id: { $in: submissionIds } })
           .select("_id originalFileName student assignment")
-          .populate("student", "name")
+          .populate("student", "name email registrationNumber")
           .populate("assignment", "title")
           .lean()
       : [];
@@ -432,7 +444,11 @@ exports.listChecks = async (req, res) => {
       return aiDetectionProvider.toPublicCheck({
         ...row,
         student: sub?.student
-          ? { _id: sub.student._id, name: sub.student.name }
+          ? {
+              _id: sub.student._id,
+              name: sub.student.name,
+              registrationNumber: sub.student.registrationNumber || "",
+            }
           : null,
         assignmentTitle: sub?.assignment?.title || "",
         submissionOriginalFileName: sub?.originalFileName || "",
@@ -504,7 +520,11 @@ exports.getCheck = async (req, res) => {
       check: aiDetectionProvider.toPublicCheck({
         ...row,
         student: submission?.student
-          ? { _id: submission.student._id, name: submission.student.name }
+          ? {
+                  _id: submission.student._id,
+                  name: submission.student.name,
+                  registrationNumber: submission.student.registrationNumber || "",
+                }
           : null,
         assignmentTitle: submission?.assignment?.title || "",
         submissionOriginalFileName: submission?.originalFileName || "",
