@@ -4513,7 +4513,7 @@ export default function TeacherDashboard() {
               </select>
             </div>
 
-            <div className="teacher-history-table-wrap">
+            <div className="teacher-history-table-wrap" ref={historyListRef}>
               <table className="teacher-history-table">
                 <colgroup>
                   <col className="teacher-history-col-student" />
