@@ -25,31 +25,47 @@
 }
 
 .qc-teacher-dashboard .teacher-btn-border:hover:not(:disabled),
-.qc-teacher-dashboard .teacher-btn-border:focus-visible:not(:disabled),
 .qc-teacher-dashboard .teacher-btn-border.qc-btn:hover:not(:disabled),
-.qc-teacher-dashboard .teacher-btn-border.qc-btn:focus-visible:not(:disabled),
-.qc-teacher-dashboard .teacher-btn-border.qc-overflow-trigger:hover:not(:disabled),
-.qc-teacher-dashboard .teacher-btn-border.qc-overflow-trigger:focus-visible:not(:disabled) {
+.qc-teacher-dashboard .teacher-btn-border.qc-overflow-trigger:hover:not(:disabled) {
   border-color: var(--teacher-box-hover-border, var(--accent, #1683F8)) !important;
   box-shadow: none !important;
   filter: none !important;
   transform: none !important;
+  background: inherit;
 }
 
-.qc-teacher-dashboard .teacher-btn-border.qc-btn-secondary:hover:not(:disabled),
+.qc-teacher-dashboard .teacher-btn-border:focus:not(:focus-visible),
+.qc-teacher-dashboard .teacher-btn-border.qc-btn:focus:not(:focus-visible),
+.qc-teacher-dashboard .teacher-btn-border.qc-overflow-trigger:focus:not(:focus-visible),
+.qc-teacher-dashboard .teacher-btn-border:active:not(:disabled) {
+  outline: none;
+}
+
+.qc-teacher-dashboard .teacher-btn-border:focus-visible:not(:disabled),
+.qc-teacher-dashboard .teacher-btn-border.qc-btn:focus-visible:not(:disabled),
+.qc-teacher-dashboard .teacher-btn-border.qc-overflow-trigger:focus-visible:not(:disabled) {
+  outline: 2px solid var(--teacher-box-hover-border, var(--accent, #1683F8));
+  outline-offset: 2px;
+  border-color: var(--teacher-box-hover-border, var(--accent, #1683F8)) !important;
+  box-shadow: none !important;
+}
+
+.qc-teacher-dashboard .teacher-btn-border.qc-btn-secondary:hover:not(:disabled) {
+  background: var(--surface-2) !important;
+  color: var(--text) !important;
+}
+
 .qc-teacher-dashboard .teacher-btn-border.qc-btn-secondary:focus-visible:not(:disabled) {
   background: var(--surface-2) !important;
   color: var(--text) !important;
 }
 
-.qc-teacher-dashboard .teacher-btn-border.qc-overflow-trigger:hover:not(:disabled),
-.qc-teacher-dashboard .teacher-btn-border.qc-overflow-trigger:focus-visible:not(:disabled) {
+.qc-teacher-dashboard .teacher-btn-border.qc-overflow-trigger:hover:not(:disabled) {
   background: var(--bg, var(--surface)) !important;
   color: var(--muted) !important;
 }
 
-.qc-teacher-dashboard .teacher-btn-border.qc-overflow-trigger--labelled:hover:not(:disabled),
-.qc-teacher-dashboard .teacher-btn-border.qc-overflow-trigger--labelled:focus-visible:not(:disabled) {
+.qc-teacher-dashboard .teacher-btn-border.qc-overflow-trigger--labelled:hover:not(:disabled) {
   background: var(--surface) !important;
   color: var(--text) !important;
   border-color: var(--teacher-box-hover-border, var(--accent, #1683F8)) !important;
@@ -319,11 +335,130 @@
   border-color: var(--teacher-box-hover-border, var(--accent, #1683F8)) !important;
 }
 
-/* Footer: 16px after last row + thin divider (override shared pagination padding). */
-.qc-teacher-dashboard .qc-submissions-card.teacher-panel-wrap > .qc-submissions-pagination {
-  margin-top: 16px;
-  padding: 16px 0 0 !important;
+/* Shared teacher list pagination footer */
+.qc-teacher-dashboard .teacher-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 12px 0 0;
   border-top: 1px solid var(--border);
+}
+
+.qc-teacher-dashboard .teacher-pagination__meta,
+.qc-teacher-dashboard .teacher-pagination__page {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.qc-teacher-dashboard .teacher-pagination__controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.qc-teacher-dashboard .teacher-pagination__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 32px;
+  padding: 0 12px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+  cursor: default;
+  transition: border-color 0.2s ease;
+  box-shadow: none;
+}
+
+.qc-teacher-dashboard .teacher-pagination__btn:hover:not(:disabled) {
+  border-color: var(--teacher-box-hover-border, var(--accent, #1683F8));
+  background: transparent;
+  color: var(--text);
+  box-shadow: none;
+}
+
+.qc-teacher-dashboard .teacher-pagination__btn:focus-visible:not(:disabled) {
+  outline: 2px solid var(--teacher-box-hover-border, var(--accent, #1683F8));
+  outline-offset: 2px;
+}
+
+.qc-teacher-dashboard .teacher-pagination__btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+  pointer-events: none;
+}
+
+.qc-teacher-dashboard .qc-submissions-card.teacher-panel-wrap > .teacher-pagination,
+.qc-teacher-dashboard .qc-assignment-list.teacher-panel-wrap > .teacher-pagination,
+.qc-teacher-dashboard .teacher-detection-list > .teacher-pagination,
+.qc-teacher-dashboard .teacher-history-table-wrap > .teacher-pagination {
+  margin-top: 12px;
+  padding: 12px 0 0;
+}
+
+/* Check-type radios: border-only hover on the visible label box */
+.qc-teacher-dashboard .teacher-check-type {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  font-size: 0.75rem;
+  color: var(--muted);
+  background: transparent;
+  cursor: default;
+  transition: border-color 0.2s ease;
+  box-shadow: none;
+}
+
+.qc-teacher-dashboard .teacher-check-type:hover:not(.is-selected) {
+  border-color: var(--teacher-box-hover-border, var(--accent, #1683F8));
+  background: transparent;
+  color: var(--muted);
+  box-shadow: none;
+}
+
+.qc-teacher-dashboard .teacher-check-type.is-selected {
+  border-color: var(--accent, #1683F8);
+  color: #fff;
+}
+
+.qc-teacher-dashboard .teacher-check-type.is-selected:hover {
+  border-color: var(--accent, #1683F8);
+  background: transparent;
+  color: #fff;
+  box-shadow: none;
+}
+
+.qc-teacher-dashboard .teacher-check-type:focus,
+.qc-teacher-dashboard .teacher-check-type:active {
+  outline: none;
+}
+
+.qc-teacher-dashboard .teacher-check-type:has(.teacher-check-type__input:focus-visible):not(.is-selected) {
+  outline: 2px solid var(--teacher-box-hover-border, var(--accent, #1683F8));
+  outline-offset: 2px;
+}
+
+.qc-teacher-dashboard .teacher-check-type__input {
+  margin: 0;
+  cursor: default;
+}
+
+.qc-teacher-dashboard .teacher-check-type__label {
+  line-height: 1.2;
 }
 
 /* ── Status pills (teacherStatusConfig colours; teacher-scoped only) ── */
@@ -351,13 +486,6 @@
   color: #60a5fa;
   background: rgba(96, 165, 250, 0.12);
   border: 1px solid rgba(96, 165, 250, 0.35);
-}
-
-.qc-teacher-dashboard .teacher-status-pill--partially_checked {
-  color: #fb923c;
-  background: rgba(251, 146, 60, 0.12);
-  border: 1px solid rgba(251, 146, 60, 0.35);
-  white-space: normal;
 }
 
 .qc-teacher-dashboard .teacher-status-pill--completed {
@@ -491,15 +619,8 @@
   overflow-x: hidden;
 }
 
-.qc-teacher-dashboard .teacher-detection-list > .qc-submissions-pagination {
-  margin-top: 8px;
-  padding: 16px 0 0 !important;
-  border-top: 1px solid var(--border);
-}
-
 /*
  * ONE shared grid for the header row and every data row.
- * fr tracks + max-content status + 32px actions — must fit the container.
  */
 .qc-teacher-dashboard .teacher-detect-grid {
   --teacher-detect-cols:
@@ -509,15 +630,19 @@
     minmax(0, 0.9fr)
     minmax(0, 1fr)
     max-content
-    32px;
+    64px;
   display: grid;
   grid-template-columns: var(--teacher-detect-cols);
   grid-template-areas: "student assignment file ai plag status menu";
-  column-gap: 10px;
+  column-gap: 12px;
   row-gap: 0;
   align-items: center;
   justify-items: start;
-  padding: 0 12px;
+  box-sizing: border-box;
+  padding: 0 16px;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .qc-teacher-dashboard .teacher-detect-grid.is-selecting,
@@ -530,7 +655,7 @@
     minmax(0, 0.9fr)
     minmax(0, 1fr)
     max-content
-    32px;
+    64px;
   grid-template-columns: var(--teacher-detect-cols);
   grid-template-areas: "select student assignment file ai plag status menu";
 }
@@ -539,7 +664,8 @@
   margin: 0 0 4px;
   border: 1px solid transparent;
   border-radius: 12px;
-  overflow: hidden;
+  box-sizing: border-box;
+  overflow: visible;
 }
 
 .qc-teacher-dashboard .teacher-detection-header__cell {
@@ -551,16 +677,17 @@
   text-align: left;
   justify-self: start;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow: visible;
   min-width: 0;
-  max-width: 100%;
+  max-width: none;
 }
 
 .qc-teacher-dashboard .teacher-detection-header__cell.teacher-detection-card__menu {
   justify-self: center;
   text-align: center;
-  width: 100%;
+  width: 64px;
+  max-width: 64px;
+  overflow: visible;
 }
 
 .qc-teacher-dashboard .teacher-detection-card.teacher-row-card {
@@ -787,11 +914,12 @@
   align-items: center;
   justify-content: center !important;
   justify-self: center;
-  width: 32px;
-  max-width: 32px;
-  min-width: 0;
+  width: 64px;
+  max-width: 64px;
+  min-width: 64px;
   flex-shrink: 0;
   text-align: center;
+  overflow: visible;
 }
 
 .qc-teacher-dashboard .teacher-detection-card__menu .qc-overflow-trigger {

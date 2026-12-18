@@ -5,7 +5,7 @@ import {
   Loader2, FileUp, X, CheckCircle, TrendingUp, Download,
   ShieldCheck, Clock, Trash2, Edit3, Sparkles, MessageSquare,
   Send, Eye, AlertCircle, ShieldAlert, FileText, Archive,
-  Layers, Folder, CalendarDays, Search, ChevronLeft, ChevronRight,
+  Layers, Folder, CalendarDays, Search,
   ExternalLink, RefreshCw, History, Printer, Share2, ChevronDown
 } from 'lucide-react';
 import {

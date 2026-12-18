@@ -247,8 +247,11 @@ describe("Teacher Content Check workspace wiring", () => {
     );
     expect(statusConfig).toMatch(/All Statuses/);
     expect(statusConfig).toMatch(/Not Checked/);
-    expect(statusConfig).toMatch(/Partially Checked/);
+    expect(statusConfig).not.toMatch(/Partially Checked/);
+    expect(statusConfig).not.toMatch(/PARTIALLY_CHECKED/);
     expect(statusConfig).toMatch(/provider_not_connected/);
+    expect(teacherDash).toMatch(/TeacherPagination/);
+    expect(teacherDash).toMatch(/teacher-check-type/);
   });
 
   it("keeps Run Check clickable and shows requirement messages", () => {
@@ -292,18 +295,22 @@ describe("Teacher Content Check workspace wiring", () => {
     expect(teacherDash).toMatch(/handlePlagiarismDeleteSelectedAssignments/);
   });
 
-  it("paginates assignment cards and separate history pages with page size 8", () => {
-    expect(teacherDash).toMatch(/PLAGIARISM_ASSIGNMENT_PAGE_SIZE\s*=\s*8/);
-    expect(teacherDash).toMatch(/CONTENT_HISTORY_PAGE_SIZE\s*=\s*8/);
+  it("paginates assignment cards and separate history pages with page size 10", () => {
+    expect(teacherDash).toMatch(/PLAGIARISM_ASSIGNMENT_PAGE_SIZE\s*=\s*10/);
+    expect(teacherDash).toMatch(/CONTENT_HISTORY_PAGE_SIZE\s*=\s*10/);
+    expect(teacherDash).toMatch(/SUBMISSIONS_PAGE_SIZE\s*=\s*10/);
+    expect(teacherDash).toMatch(/ASSIGNMENTS_PAGE_SIZE\s*=\s*10/);
     expect(teacherDash).toMatch(/pagedPlagiarismDetectionRows/);
     expect(teacherDash).toMatch(/pagedContentCheckHistory/);
+    expect(teacherDash).toMatch(/pagedAssignments/);
     expect(teacherDash).toMatch(/plagiarismAssignmentPage/);
     expect(teacherDash).toMatch(/contentHistoryPage/);
+    expect(teacherDash).toMatch(/TeacherPagination/);
     expect(teacherDash).toMatch(/qc-plagiarism-assignment-pagination/);
     expect(teacherDash).toMatch(/qc-content-check-history-pagination/);
     expect(teacherDash).toMatch(/filterContentCheckHistory/);
-    expect(teacherDash).toMatch(/Showing \{plagiarismAssignmentRange\.from\}/);
-    expect(teacherDash).toMatch(/Showing \{contentHistoryRange\.from\}/);
+    expect(teacherDash).toMatch(/from=\{plagiarismAssignmentRange\.from\}/);
+    expect(teacherDash).toMatch(/from=\{contentHistoryRange\.from\}/);
     expect(teacherDash).toMatch(
       /setPlagiarismAssignmentPage\(\(p\)\s*=>\s*goToPreviousSubmissionPage\(p,\s*plagiarismAssignmentTotalPages\)\s*\)/s
     );
