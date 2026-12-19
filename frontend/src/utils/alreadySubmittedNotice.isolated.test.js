@@ -35,7 +35,7 @@ describe("Student assignment submission status", () => {
   });
 
   it("shows Submit Assignment only when canUpload is true", () => {
-    expect(studentDash).toMatch(/if \(canUpload\) return ["']Submit Assignment["']/);
+    expect(studentDash).toMatch(/if \(canUpload\) return ["']Submit["']/);
     expect(studentDash).toMatch(
       /canUpload \? \([\s\S]*?\{actionLabel\}[\s\S]*?type=["']file["']/
     );

@@ -152,17 +152,17 @@ describe("QC-18A email templates and config", () => {
     assert.equal(smtpCfg.transport, "smtp");
   });
 
-  it("builds production verification links from the Vercel API origin", () => {
+  it("builds production verification links from the Vercel frontend origin", () => {
     const link = buildVerificationLink(
-      "https://quickcheck-hub-backend.vercel.app/",
+      "https://quick-check-hub-frontend.vercel.app/",
       "abc123"
     );
     assert.equal(
       link,
-      "https://quickcheck-hub-backend.vercel.app/api/auth/verify-email?token=abc123"
+      "https://quick-check-hub-frontend.vercel.app/verify-email?token=abc123"
     );
-    assert.match(link, /\/api\/auth\/verify-email\?token=abc123/);
-    assert.doesNotMatch(link, /localhost|duke\.com\.pk/i);
+    assert.match(link, /\/verify-email\?token=abc123/);
+    assert.doesNotMatch(link, /localhost|duke\.com\.pk|\/api\/auth\/verify-email/i);
   });
 
   it("templates omit secrets and include required content", () => {
@@ -312,8 +312,9 @@ describe("QC-18A verification token lifecycle (mocked stores)", () => {
     assert.equal(result.ok, true);
     assert.match(
       captured.text,
-      /\/api\/auth\/verify-email\?token=raw-token-value/
+      /https:\/\/quick-check-hub-frontend\.vercel\.app\/verify-email\?token=raw-token-value/
     );
+    assert.doesNotMatch(captured.text, /\/api\/auth\/verify-email|127\.0\.0\.1|localhost/i);
     assert.doesNotMatch(captured.text, /re_secret/);
   });
 });

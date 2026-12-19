@@ -93,18 +93,21 @@ describe("public API URL for verification emails", () => {
       }),
       PRODUCTION_API_ORIGIN
     );
+    // Email links use the frontend origin (SPA), never the API / 127.0.0.1.
+    const { resolvePublicAppUrl, PRODUCTION_FRONTEND_ORIGIN } = require("../utils/publicAppUrl");
     const link = buildVerificationLink(
-      resolvePublicApiUrl({
+      resolvePublicAppUrl({
         VERCEL_ENV: "production",
-        PUBLIC_API_URL: "http://127.0.0.1:5000",
+        NODE_ENV: "production",
+        PUBLIC_APP_URL: "http://127.0.0.1:5173",
       }),
       "tok-prod"
     );
     assert.equal(
       link,
-      "https://quickcheck-hub-backend.vercel.app/api/auth/verify-email?token=tok-prod"
+      `${PRODUCTION_FRONTEND_ORIGIN}/verify-email?token=tok-prod`
     );
-    assert.doesNotMatch(link, /127\.0\.0\.1|localhost/i);
+    assert.doesNotMatch(link, /127\.0\.0\.1|localhost|5000/i);
   });
 
   it("keeps local development on 127.0.0.1 when not production", () => {
@@ -125,13 +128,17 @@ describe("public API URL for verification emails", () => {
     );
   });
 
-  it("builds verification links to the API verify endpoint", () => {
-    const link = buildVerificationLink("https://api.example.com", "tok-value");
+  it("builds verification links to the frontend verify page", () => {
+    const link = buildVerificationLink(
+      "https://quick-check-hub-frontend.vercel.app",
+      "tok-value"
+    );
     assert.equal(
       link,
-      "https://api.example.com/api/auth/verify-email?token=tok-value"
+      "https://quick-check-hub-frontend.vercel.app/verify-email?token=tok-value"
     );
-    assert.match(link, /\/api\/auth\/verify-email\?token=/);
+    assert.match(link, /\/verify-email\?token=/);
+    assert.doesNotMatch(link, /\/api\/auth\/verify-email/);
   });
 
   it("requires usable publicAppUrl and publicApiUrl for email config", () => {
@@ -160,8 +167,8 @@ describe("public API URL for verification emails", () => {
     assert.equal(healed.publicApiUrl, PRODUCTION_API_ORIGIN);
     assert.doesNotMatch(healed.publicApiUrl, /127\.0\.0\.1|localhost/i);
 
-    // Invalid frontend origin still fails closed.
-    const badApp = getEmailConfig({
+    // Loopback PUBLIC_APP_URL is healed to the stable Production frontend.
+    const healedApp = getEmailConfig({
       NODE_ENV: "production",
       VERCEL_ENV: "production",
       RESEND_API_KEY: "re_x",
@@ -169,19 +176,38 @@ describe("public API URL for verification emails", () => {
       PUBLIC_APP_URL: "http://127.0.0.1:5173",
       PUBLIC_API_URL: PRODUCTION_API_ORIGIN,
     });
+    assert.equal(healedApp.configured, true);
+    assert.equal(healedApp.publicAppUrl, FRONTEND);
+    assert.doesNotMatch(healedApp.publicAppUrl, /127\.0\.0\.1|localhost/i);
+
+    // Disallowed frontend host (backend API as PUBLIC_APP_URL) still fails closed.
+    const badApp = getEmailConfig({
+      NODE_ENV: "production",
+      VERCEL_ENV: "production",
+      RESEND_API_KEY: "re_x",
+      PASSWORD_RESET_FROM_EMAIL: "QuickCheck Hub <noreply@example.com>",
+      PUBLIC_APP_URL: "https://quickcheck-hub-backend.vercel.app",
+      PUBLIC_API_URL: PRODUCTION_API_ORIGIN,
+    });
     assert.equal(badApp.configured, false);
     assert.equal(badApp.publicAppUrl, "");
   });
 
-  it("production verify flow URLs: API link then frontend status redirect", () => {
-    const api = resolvePublicApiUrl({
+  it("production verify flow URLs: frontend email link; API used by SPA POST", () => {
+    const { resolvePublicAppUrl } = require("../utils/publicAppUrl");
+    const app = resolvePublicAppUrl({
       VERCEL_ENV: "production",
       NODE_ENV: "production",
+      PUBLIC_APP_URL: FRONTEND,
     });
-    const verifyLink = buildVerificationLink(api, "sample-token");
+    const verifyLink = buildVerificationLink(app, "sample-token");
+    assert.equal(verifyLink, `${FRONTEND}/verify-email?token=sample-token`);
     assert.equal(
-      verifyLink,
-      "https://quickcheck-hub-backend.vercel.app/api/auth/verify-email?token=sample-token"
+      resolvePublicApiUrl({
+        VERCEL_ENV: "production",
+        NODE_ENV: "production",
+      }),
+      PRODUCTION_API_ORIGIN
     );
     const location = buildVerifyEmailResultRedirect(
       { ok: true },

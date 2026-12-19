@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Bell, CheckCheck, Moon, Palette, Settings, Sun, Volume2, VolumeX, X } from "lucide-react";
 import { useTheme } from "../../context/ThemeContext";
 import api from "../../utils/api";
+import { getAuthToken } from "../../utils/authToken";
 
 function base64ToUint8Array(base64) {
   const padding = "=".repeat((4 - (base64.length % 4)) % 4);
@@ -46,7 +47,7 @@ export default function PortalControls({ role }) {
   const [notifications, setNotifications] = useState([]);
   const [soundEnabled, setSoundEnabled] = useState(() => localStorage.getItem("notificationSound") !== "false");
   const previousUnread = useRef(null);
-  const token = localStorage.getItem("token");
+  const token = getAuthToken();
 
   const loadNotifications = async (playSound = true) => {
     if (!token) return;

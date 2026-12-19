@@ -89,7 +89,7 @@ describe("buildTeacherReviewResultHtml", () => {
 });
 
 describe("Teacher Review Evaluation dashboard wiring", () => {
-  it("wires Print, Share, and Download PDF into the review modal", () => {
+  it("wires Print, Share, and Download into the review modal header", () => {
     const dash = fs.readFileSync(
       path.resolve(__dirname, "../pages/dashboards/TeacherDashboard.jsx"),
       "utf8"
@@ -97,8 +97,10 @@ describe("Teacher Review Evaluation dashboard wiring", () => {
     expect(dash).toContain("downloadTeacherReviewResultPdf");
     expect(dash).toContain("printTeacherReviewResult");
     expect(dash).toContain("shareTeacherReviewResult");
-    expect(dash).toContain("qc-review-modal__result-actions");
-    expect(dash).toContain("Download PDF");
+    expect(dash).toContain("qc-review-modal__header-actions");
+    expect(dash).toContain("qc-detection-report__action-btn");
+    expect(dash).toContain("handleReviewDownloadPdf");
+    expect(dash).not.toContain("qc-review-modal__result-actions");
     expect(dash).toContain("qc-submissions-file-cell");
     expect(dash).toContain("Question File");
     expect(dash).toContain("Submission (Solution)");

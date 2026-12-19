@@ -1,24 +1,73 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Eye, EyeOff, Shield } from "lucide-react";
 import InputField from "../../components/ui/InputField";
 import Button from "../../components/ui/Button";
 import Alert from "../../components/ui/Alert";
+import AuthSplitLayout from "../../components/auth/AuthSplitLayout";
+import RecaptchaCheckbox, {
+  isRecaptchaSiteKeyConfigured,
+} from "../../components/auth/RecaptchaCheckbox";
 import { emailValidationMessage } from "../../utils/validators";
 import { getApiBaseUrl } from "../../utils/apiBase";
-import { getAuthToken, setAuthToken } from "../../utils/authToken";
+import {
+  getAuthToken,
+  getAuthSessionItem,
+  setAuthToken,
+  setAuthSessionProfile,
+} from "../../utils/authToken";
 import "../../styles/borderOnlyHover.css";
+
+const RECAPTCHA_REQUIRED = isRecaptchaSiteKeyConfigured();
+
+/** Admin Remember Me stores email preference only — never the password. */
+const REMEMBER_FLAG_KEY = "qc_remember_admin_login";
+const REMEMBER_EMAIL_KEY = "qc_remember_admin_email";
+
+function readRememberedEmail() {
+  try {
+    if (localStorage.getItem(REMEMBER_FLAG_KEY) !== "1") return "";
+    return String(localStorage.getItem(REMEMBER_EMAIL_KEY) || "").trim();
+  } catch {
+    return "";
+  }
+}
+
+function persistRememberedEmail(email) {
+  try {
+    localStorage.setItem(REMEMBER_FLAG_KEY, "1");
+    localStorage.setItem(REMEMBER_EMAIL_KEY, String(email || "").trim());
+  } catch {
+    /* ignore */
+  }
+}
+
+function clearRememberedEmail() {
+  try {
+    localStorage.removeItem(REMEMBER_FLAG_KEY);
+    localStorage.removeItem(REMEMBER_EMAIL_KEY);
+  } catch {
+    /* ignore */
+  }
+}
 
 export default function AdminLogin() {
   const navigate = useNavigate();
-  const [form, setForm] = useState({ email: "", password: "" });
+  const rememberedEmail = useMemo(() => readRememberedEmail(), []);
+  const [form, setForm] = useState({
+    email: rememberedEmail,
+    password: "",
+  });
+  const [rememberMe, setRememberMe] = useState(Boolean(rememberedEmail));
   const [msg, setMsg] = useState("");
   const [showPass, setShowPass] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState("");
+  const [captchaReset, setCaptchaReset] = useState(0);
 
   useEffect(() => {
     const token = getAuthToken();
-    const role = String(localStorage.getItem("role") || "").toLowerCase();
+    const role = String(getAuthSessionItem("role") || "").toLowerCase();
     if (token && role === "admin") {
       navigate("/dashboard/admin", { replace: true });
     }
@@ -39,6 +88,9 @@ export default function AdminLogin() {
     const emailMessage = emailValidationMessage(form.email);
     if (emailMessage) return setMsg(emailMessage);
     if (passwordEmpty) return setMsg("Password is required.");
+    if (RECAPTCHA_REQUIRED && !String(captchaToken || "").trim()) {
+      return setMsg("Please complete the CAPTCHA verification.");
+    }
 
     setSubmitting(true);
     try {
@@ -49,6 +101,7 @@ export default function AdminLogin() {
           email: form.email.trim(),
           password: form.password,
           role: "admin",
+          ...(captchaToken ? { captchaToken } : {}),
         }),
       });
 
@@ -60,6 +113,8 @@ export default function AdminLogin() {
       }
 
       if (!res.ok) {
+        setCaptchaToken("");
+        setCaptchaReset((n) => n + 1);
         if (res.status >= 500) {
           return setMsg("Something went wrong. Please try again.");
         }
@@ -69,22 +124,35 @@ export default function AdminLogin() {
       const authenticatedRole = String(data.role || "").toLowerCase();
       if (authenticatedRole !== "admin") {
         localStorage.clear();
+        sessionStorage.clear();
         return setMsg("Admin access denied for this account.");
       }
 
       try {
-        setAuthToken(data.token);
+        setAuthToken(data.token, { persist: rememberMe });
       } catch {
         localStorage.clear();
+        sessionStorage.clear();
         return setMsg("Login succeeded but the session token was invalid. Please try again.");
       }
-      localStorage.setItem("role", "admin");
-      localStorage.setItem("userName", data.name || data.user?.name || "");
-      localStorage.setItem("userRegNo", data.regNo || data.user?.registrationNumber || "");
+
       const loginPicture =
         data.user?.profilePicture || data.profilePicture || "";
-      if (loginPicture) {
-        localStorage.setItem("userProfilePicture", loginPicture);
+      setAuthSessionProfile(
+        {
+          role: "admin",
+          userName: data.name || data.user?.name || "",
+          userRegNo: data.regNo || data.user?.registrationNumber || "",
+          userProfilePicture: loginPicture || "",
+          userEmail: String(form.email || "").trim(),
+        },
+        { persist: rememberMe }
+      );
+
+      if (rememberMe) {
+        persistRememberedEmail(form.email);
+      } else {
+        clearRememberedEmail();
       }
 
       navigate("/dashboard/admin", { replace: true });
@@ -96,76 +164,94 @@ export default function AdminLogin() {
   };
 
   return (
-    <div className="qc-auth-shell">
-      <div className="qc-auth-card">
-        <div className="text-center mb-7">
-          <span className="inline-flex h-12 w-12 items-center justify-center rounded-qc accent-soft accent-text mb-4">
-            <Shield size={24} aria-hidden="true" />
-          </span>
-          <p className="qc-auth-brand">Administration Portal</p>
-          <h1 className="qc-auth-title">QuickCheck Hub</h1>
-          <p className="qc-auth-subtitle">
-            Sign in with your administrator credentials
-          </p>
+    <AuthSplitLayout
+      mediaTitle="QuickCheck Hub"
+      mediaSubtitle="Administration portal — secure access for system administrators."
+    >
+      <div className="qc-auth-header">
+        <span className="inline-flex h-11 w-11 items-center justify-center rounded-qc accent-soft accent-text mb-3">
+          <Shield size={22} aria-hidden="true" />
+        </span>
+        <p className="qc-auth-brand">Administration Portal</p>
+        <h1 className="qc-auth-title">Welcome Back</h1>
+        <p className="qc-auth-subtitle">
+          Sign in with your administrator credentials
+        </p>
+      </div>
+
+      {msg && <Alert message={msg} />}
+
+      <form onSubmit={handleSubmit} noValidate className="qc-auth-form--login">
+        <div>
+          <label className="sr-only" htmlFor="admin-email">
+            Email Address
+          </label>
+          <InputField
+            id="admin-email"
+            name="email"
+            type="email"
+            placeholder="EMAIL ADDRESS"
+            value={form.email}
+            onChange={handleChange}
+            className="auth-field"
+            autoComplete="username"
+          />
         </div>
 
-        {msg && <Alert message={msg} />}
-
-        <form onSubmit={handleSubmit} noValidate>
-          <div className="mb-4">
-            <label className="sr-only" htmlFor="admin-email">
-              Email Address
-            </label>
-            <InputField
-              name="email"
-              type="email"
-              placeholder="EMAIL ADDRESS"
-              value={form.email}
-              onChange={handleChange}
-              className="auth-field"
-            />
-          </div>
-
-          <div className="relative mb-2">
-            <label className="sr-only" htmlFor="admin-password">
-              Password
-            </label>
-            <InputField
-              name="password"
-              type={showPass ? "text" : "password"}
-              placeholder="PASSWORD"
-              value={form.password}
-              onChange={handleChange}
-              className="auth-field"
-            />
-            <button
-              type="button"
-              onClick={() => setShowPass((v) => !v)}
-              className="absolute right-3 top-2.5 accent-text text-[10px] font-bold uppercase inline-flex items-center gap-1"
-              aria-label={showPass ? "Hide password" : "Show password"}
-            >
-              {showPass ? <EyeOff size={14} /> : <Eye size={14} />}
-              {showPass ? "Hide" : "Show"}
-            </button>
-          </div>
-
-          <div className="text-right mb-6">
-            <Link
-              to="/forgot-password"
-              className="accent-text text-[11px] font-bold hover:underline opacity-90"
-            >
-              Forgot Password?
-            </Link>
-          </div>
-
-          <Button
-            text={submitting ? "Signing in…" : "Sign In as Admin"}
-            type="submit"
-            disabled={submitting}
+        <div className="relative">
+          <label className="sr-only" htmlFor="admin-password">
+            Password
+          </label>
+          <InputField
+            id="admin-password"
+            name="password"
+            type={showPass ? "text" : "password"}
+            placeholder="PASSWORD"
+            value={form.password}
+            onChange={handleChange}
             className="auth-field"
+            autoComplete="current-password"
           />
-        </form>
-      </div>
-    </div>
+          <button
+            type="button"
+            onClick={() => setShowPass((v) => !v)}
+            className="absolute right-3 top-2.5 accent-text text-[10px] font-bold uppercase inline-flex items-center gap-1"
+            aria-label={showPass ? "Hide password" : "Show password"}
+          >
+            {showPass ? <EyeOff size={14} /> : <Eye size={14} />}
+            {showPass ? "Hide" : "Show"}
+          </button>
+        </div>
+
+        <div className="qc-auth-actions-row">
+          <label className="qc-auth-remember">
+            <input
+              type="checkbox"
+              checked={rememberMe}
+              onChange={(e) => setRememberMe(e.target.checked)}
+            />
+            Remember Me
+          </label>
+          <Link
+            to="/forgot-password"
+            className="accent-text text-[11px] font-bold hover:underline opacity-90"
+          >
+            Forgot Password?
+          </Link>
+        </div>
+
+        <RecaptchaCheckbox
+          resetSignal={captchaReset}
+          onChange={setCaptchaToken}
+        />
+
+        <Button
+          text={submitting ? "Signing in…" : "Sign In as Admin"}
+          type="submit"
+          disabled={submitting}
+          className="auth-field"
+        />
+      </form>
+    </AuthSplitLayout>
   );
 }

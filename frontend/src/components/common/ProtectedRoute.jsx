@@ -1,9 +1,13 @@
 import { Navigate } from "react-router-dom";
-import { getAuthToken, clearAuthSession } from "../../utils/authToken";
+import {
+  getAuthToken,
+  getAuthSessionItem,
+  clearAuthSession,
+} from "../../utils/authToken";
 
 const ProtectedRoute = ({ children, allowedRoles }) => {
   const token = getAuthToken();
-  const userRole = String(localStorage.getItem("role") || "").toLowerCase();
+  const userRole = String(getAuthSessionItem("role") || "").toLowerCase();
 
   if (!token) {
     clearAuthSession();
@@ -12,7 +16,9 @@ const ProtectedRoute = ({ children, allowedRoles }) => {
   }
 
   if (!allowedRoles.includes(userRole)) {
-    return <Navigate to="/" replace />;
+    // Never dump mismatched sessions on the marketing landing page.
+    const loginPath = allowedRoles?.includes("admin") ? "/admin" : "/login";
+    return <Navigate to={loginPath} replace />;
   }
 
   return children;

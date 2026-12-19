@@ -2,6 +2,7 @@ const express = require("express");
 const router = express.Router();
 
 const authController = require("../controllers/authController");
+const googleOAuthController = require("../controllers/googleOAuthController");
 const passwordResetController = require("../controllers/passwordResetController");
 const { protect, authorize } = require("../middleware/authMiddleware");
 const {
@@ -47,6 +48,36 @@ router.post("/resend-verification", (req, res) =>
   authController.resendVerificationEmail(req, res)
 );
 router.post("/login", (req, res) => authController.loginUser(req, res));
+
+/** Google OAuth (Authorization Code + PKCE). Secret stays server-side. */
+router.get("/oauth/google/status", (req, res) =>
+  googleOAuthController.googleOAuthStatus(req, res)
+);
+router.get("/oauth/google/start", (req, res) =>
+  googleOAuthController.startGoogleOAuth(req, res)
+);
+router.get("/oauth/google/callback", (req, res) =>
+  googleOAuthController.handleGoogleCallback(req, res)
+);
+router.post("/oauth/google/handoff", (req, res) =>
+  googleOAuthController.finalizeGoogleHandoff(req, res)
+);
+/** Authenticated Google account linking (Student/Teacher only). */
+router.get(
+  "/oauth/google/link/status",
+  protect,
+  authorize("student", "teacher"),
+  (req, res) => googleOAuthController.getGoogleLinkStatus(req, res)
+);
+router.post(
+  "/oauth/google/link/prepare",
+  protect,
+  authorize("student", "teacher"),
+  (req, res) => googleOAuthController.prepareGoogleLink(req, res)
+);
+router.get("/oauth/google/link/start", (req, res) =>
+  googleOAuthController.startGoogleLink(req, res)
+);
 
 /**
  * Legacy insecure reset (email + newPassword) remains permanently disabled.

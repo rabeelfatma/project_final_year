@@ -16,6 +16,7 @@ import VerifyEmail from "../pages/authentication/VerifyEmail";
 import RoleSelection from "../pages/authentication/RoleSelection";
 import ForgotPassword from "../pages/authentication/ForgotPassword";
 import ResetPassword from "../pages/authentication/ResetPassword";
+import OAuthGoogleComplete from "../pages/authentication/OAuthGoogleComplete";
 
 /* SIGNUP PAGES (Admin-managed create forms) */
 import StudentSignup from "../pages/signup/StudentSignup";
@@ -50,6 +51,8 @@ export default function AppRoutes() {
         <Route path="/role-selection" element={<RoleSelection />} />
         <Route path="/forgot-password" element={<ForgotPassword />} />
         <Route path="/reset-password" element={<ResetPassword />} />
+        {/* Google OAuth return — must exist here (main.jsx mounts AppRoutes, not App.jsx). */}
+        <Route path="/oauth/google/complete" element={<OAuthGoogleComplete />} />
 
         {/* --- Admin-managed account create forms --- */}
         <Route

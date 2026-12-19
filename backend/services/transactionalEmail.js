@@ -60,15 +60,15 @@ function getEmailConfig(env = process.env) {
 }
 
 /**
- * Email verification links hit the API (server-owned). The handler validates the
- * token and redirects to the allowlisted frontend with a non-sensitive status.
- * @param {string} publicApiUrlOrRoot API origin or .../api root
+ * Email verification links open the public frontend verify page. The SPA POSTs
+ * the token to the public API (never embed 127.0.0.1 — phones refuse that host).
+ * Legacy GET /api/auth/verify-email?token= links still work via API redirect.
+ * @param {string} publicAppUrl Frontend origin (PUBLIC_APP_URL)
  * @param {string} rawToken
  */
-function buildVerificationLink(publicApiUrlOrRoot, rawToken) {
-  const raw = String(publicApiUrlOrRoot || "").replace(/\/+$/, "");
-  const apiRoot = /\/api$/i.test(raw) ? raw : `${raw}/api`;
-  return `${apiRoot}/auth/verify-email?token=${encodeURIComponent(rawToken)}`;
+function buildVerificationLink(publicAppUrl, rawToken) {
+  const base = String(publicAppUrl || "").replace(/\/+$/, "");
+  return `${base}/verify-email?token=${encodeURIComponent(rawToken)}`;
 }
 
 function buildAdminRegistrationsLink(publicAppUrl) {

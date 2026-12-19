@@ -54,6 +54,28 @@ const userSchema = new mongoose.Schema(
       required: false 
     },
 
+    // Stable Google OIDC subject (sub). Sparse unique — local-only users omit it.
+    googleSub: {
+      type: String,
+      unique: true,
+      sparse: true,
+      trim: true,
+      default: null,
+    },
+
+    // Google email at link/signup time — display / audit only. Never replaces User.email.
+    googleEmail: {
+      type: String,
+      default: null,
+      lowercase: true,
+      trim: true,
+    },
+
+    googleLinkedAt: {
+      type: Date,
+      default: null,
+    },
+
     // Used to invalidate JWTs issued before a password change/reset.
     passwordChangedAt: {
       type: Date,

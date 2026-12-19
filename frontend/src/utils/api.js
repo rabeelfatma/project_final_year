@@ -45,7 +45,8 @@ api.interceptors.response.use(
           path.startsWith('/admin') ||
           path.startsWith('/signup') ||
           path.startsWith('/forgot') ||
-          path.startsWith('/reset');
+          path.startsWith('/reset') ||
+          path.startsWith('/oauth/google');
         if (!onAuthPage) {
           const toAdmin = path.startsWith('/dashboard/admin');
           window.location.assign(toAdmin ? '/admin' : '/login');

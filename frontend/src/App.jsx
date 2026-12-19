@@ -14,6 +14,7 @@ import VerifyEmail from "./pages/authentication/VerifyEmail";
 import ForgotPassword from "./pages/authentication/ForgotPassword";
 import ResetPassword from "./pages/authentication/ResetPassword";
 import RoleSelection from "./pages/authentication/RoleSelection";
+import OAuthGoogleComplete from "./pages/authentication/OAuthGoogleComplete";
 
 /* SIGNUP (Admin-managed create forms) */
 import StudentSignup from "./pages/signup/StudentSignup";
@@ -53,6 +54,7 @@ function App() {
         <Route path="/verify-email" element={<VerifyEmail />} />
         <Route path="/forgot-password" element={<ForgotPassword />} />
         <Route path="/reset-password" element={<ResetPassword />} />
+        <Route path="/oauth/google/complete" element={<OAuthGoogleComplete />} />
 
         {/* ROLE */}
         <Route path="/role-selection" element={<RoleSelection />} />

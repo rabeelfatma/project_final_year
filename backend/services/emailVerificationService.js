@@ -86,7 +86,8 @@ async function sendSignupVerificationEmail(
   const to = String(targetEmail || user.pendingEmail || user.email || "")
     .trim()
     .toLowerCase();
-  const verifyLink = buildVerificationLink(config.publicApiUrl, rawToken);
+  // Frontend deep link — VerifyEmail.jsx POSTs to the configured public API.
+  const verifyLink = buildVerificationLink(config.publicAppUrl, rawToken);
   const content = templateSignupVerification({
     name: user.name || "Applicant",
     verifyLink,

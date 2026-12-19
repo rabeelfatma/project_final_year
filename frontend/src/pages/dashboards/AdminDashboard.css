@@ -148,3 +148,86 @@
   outline: none;
   cursor: default;
 }
+
+/*
+ * List panels: table/cards at top, pagination pinned to the bottom of the wrapper
+ * even when only a few records are present.
+ */
+.qc-admin-dashboard .admin-list-panel {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  min-height: calc(100dvh - 16rem);
+}
+
+.qc-admin-dashboard .admin-list-panel--registration {
+  min-height: calc(100dvh - 20rem);
+}
+
+.qc-admin-dashboard .admin-list-panel--assignments {
+  min-height: calc(100dvh - 14rem);
+}
+
+/* Admin list pagination — mirrors TeacherPagination look with admin-only classes. */
+.qc-admin-dashboard .admin-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: auto;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.qc-admin-dashboard .admin-pagination__meta,
+.qc-admin-dashboard .admin-pagination__page {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.qc-admin-dashboard .admin-pagination__controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.qc-admin-dashboard .admin-pagination__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 32px;
+  padding: 0 12px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+  cursor: default;
+  transition: border-color 0.2s ease;
+  box-shadow: none;
+}
+
+.qc-admin-dashboard .admin-pagination__btn:hover:not(:disabled) {
+  border-color: var(--accent, #1683F8);
+  background: transparent;
+  color: var(--text);
+  box-shadow: none;
+}
+
+.qc-admin-dashboard .admin-pagination__btn:focus-visible:not(:disabled) {
+  outline: 2px solid var(--accent, #1683F8);
+  outline-offset: 2px;
+}
+
+.qc-admin-dashboard .admin-pagination__btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+  pointer-events: none;
+}

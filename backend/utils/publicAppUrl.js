@@ -8,9 +8,10 @@
  *   https://quick-check-hub-frontend.vercel.app
  * This value is not taken from request Host / X-Forwarded-Host headers.
  *
- * Fail closed when the configured origin is the backend API host, the retired
- * duke.com.pk host, or (in production) loopback, private LAN, or non-HTTPS.
- * An invalid explicit value is not replaced with the Vercel default.
+ * On stable Production, an explicit loopback / private-LAN PUBLIC_APP_URL is
+ * ignored and replaced with the Vercel frontend origin so verification emails
+ * never contain http://127.0.0.1 (phones would get ERR_CONNECTION_REFUSED).
+ * Disallowed hosts (backend API host, retired duke.com.pk) still fail closed.
  * Development may use localhost or a same-Wi-Fi LAN origin for mobile testing.
  */
 
@@ -91,18 +92,46 @@ function resolvePublicAppUrl(env = process.env) {
   const candidates = collectPublicAppUrlCandidates(env);
   if (!candidates.length) return productionFrontendDefault(env);
 
-  // Explicit PUBLIC_APP_URL always wins (including localhost / LAN for local email tests).
+  // Explicit PUBLIC_APP_URL — honor locally; heal loopback/LAN on stable Production.
   const primary = normalizeOrigin(env.PUBLIC_APP_URL);
-  if (primary) return primary;
+  if (primary) {
+    if (isDisallowedPublicAppHost(primary)) return primary; // caller fails closed via isUsable
+    if (
+      isStableProductionEnv(env) &&
+      (isLoopbackPublicUrl(primary) || isPrivateLanPublicUrl(primary))
+    ) {
+      return PRODUCTION_FRONTEND_ORIGIN;
+    }
+    return primary;
+  }
 
   // Prefer public HTTPS origins over loopback; among remaining, prefer LAN over loopback
   // so phone verification emails work when CLIENT_ORIGIN lists both.
   const nonLoopback = candidates.find((url) => !isLoopbackPublicUrl(url));
-  return nonLoopback || candidates[0];
+  const chosen = nonLoopback || candidates[0];
+  if (
+    chosen &&
+    isStableProductionEnv(env) &&
+    (isLoopbackPublicUrl(chosen) || isPrivateLanPublicUrl(chosen))
+  ) {
+    return PRODUCTION_FRONTEND_ORIGIN;
+  }
+  return chosen || "";
+}
+
+/**
+ * Align with publicApiUrl.isStableProductionEnv (Vercel Production / NODE_ENV).
+ * Preview keeps NODE_ENV=production but VERCEL_ENV=preview — not stable prod.
+ */
+function isStableProductionEnv(env = process.env) {
+  const vercelEnv = String(env.VERCEL_ENV || "").toLowerCase();
+  if (vercelEnv === "production") return true;
+  if (vercelEnv === "preview" || vercelEnv === "development") return false;
+  return String(env.NODE_ENV || "").toLowerCase() === "production";
 }
 
 function productionFrontendDefault(env = process.env) {
-  if (String(env.NODE_ENV || "").toLowerCase() !== "production") return "";
+  if (!isStableProductionEnv(env)) return "";
   return PRODUCTION_FRONTEND_ORIGIN;
 }
 
@@ -113,8 +142,7 @@ function productionFrontendDefault(env = process.env) {
 function isUsablePublicAppUrl(url, env = process.env) {
   if (!url) return false;
   if (isDisallowedPublicAppHost(url)) return false;
-  const isProd = String(env.NODE_ENV || "").toLowerCase() === "production";
-  if (!isProd) return true;
+  if (!isStableProductionEnv(env)) return true;
   if (isLoopbackPublicUrl(url)) return false;
   if (isPrivateLanPublicUrl(url)) return false;
   try {
@@ -135,4 +163,5 @@ module.exports = {
   collectPublicAppUrlCandidates,
   resolvePublicAppUrl,
   isUsablePublicAppUrl,
+  isStableProductionEnv,
 };

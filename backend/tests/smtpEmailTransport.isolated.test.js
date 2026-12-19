@@ -241,10 +241,11 @@ describe("transactionalEmail SMTP-first selection", () => {
     assert.equal(fetchCalled, 1);
   });
 
-  it("preserves verification template and API link shape under SMTP config", () => {
+  it("preserves verification template and frontend link shape under SMTP config", () => {
     const cfg = getEmailConfig(smtpEnv());
-    const link = buildVerificationLink(cfg.publicApiUrl, "tok123");
-    assert.match(link, /\/api\/auth\/verify-email\?token=tok123/);
+    const link = buildVerificationLink(cfg.publicAppUrl, "tok123");
+    assert.match(link, /\/verify-email\?token=tok123/);
+    assert.doesNotMatch(link, /\/api\/auth\/verify-email/);
     const content = templateSignupVerification({
       name: "Ada",
       verifyLink: link,

@@ -1,6 +1,4 @@
 import React, { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
-import { ArrowRight } from "lucide-react";
 import Navbar from "../../components/common/Navbar";
 import Footer from "../../components/common/Footer";
 import FeaturesSection from "./Features";
@@ -10,29 +8,33 @@ import LearnMoreSection from "./LearnMore";
 const HEADING_TEXT = "QuickCheck Hub";
 
 /* =========================================================
-   MAIN PAGE — imports Navbar, Footer, and all sections,
-   one scrollable page, nav links scroll smoothly (portfolio style)
+   MAIN PAGE — full-bleed campus background behind navbar + hero;
+   Features / About / Learn More sit on translucent panels.
 ========================================================= */
 
 export default function LandingPage() {
   return (
-    <div className="bg-[var(--bg)] text-[var(--text-primary)] font-sans">
+    <div className="qc-landing-page text-[var(--text-primary)] font-sans">
       <GlobalStyles />
+
+      {/* Full-viewport campus — cover, no contain / no side gaps */}
+      <div className="qc-landing-bg" aria-hidden="true" />
+
       <Navbar />
 
-      <section id="home">
+      <section id="home" className="qc-landing-hero" aria-label="Home">
         <HomeSection />
       </section>
 
-      <section id="features">
+      <section id="features" className="qc-landing-panel">
         <FeaturesSection />
       </section>
 
-      <section id="about">
+      <section id="about" className="qc-landing-panel">
         <AboutSection />
       </section>
 
-      <section id="learn-more">
+      <section id="learn-more" className="qc-landing-panel">
         <LearnMoreSection />
       </section>
 
@@ -41,7 +43,7 @@ export default function LandingPage() {
   );
 }
 
-/* ---------- shared keyframes ---------- */
+/* ---------- shared keyframes + landing full-bleed styles ---------- */
 
 function GlobalStyles() {
   return (
@@ -54,89 +56,496 @@ function GlobalStyles() {
       }
       .animate-fadeInUp { animation: fadeInUp 0.7s ease-out both; }
 
-      @keyframes logoSlide {
-        0%, 100% { transform: translateX(0px); }
-        50% { transform: translateX(14px); }
-      }
-      .animate-logoSlide { animation: logoSlide 4s ease-in-out infinite; }
-
-      @keyframes arcSpin {
-        from { transform: rotate(0deg); }
-        to { transform: rotate(360deg); }
-      }
-      .animate-arcSpin { animation: arcSpin 6s linear infinite; }
-
-      @keyframes plusPulse {
-        0%, 100% { opacity: 0.25; transform: scale(0.8); }
-        50% { opacity: 1; transform: scale(1.15); }
-      }
-      .animate-plusPulse { animation: plusPulse 2.4s ease-in-out infinite; }
-
       @keyframes blink {
         0%, 100% { opacity: 1; }
         50% { opacity: 0; }
       }
       .animate-blink { animation: blink 0.8s step-start infinite; }
 
-      @keyframes glowPulse {
-        0%, 100% { opacity: 0.55; }
-        50% { opacity: 1; }
+      .qc-landing-page {
+        position: relative;
+        min-height: 100%;
+        background: transparent;
       }
-      .animate-glowPulse { animation: glowPulse 3s ease-in-out infinite; }
+
+      /* Full-bleed campus — cover entire viewport, behind navbar + hero */
+      .qc-landing-bg {
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 0;
+        width: 100vw;
+        height: 100vh;
+        height: 100dvh;
+        max-width: none;
+        margin: 0;
+        padding: 0;
+        pointer-events: none;
+        background-color: #060c18;
+        background-image: url("/campus-hero.png");
+        background-size: cover;
+        background-position: center 32%;
+        background-repeat: no-repeat;
+      }
+
+      .qc-landing-bg::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(
+          180deg,
+          rgba(6, 12, 24, 0.5) 0%,
+          rgba(6, 12, 24, 0.34) 28%,
+          rgba(6, 12, 24, 0.3) 48%,
+          rgba(6, 12, 24, 0.45) 100%
+        );
+      }
+
+      .qc-landing-page > :not(.qc-landing-bg) {
+        position: relative;
+        z-index: 1;
+      }
+
+      /* Theme-aware glass navbar */
+      .qc-public-nav {
+        position: sticky !important;
+        top: 0;
+        z-index: 50 !important;
+        background: color-mix(in srgb, var(--bg) 55%, transparent) !important;
+        backdrop-filter: blur(18px) saturate(1.1);
+        -webkit-backdrop-filter: blur(18px) saturate(1.1);
+        border-bottom: 1px solid color-mix(in srgb, var(--border, #334155) 70%, transparent) !important;
+        box-shadow: 0 8px 28px color-mix(in srgb, #000 22%, transparent) !important;
+        color: var(--text-primary);
+      }
+
+      .qc-public-nav .qc-landing-mobile-menu {
+        background: color-mix(in srgb, var(--bg) 88%, transparent) !important;
+        backdrop-filter: blur(16px);
+        -webkit-backdrop-filter: blur(16px);
+        border-color: color-mix(in srgb, var(--border, #334155) 70%, transparent) !important;
+        color: var(--text-primary);
+      }
+
+      /* logo.png is 24bpp RGB with baked black corners — circular clip */
+      .qc-nav-logo-clip {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 2.25rem;
+        height: 2.25rem;
+        border-radius: 50%;
+        overflow: hidden;
+        flex-shrink: 0;
+        background: transparent;
+        clip-path: circle(50% at 50% 50%);
+        -webkit-clip-path: circle(50% at 50% 50%);
+      }
+
+      @media (min-width: 640px) {
+        .qc-nav-logo-clip {
+          width: 2.5rem;
+          height: 2.5rem;
+        }
+      }
+
+      .qc-nav-logo-clip img {
+        width: 110%;
+        height: 110%;
+        max-width: none;
+        object-fit: cover;
+        object-position: center;
+        display: block;
+        border-radius: 50%;
+        transform: scale(1.05);
+      }
+
+      /* Hero: transparent so campus shows; keep copy in upper sky band (avoid building signage) */
+      .qc-landing-hero {
+        width: 100%;
+        min-height: calc(100svh - 4.25rem);
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-start;
+        align-items: center;
+        background: transparent;
+      }
+
+      .qc-landing-hero__content {
+        width: 100%;
+        display: flex;
+        justify-content: center;
+        padding: clamp(1.5rem, 3.5vh, 2.75rem) 1rem 2rem;
+      }
+
+      /*
+        Landing panels — theme-aware glass over the SAME fixed campus bg.
+      */
+      .qc-landing-panel > div {
+        background: color-mix(in srgb, var(--bg) 72%, transparent) !important;
+        backdrop-filter: blur(16px) saturate(1.05);
+        -webkit-backdrop-filter: blur(16px) saturate(1.05);
+        min-height: unset !important;
+        color: var(--text-primary);
+      }
+
+      #features.qc-landing-panel > div {
+        background: color-mix(in srgb, var(--bg) 68%, transparent) !important;
+        backdrop-filter: blur(18px) saturate(1.08);
+        -webkit-backdrop-filter: blur(18px) saturate(1.08);
+      }
+
+      .qc-landing-page .qc-public-footer {
+        background: color-mix(in srgb, var(--bg) 86%, transparent) !important;
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        border-top: 1px solid color-mix(in srgb, var(--border, #334155) 70%, transparent);
+        color: var(--muted);
+        position: relative;
+        z-index: 1;
+      }
+
+      /* Shared glass cards — theme surfaces via CSS variables */
+      #features .qc-feature-card,
+      #about .qc-feature-card {
+        background: color-mix(in srgb, var(--card-bg) 78%, transparent) !important;
+        backdrop-filter: blur(12px) saturate(1.05);
+        -webkit-backdrop-filter: blur(12px) saturate(1.05);
+        border: 1px solid color-mix(in srgb, var(--border, #334155) 75%, transparent);
+        border-radius: 0.75rem;
+        box-shadow: 0 8px 24px color-mix(in srgb, #000 18%, transparent) !important;
+        color: var(--text-primary);
+        transition:
+          transform 280ms ease,
+          border-color 280ms ease,
+          background-color 280ms ease,
+          box-shadow 280ms ease;
+      }
+
+      #features .qc-feature-card:hover,
+      #about .qc-feature-card:hover {
+        transform: translateY(-5px);
+        border-color: color-mix(in srgb, var(--accent, #1683F8) 55%, transparent);
+        background: color-mix(in srgb, var(--card-bg-hover, var(--card-bg)) 88%, transparent) !important;
+        box-shadow:
+          0 14px 32px color-mix(in srgb, #000 28%, transparent),
+          0 0 0 1px color-mix(in srgb, var(--accent, #1683F8) 28%, transparent),
+          0 0 22px color-mix(in srgb, var(--accent, #1683F8) 16%, transparent) !important;
+      }
+
+      /* Feature cards only: solid blue hover border (light + dark) */
+      #features .qc-feature-card:hover {
+        border-color: var(--accent, #1683F8) !important;
+      }
+
+      #features .qc-feature-card.is-active,
+      #about .qc-feature-card.is-active {
+        background: color-mix(in srgb, var(--card-bg-hover, var(--card-bg)) 92%, transparent) !important;
+        border-color: color-mix(in srgb, var(--accent, #1683F8) 50%, transparent);
+        box-shadow:
+          0 12px 28px color-mix(in srgb, #000 24%, transparent),
+          0 0 18px color-mix(in srgb, var(--accent, #1683F8) 14%, transparent) !important;
+        transform: translateY(-2px);
+      }
+
+      #features .qc-feature-card.is-active:hover,
+      #about .qc-feature-card.is-active:hover {
+        transform: translateY(-5px);
+      }
+
+      #features .qc-feature-card.is-active p,
+      #about .qc-feature-card.is-active p {
+        color: var(--text-primary) !important;
+      }
+
+      #features .qc-feature-card h3,
+      #about .qc-feature-card h4 {
+        color: var(--text-primary) !important;
+      }
+
+      #features .qc-feature-card p,
+      #about .qc-feature-card p {
+        color: var(--muted);
+      }
+
+      /* Faculty/admin cards — display-only; compact, centered text */
+      #about .qc-feature-card--static {
+        cursor: default;
+        transition: border-color 0.25s ease;
+      }
+
+      #about .qc-about-admin-card {
+        width: 100%;
+        max-width: 16.5rem;
+        min-height: 6.25rem;
+        padding: 1rem 1.15rem !important;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        margin-left: auto;
+        margin-right: auto;
+      }
+
+      #about .qc-about-faculty-grid {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 1rem;
+        max-width: 52rem;
+        margin-left: auto;
+        margin-right: auto;
+        align-items: stretch;
+      }
+
+      @media (min-width: 640px) {
+        #about .qc-about-faculty-grid {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 1.1rem;
+        }
+      }
+
+      @media (min-width: 768px) {
+        #about .qc-about-faculty-grid {
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+          gap: 1.15rem;
+        }
+      }
+
+      #about .qc-about-faculty-card {
+        width: 100%;
+        min-height: 5.75rem;
+        height: 100%;
+        padding: 0.9rem 1rem !important;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+      }
+
+      #about .qc-about-admin-card h4,
+      #about .qc-about-faculty-card h4 {
+        margin-bottom: 0.25rem;
+        font-size: 1rem;
+        line-height: 1.3;
+        text-align: center;
+      }
+
+      #about .qc-about-admin-card p,
+      #about .qc-about-faculty-card p {
+        margin: 0;
+        text-align: center;
+        line-height: 1.35;
+      }
+
+      #features .qc-features-heading {
+        color: var(--text-primary) !important;
+        text-shadow: none;
+      }
+
+      #features .qc-features-heading span {
+        color: var(--accent);
+      }
+
+      /* Features grid — compact, 3-col desktop, single-line titles when possible */
+      #features .qc-features-grid {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 0.95rem;
+        max-width: 68rem;
+        margin-left: auto;
+        margin-right: auto;
+        align-items: stretch;
+      }
+
+      @media (min-width: 640px) {
+        #features .qc-features-grid {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 1rem;
+        }
+      }
+
+      @media (min-width: 900px) {
+        #features .qc-features-grid {
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+          gap: 1.05rem;
+        }
+      }
+
+      #features .qc-features-card {
+        padding: 0.85rem 0.95rem !important;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 0.35rem;
+      }
+
+      #features .qc-features-card h3 {
+        margin: 0;
+        font-size: 0.98rem;
+        font-weight: 600;
+        line-height: 1.25;
+        letter-spacing: -0.01em;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      #features .qc-features-card p {
+        margin: 0;
+        font-size: 0.8125rem;
+        line-height: 1.45;
+      }
+
+      @media (max-width: 639px) {
+        #features .qc-features-card h3 {
+          white-space: normal;
+        }
+      }
+
+      /* Hero copy stays high-contrast over campus photo overlay */
+      .qc-landing-hero__title {
+        color: #ffffff;
+      }
+
+      .qc-landing-hero__desc {
+        color: rgba(248, 250, 252, 0.95);
+      }
+
+      :root[data-theme="light"] .qc-landing-bg::after {
+        background: linear-gradient(
+          180deg,
+          rgba(6, 12, 24, 0.42) 0%,
+          rgba(6, 12, 24, 0.28) 28%,
+          rgba(6, 12, 24, 0.26) 48%,
+          rgba(6, 12, 24, 0.4) 100%
+        );
+      }
+
+      /* Explicit charcoal vs light glass so theme text stays readable */
+      :root[data-theme="dark"] .qc-landing-panel > div {
+        background: rgba(7, 11, 15, 0.58) !important;
+      }
+
+      :root[data-theme="dark"] #features.qc-landing-panel > div {
+        background: rgba(7, 11, 15, 0.52) !important;
+      }
+
+      :root[data-theme="dark"] #features .qc-feature-card,
+      :root[data-theme="dark"] #about .qc-feature-card {
+        background: rgba(28, 36, 48, 0.72) !important;
+        border-color: rgba(255, 255, 255, 0.12);
+      }
+
+      :root[data-theme="dark"] #features .qc-feature-card:hover,
+      :root[data-theme="dark"] #about .qc-feature-card:hover,
+      :root[data-theme="dark"] #features .qc-feature-card.is-active,
+      :root[data-theme="dark"] #about .qc-feature-card.is-active {
+        background: rgba(34, 44, 58, 0.82) !important;
+      }
+
+      :root[data-theme="light"] .qc-landing-panel > div,
+      :root[data-theme="light"] #features.qc-landing-panel > div {
+        background: rgba(244, 248, 252, 0.82) !important;
+      }
+
+      :root[data-theme="light"] .qc-public-nav {
+        background: rgba(255, 255, 255, 0.78) !important;
+        border-bottom-color: rgba(16, 24, 40, 0.1) !important;
+        box-shadow: 0 8px 28px rgba(16, 24, 40, 0.08) !important;
+      }
+
+      :root[data-theme="light"] .qc-public-nav .qc-landing-mobile-menu {
+        background: rgba(255, 255, 255, 0.92) !important;
+        border-color: rgba(16, 24, 40, 0.1) !important;
+      }
+
+      :root[data-theme="light"] #features .qc-feature-card,
+      :root[data-theme="light"] #about .qc-feature-card {
+        background: rgba(255, 255, 255, 0.9) !important;
+        border-color: rgba(16, 24, 40, 0.12);
+        box-shadow: 0 8px 24px rgba(16, 24, 40, 0.08) !important;
+      }
+
+      :root[data-theme="light"] #features .qc-feature-card:hover,
+      :root[data-theme="light"] #about .qc-feature-card:hover,
+      :root[data-theme="light"] #features .qc-feature-card.is-active,
+      :root[data-theme="light"] #about .qc-feature-card.is-active {
+        background: rgba(234, 243, 252, 0.96) !important;
+      }
+
+      /* Core Admins + Faculty Members: accent border only (no lift / glow / resize) */
+      #about .qc-feature-card--static:hover,
+      #about .qc-about-admin-card:hover,
+      #about .qc-about-faculty-card:hover {
+        transform: none !important;
+        border-color: var(--accent, #1683F8) !important;
+        box-shadow: 0 8px 24px color-mix(in srgb, #000 18%, transparent) !important;
+      }
+
+      :root[data-theme="dark"] #about .qc-feature-card--static:hover,
+      :root[data-theme="dark"] #about .qc-about-admin-card:hover,
+      :root[data-theme="dark"] #about .qc-about-faculty-card:hover {
+        background: rgba(28, 36, 48, 0.72) !important;
+        box-shadow: 0 8px 24px color-mix(in srgb, #000 18%, transparent) !important;
+      }
+
+      :root[data-theme="light"] #about .qc-feature-card--static:hover,
+      :root[data-theme="light"] #about .qc-about-admin-card:hover,
+      :root[data-theme="light"] #about .qc-about-faculty-card:hover {
+        background: rgba(255, 255, 255, 0.9) !important;
+        box-shadow: 0 8px 24px rgba(16, 24, 40, 0.08) !important;
+      }
+
+      :root[data-theme="light"] .qc-landing-page .qc-public-footer {
+        background: rgba(255, 255, 255, 0.9) !important;
+        border-top-color: rgba(16, 24, 40, 0.1);
+      }
+
+      #features,
+      #about,
+      #learn-more {
+        scroll-margin-top: 4.25rem;
+      }
+
+      @media (max-width: 639px) {
+        .qc-landing-bg {
+          background-position: center 28%;
+        }
+        .qc-landing-hero {
+          min-height: calc(100svh - 4.25rem);
+        }
+        .qc-landing-hero__content {
+          padding-top: 1.25rem;
+          padding-bottom: 2rem;
+        }
+      }
     `}</style>
   );
 }
 
 /* =========================================================
-   HOME / LANDING SECTION
+   HOME — single description, upper-middle, no building-signage overlap
 ========================================================= */
 
 function HomeSection() {
-  const navigate = useNavigate();
-
-  const handleLogin = () => {
-    navigate("/login");
-  };
-
   return (
-    <div className="min-h-[calc(100vh-4rem)] flex items-center relative overflow-hidden">
-      <main className="max-w-content mx-auto px-4 sm:px-6 lg:px-8 w-full py-12 md:py-16">
-        <div className="flex flex-col md:flex-row items-center justify-between gap-12 md:gap-16 w-full">
+    <div className="qc-landing-hero__content">
+      <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 flex flex-col items-center text-center gap-3 sm:gap-4">
+        <TypewriterHeading text={HEADING_TEXT} />
 
-          <div className="flex flex-col gap-4 text-left max-w-lg order-2 md:order-1">
-            <TypewriterHeading text={HEADING_TEXT} />
-
-            <p
-              className="text-[var(--text-secondary)] text-sm md:text-base leading-relaxed animate-fadeInUp"
-              style={{ animationDelay: "200ms" }}
-            >
-              QuickCheck Hub provides AI-powered evaluation for programming
-              and text-based assignments using Gemini AI. It offers
-              role-based access for Students, Teachers, and Admins. Students
-              can submit assignments and receive feedback after teachers
-              publish results. Teachers can run peer similarity checks on
-              submissions from the same assignment and review analytics.
-            </p>
-
-            <div className="animate-fadeInUp" style={{ animationDelay: "300ms" }}>
-              <button
-                type="button"
-                onClick={handleLogin}
-                className="qc-btn qc-btn-primary !px-6 !min-h-11"
-                aria-label="Login"
-              >
-                Login
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-
-          {/* CIRCULAR LOGO BADGE — RIGHT SIDE */}
-          <div className="animate-logoSlide relative shrink-0 order-1 md:order-2">
-            <CircleLogoBadge />
-          </div>
-        </div>
-      </main>
+        <p
+          className="qc-landing-hero__desc text-sm md:text-[0.95rem] leading-relaxed animate-fadeInUp max-w-xl"
+          style={{ animationDelay: "200ms" }}
+        >
+          QuickCheck Hub automates assignment evaluation using Gemini AI, AI Detection,
+          and Plagiarism Detection. Students submit assignments, while teachers review
+          results, provide feedback, and publish grades.
+        </p>
+      </div>
     </div>
   );
 }
@@ -165,88 +574,15 @@ function TypewriterHeading({ text }) {
     return () => clearTimeout(timeout);
   }, [displayed, isDeleting, text]);
 
-  const splitIndex = Math.min(displayed.length, 10); // "QuickCheck" = 10 chars
+  const splitIndex = Math.min(displayed.length, 10); // "QuickCheck" = 10 chars; " Hub" accented
 
   return (
-    <h1 className="text-3xl sm:text-4xl md:text-[2.75rem] font-bold tracking-tight text-[var(--text-primary)] leading-[1.15] min-h-[1.15em] flex items-center">
+    <h1 className="qc-landing-hero__title text-3xl sm:text-4xl md:text-[2.75rem] font-bold tracking-tight leading-[1.15] min-h-[1.15em] flex items-center justify-center drop-shadow-sm text-center whitespace-nowrap">
       <span>
         {displayed.slice(0, splitIndex)}
         <span className="accent-text">{displayed.slice(splitIndex)}</span>
         <span className="inline-block w-[2px] h-8 md:h-10 bg-[var(--accent)] align-middle ml-1 animate-blink" />
       </span>
     </h1>
-  );
-}
-
-function CircleLogoBadge() {
-  return (
-    <div className="relative w-[230px] h-[230px] md:w-[260px] md:h-[260px]">
-
-      {/* soft ambient glow behind everything */}
-      <div
-        className="absolute -inset-6 rounded-full blur-2xl animate-glowPulse pointer-events-none"
-        style={{ background: "radial-gradient(circle, color-mix(in srgb, var(--accent) 42%, transparent) 0%, transparent 70%)" }}
-      />
-
-      {/* rotating conic-gradient arc */}
-      <div
-        className="absolute -inset-3 rounded-full animate-arcSpin"
-        style={{
-          background:
-            "conic-gradient(from 0deg, transparent 0%, transparent 78%, var(--accent) 92%, transparent 100%)",
-          WebkitMask:
-            "radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px))",
-          mask:
-            "radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px))",
-        }}
-      />
-
-      {/* static ring behind the image, with glowing edge */}
-      <svg
-        viewBox="0 0 280 280"
-        className="absolute inset-0 w-full h-full"
-        style={{ filter: "drop-shadow(0 0 18px color-mix(in srgb, var(--accent) 50%, transparent)) drop-shadow(0 0 36px color-mix(in srgb, var(--qc-primary-light) 28%, transparent))" }}
-      >
-        <defs>
-          <linearGradient id="ringGradient" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#1683F8" stopOpacity="0.85" />
-            <stop offset="45%" stopColor="#1683F8" />
-            <stop offset="100%" stopColor="#1683F8" stopOpacity="0.9" />
-          </linearGradient>
-        </defs>
-        <circle cx="140" cy="140" r="120" fill="var(--bg)" stroke="url(#ringGradient)" strokeWidth="12" />
-      </svg>
-
-      {/* logo image, clipped into the circle */}
-      <div className="absolute inset-[12px] rounded-full overflow-hidden flex items-center justify-center bg-[var(--bg)]" style={{ boxShadow: "inset 0 0 25px color-mix(in srgb, var(--accent) 28%, transparent)" }}>
-        <img
-          src="/logo.png"
-          alt="QuickCheck Hub Logo"
-          className="w-full h-full object-cover"
-        />
-      </div>
-
-      {/* plus signs around the badge */}
-      {[
-        { top: "-8%", left: "-8%", delay: 0 },
-        { top: "-8%", right: "-8%", delay: 0.4 },
-        { bottom: "-8%", left: "-8%", delay: 0.8 },
-        { bottom: "-8%", right: "-8%", delay: 1.2 },
-      ].map((pos, i) => (
-        <span
-          key={i}
-          className="absolute text-sky-400 text-xl md:text-2xl font-light select-none animate-plusPulse"
-          style={{
-            top: pos.top,
-            left: pos.left,
-            right: pos.right,
-            bottom: pos.bottom,
-            animationDelay: `${pos.delay}s`,
-          }}
-        >
-          +
-        </span>
-      ))}
-    </div>
   );
 }

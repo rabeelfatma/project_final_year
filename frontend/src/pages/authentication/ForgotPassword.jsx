@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import InputField from "../../components/ui/InputField";
 import Button from "../../components/ui/Button";
 import Alert from "../../components/ui/Alert";
+import AuthSplitLayout from "../../components/auth/AuthSplitLayout";
 import { emailValidationMessage } from "../../utils/validators";
 import { getApiBaseUrl } from "../../utils/apiBase";
 import "../../styles/borderOnlyHover.css";
@@ -63,39 +64,45 @@ export default function ForgotPassword() {
   };
 
   return (
-    <div className="qc-auth-shell">
-      <form
-        className="qc-auth-card"
-        onSubmit={handleSubmit}
-      >
-        <p className="qc-auth-brand text-center">QuickCheck Hub</p>
-        <h2 className="qc-auth-title text-center mb-2">
-          Forgot Password
-        </h2>
-
-        <p className="qc-auth-subtitle text-center mb-5">
-          Enter your email. If the account exists, a reset link will be sent.
-        </p>
+    <AuthSplitLayout
+      mediaTitle="QuickCheck Hub"
+      mediaSubtitle="Reset your password securely. We will email you a link."
+    >
+      <form className="qc-auth-form--login qc-auth-forgot" onSubmit={handleSubmit}>
+        <div className="qc-auth-header">
+          <p className="qc-auth-brand">QuickCheck Hub</p>
+          <h1 className="qc-auth-title qc-auth-forgot__title">Forgot Password</h1>
+          <p className="qc-auth-subtitle qc-auth-forgot__desc">
+            Enter your email. If the account exists, a reset link will be sent.
+          </p>
+        </div>
 
         {msg && <Alert message={msg} />}
 
         {!sent && (
           <>
-            <InputField
-              name="email"
-              type="email"
-              placeholder="Enter Email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              disabled={busy}
-              className="auth-field"
-            />
+            <div className="qc-auth-forgot__field">
+              <label className="qc-auth-forgot__label" htmlFor="forgot-email">
+                Email address
+              </label>
+              <InputField
+                id="forgot-email"
+                name="email"
+                type="email"
+                placeholder="Enter Email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                disabled={busy}
+                className="auth-field"
+                autoComplete="email"
+              />
+            </div>
 
             <Button
               text={busy ? "Sending…" : "Send Reset Link"}
               type="submit"
               disabled={busy}
-              className="auth-field"
+              className="auth-field qc-auth-forgot__submit"
             />
           </>
         )}
@@ -103,11 +110,11 @@ export default function ForgotPassword() {
         <button
           type="button"
           onClick={() => navigate("/login")}
-          className="w-full mt-4 text-center accent-text text-[11px] font-bold uppercase tracking-[0.2em] hover:underline"
+          className="qc-auth-forgot__back"
         >
-          Back to Login
+          ← Back to login
         </button>
       </form>
-    </div>
+    </AuthSplitLayout>
   );
 }

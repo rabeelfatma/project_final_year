@@ -36,11 +36,9 @@ export default function Navbar() {
           onClick={handleClick("home")}
           className="flex items-center gap-2 sm:gap-3 min-w-0"
         >
-          <img
-            src="/logo.png"
-            alt="QuickCheck Hub Logo"
-            className="w-9 h-9 sm:w-10 sm:h-10 object-contain shrink-0"
-          />
+          <span className="qc-nav-logo-clip">
+            <img src="/logo.png" alt="QuickCheck Hub Logo" />
+          </span>
           <h1 className="text-base sm:text-lg font-bold accent-text truncate">
             QuickCheck Hub
           </h1>
@@ -139,7 +137,7 @@ export default function Navbar() {
       </div>
 
       {mobileOpen && (
-        <div className="lg:hidden border-t px-4 py-3 space-y-2" style={{ borderColor: "var(--border)", background: "var(--bg)" }}>
+        <div className="qc-landing-mobile-menu lg:hidden border-t px-4 py-3 space-y-2" style={{ borderColor: "rgba(255,255,255,0.08)" }}>
           {links.map(({ id, label, icon: Icon }) => (
             <a
               key={id}

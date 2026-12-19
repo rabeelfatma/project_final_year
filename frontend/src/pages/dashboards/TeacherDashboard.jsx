@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Layout, PlusCircle, BookOpen, ClipboardCheck, Users, RotateCcw,
   Loader2, FileUp, X, CheckCircle, TrendingUp, Download,
@@ -178,11 +178,22 @@ function CustomPieTooltip({ active, payload }) {
 // ─── Main Component ────────────────────────────────────────────
 export default function TeacherDashboard() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const fileInputRef = useRef(null);
   const multimediaInputRef = useRef(null);
 
   const [activeTab, setActiveTab]               = useState('dashboard');
-  const [shellView, setShellView]               = useState('main');
+  const [shellView, setShellView]               = useState(() =>
+    searchParams.get('view') === 'settings' ? 'settings' : 'main'
+  );
+
+  useEffect(() => {
+    if (searchParams.get('view') !== 'settings') return;
+    setShellView('settings');
+    const next = new URLSearchParams(searchParams);
+    next.delete('view');
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams]);
   const [loading, setLoading]                   = useState(true);
   const [editingId, setEditingId]               = useState(null);
   const [stats, setStats]                       = useState({ totalCreated: 0, totalStudents: 0, pendingCount: 0, completedCount: 0 });
@@ -218,8 +229,6 @@ export default function TeacherDashboard() {
   const [aiInstructions, setAiInstructions]     = useState('');
   const [multimediaFiles, setMultimediaFiles]   = useState([]);
   const [savingEval, setSavingEval]             = useState(false);
-  // Teacher chooses what detection reports the student can see (default both shared).
-  const [shareAiReport, setShareAiReport]       = useState(true);
   const [reviewContent, setReviewContent]       = useState({ loading: false, text: '', strengths: [], improvements: [] });
   const [reviewExportBusy, setReviewExportBusy] = useState('');
   const [detectionReportViewer, setDetectionReportViewer] = useState({
@@ -325,6 +334,15 @@ export default function TeacherDashboard() {
   };
 
   useEffect(() => { fetchAllData(); }, []);
+
+  useEffect(() => {
+    if (!reviewModalOpen) return undefined;
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') setReviewModalOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [reviewModalOpen]);
 
   useEffect(() => {
     if (activeTab !== 'evaluationHistory') return undefined;
@@ -1999,13 +2017,6 @@ export default function TeacherDashboard() {
     setSelectedReview(submission);
     setManualScore(submission.marks ?? '');
     setTeacherNote(submission.feedback || '');
-    // Default both checked until published; restore stored flags after publish.
-    const alreadyPublished =
-      submission?.aiPublished === true ||
-      submission?.teacherMarksPublished === true ||
-      submission?.teacherFeedbackPublished === true ||
-      String(submission?.status || '').toUpperCase() === 'PUBLISHED';
-    setShareAiReport(alreadyPublished ? submission.aiReportShared === true : true);
     setReviewContent({
       loading: true,
       text: submission.answerText || '',
@@ -2021,16 +2032,6 @@ export default function TeacherDashboard() {
         student: prev?.student || submission.student,
         assignment: prev?.assignment || submission.assignment,
       }));
-      {
-        const publishedAfterLoad =
-          content?.aiPublished === true ||
-          content?.teacherMarksPublished === true ||
-          content?.teacherFeedbackPublished === true ||
-          String(content?.status || '').toUpperCase() === 'PUBLISHED';
-        if (publishedAfterLoad) {
-          setShareAiReport(content.aiReportShared === true);
-        }
-      }
       setReviewContent({
         loading: false,
         text: content.extractedText || content.answerText || '',
@@ -2151,8 +2152,6 @@ export default function TeacherDashboard() {
       if (components.includes('Teacher Feedback')) next.teacherFeedbackPublished = true;
       if (typeof detail?.aiReportShared === 'boolean') {
         next.aiReportShared = detail.aiReportShared;
-      } else {
-        next.aiReportShared = shareAiReport;
       }
       if (typeof detail?.plagiarismReportShared === 'boolean') {
         next.plagiarismReportShared = detail.plagiarismReportShared;
@@ -2170,17 +2169,19 @@ export default function TeacherDashboard() {
     }
     try {
       setSavingEval(true);
+      // Preserve existing share flags — AI report sharing is done via Notify only.
       const result = await teacherService.publishBulkResults({
         submissionIds: [selectedReview._id],
         scope: 'ai',
-        aiReportShared: shareAiReport,
+        aiReportShared: selectedReview?.aiReportShared === true,
+        plagiarismReportShared: selectedReview?.plagiarismReportShared === true,
       });
       const components = applyPublishStateToReview(result);
       if (Number(result?.published) > 0) {
         alert('✅ AI Result published to the student (AI Marks + AI Feedback only).');
       } else {
         alert(components.length || selectedReview.aiPublished
-          ? 'AI Result was already published (report sharing updated).'
+          ? 'AI Result was already published.'
           : (result?.details?.[0]?.reason || 'Nothing new to publish.'));
       }
       // Keep modal open for further Teacher publication actions.
@@ -2237,16 +2238,18 @@ export default function TeacherDashboard() {
         if (hasValidMarks) setManualScore(String(marksNum));
       }
 
+      // Preserve existing share flags — AI report sharing is done via Notify only.
       const result = await teacherService.publishBulkResults({
         submissionIds: [selectedReview._id],
         scope: 'full',
-        aiReportShared: shareAiReport,
+        aiReportShared: selectedReview?.aiReportShared === true,
+        plagiarismReportShared: selectedReview?.plagiarismReportShared === true,
       });
       const components = applyPublishStateToReview(result);
       if (Number(result?.published) > 0) {
         alert(`✅ Published to student: ${components.join(', ') || 'available results'}.`);
       } else {
-        alert(result?.details?.[0]?.reason || 'All available results were already published (report sharing updated).');
+        alert(result?.details?.[0]?.reason || 'All available results were already published.');
       }
       // Keep modal open unless Teacher closes manually.
       fetchAllData();
@@ -2955,6 +2958,7 @@ export default function TeacherDashboard() {
 
   const handleLogout = () => {
     localStorage.clear();
+    sessionStorage.clear();
     navigate('/login');
   };
 
@@ -4389,7 +4393,7 @@ export default function TeacherDashboard() {
                     return (
                       <article
                         key={`${assignmentId}-${submissionId}`}
-                        className={`teacher-detection-card teacher-row-card ${selected ? 'is-selected' : ''} ${plagiarismSelectMode ? 'is-selecting' : ''}`}
+                        className={`teacher-detect-grid teacher-detection-card teacher-row-card ${selected ? 'is-selected' : ''} ${plagiarismSelectMode ? 'is-selecting' : ''}`}
                         onClick={(event) => {
                           if (event.target?.closest?.(
                             'button, a, input, label, .qc-overflow-menu, .qc-overflow-trigger, .teacher-file-block, .qc-asgn-box__file-link, .teacher-detection-card__ai, .teacher-detection-card__plag, .teacher-detection-card__status, .teacher-detection-card__menu'
@@ -4404,7 +4408,6 @@ export default function TeacherDashboard() {
                           handlePlagiarismAssignmentDoubleClick(assignmentId);
                         }}
                       >
-                        <div className="teacher-detect-grid teacher-detection-card__grid">
                           {plagiarismSelectMode ? (
                             <div className="teacher-detection-card__select">
                               <input
@@ -4424,7 +4427,12 @@ export default function TeacherDashboard() {
                           </div>
 
                           <div className="teacher-detection-card__assignment">
-                            <p className="teacher-detection-card__assignment-title">{assignmentTitle}</p>
+                            <p
+                              className="teacher-detection-card__assignment-title"
+                              title={assignmentTitle}
+                            >
+                              {assignmentTitle}
+                            </p>
                           </div>
 
                           <div className="teacher-detection-card__file">
@@ -4542,7 +4550,6 @@ export default function TeacherDashboard() {
                               ]}
                             />
                           </div>
-                        </div>
                       </article>
                     );
                   })}
@@ -5179,8 +5186,20 @@ export default function TeacherDashboard() {
 
       {/* ══ REVIEW MODAL ══ */}
       {reviewModalOpen && selectedReview && (
-        <div className="qc-modal-backdrop qc-modal-backdrop--elevated" role="presentation">
-          <div className="qc-review-modal teacher-box" role="dialog" aria-modal="true" aria-label="Review evaluation">
+        <div
+          className="qc-modal-backdrop qc-modal-backdrop--elevated"
+          role="presentation"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setReviewModalOpen(false);
+          }}
+        >
+          <div
+            className="qc-review-modal teacher-box rv-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Review evaluation"
+            onClick={(event) => event.stopPropagation()}
+          >
             <header className="qc-review-modal__header">
               <div className="qc-review-modal__heading min-w-0">
                 <h2 className="qc-review-modal__title">Review Evaluation</h2>
@@ -5193,10 +5212,46 @@ export default function TeacherDashboard() {
                 </p>
               </div>
               <div className="qc-review-modal__header-actions">
+                {canExportReviewResult ? (
+                  <>
+                    <button
+                      type="button"
+                      className="qc-btn qc-btn-secondary qc-detection-report__action-btn"
+                      disabled={Boolean(reviewExportBusy)}
+                      aria-busy={reviewExportBusy === 'download'}
+                      onClick={handleReviewDownloadPdf}
+                    >
+                      {reviewExportBusy === 'download' ? (
+                        <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Download size={14} aria-hidden="true" />
+                      )}{' '}
+                      {reviewExportBusy === 'download' ? 'Downloading…' : 'Download'}
+                    </button>
+                    <button
+                      type="button"
+                      className="qc-btn qc-btn-secondary qc-detection-report__action-btn"
+                      disabled={Boolean(reviewExportBusy)}
+                      onClick={handleReviewPrint}
+                    >
+                      <Printer size={14} aria-hidden="true" /> Print
+                    </button>
+                    <button
+                      type="button"
+                      className="qc-btn qc-btn-secondary qc-detection-report__action-btn"
+                      disabled={Boolean(reviewExportBusy)}
+                      aria-busy={reviewExportBusy === 'share'}
+                      onClick={handleReviewShare}
+                    >
+                      <Share2 size={14} aria-hidden="true" />
+                      {reviewExportBusy === 'share' ? 'Sharing…' : 'Share'}
+                    </button>
+                  </>
+                ) : null}
                 <button
                   type="button"
                   onClick={() => handleResetSubmissionGrade(selectedReview._id)}
-                  className="qc-btn qc-btn-secondary"
+                  className="qc-btn qc-btn-secondary qc-detection-report__action-btn"
                   title="Clear current grading to allow regrading"
                 >
                   <RotateCcw size={14} aria-hidden="true" /> Reset Grade
@@ -5204,21 +5259,21 @@ export default function TeacherDashboard() {
                 <button
                   type="button"
                   onClick={() => setReviewModalOpen(false)}
-                  className="qc-icon-btn"
+                  className="qc-btn qc-btn-secondary qc-detection-report__action-btn qc-detection-report__action-btn--close"
                   aria-label="Close review dialog"
                 >
-                  <X size={18} />
+                  <X size={16} aria-hidden="true" />
                 </button>
               </div>
             </header>
 
             <div className="qc-review-modal__body">
-              <section className="qc-review-modal__block teacher-box">
+              <section className="qc-review-modal__block teacher-box rv-box">
                 <h3 className="qc-review-modal__label">Student Submission</h3>
                 <div className="qc-review-modal__file-row">
                   {(selectedReview.file || selectedReview.originalFileName) ? (
                     <SubmissionFileBlock
-                      className="qc-review-modal__file-box"
+                      className="qc-review-modal__file-box rv-box"
                       fileName={selectedReview.originalFileName || 'student-submission'}
                       fileSizeBytes={
                         selectedReview.fileSize ??
@@ -5247,7 +5302,7 @@ export default function TeacherDashboard() {
                 </div>
               </section>
 
-              <section className="qc-review-modal__block qc-review-modal__block--ai teacher-box">
+              <section className="qc-review-modal__block qc-review-modal__block--ai teacher-box rv-box">
                 <h3 className="qc-review-modal__label flex items-center gap-1.5">
                   <Sparkles size={12} className="text-sky-500" aria-hidden="true" /> AI Feedback
                 </h3>
@@ -5284,14 +5339,14 @@ export default function TeacherDashboard() {
                 </div>
               </section>
 
-              <section className="qc-review-modal__block teacher-box">
+              <section className="qc-review-modal__block teacher-box rv-box">
                 <h3 className="qc-review-modal__label">Marks</h3>
                 <p className="qc-review-modal__max">
                   Maximum Marks:{' '}
                   <strong>{selectedReview.totalMarks || selectedReview.assignment?.points || 'Not set'}</strong>
                 </p>
                 <div className="qc-review-modal__marks">
-                  <div className="qc-review-modal__mark-card is-ai">
+                  <div className="qc-review-modal__mark-card is-ai rv-box">
                     <span className="qc-review-modal__mark-label">AI Marks</span>
                     <span className="qc-review-modal__mark-value">
                       {selectedReview.aiScore ?? '—'}
@@ -5300,7 +5355,7 @@ export default function TeacherDashboard() {
                       </span>
                     </span>
                   </div>
-                  <div className="qc-review-modal__mark-card is-teacher">
+                  <div className="qc-review-modal__mark-card is-teacher rv-box">
                     <label className="qc-review-modal__mark-label" htmlFor="qc-teacher-marks">
                       Teacher Marks
                     </label>
@@ -5319,7 +5374,7 @@ export default function TeacherDashboard() {
                 </div>
               </section>
 
-              <section className="qc-review-modal__block teacher-box">
+              <section className="qc-review-modal__block teacher-box rv-box">
                 <label className="qc-review-modal__label block" htmlFor="qc-teacher-feedback">
                   Teacher Feedback
                 </label>
@@ -5327,118 +5382,15 @@ export default function TeacherDashboard() {
                   id="qc-teacher-feedback"
                   value={teacherNote}
                   onChange={(e) => setTeacherNote(e.target.value)}
-                  className="theme-input border qc-review-modal__feedback outline-none"
+                  className="theme-input border qc-review-modal__feedback rv-box outline-none"
                   placeholder="Write clear feedback for the student…"
                   rows={4}
                 />
               </section>
 
-              <section
-                className="qc-review-modal__block qc-review-modal__result-actions teacher-box"
-                aria-label="Result report actions"
-              >
-                <h3 className="qc-review-modal__label">Result Report</h3>
-                <div className="qc-review-modal__result-actions-row">
-                  <button
-                    type="button"
-                    className="qc-btn qc-btn-primary"
-                    disabled={!canExportReviewResult || Boolean(reviewExportBusy)}
-                    onClick={handleReviewDownloadPdf}
-                  >
-                    <Download size={14} aria-hidden="true" />
-                    {reviewExportBusy === 'download' ? 'Preparing…' : 'Download PDF'}
-                  </button>
-                  <button
-                    type="button"
-                    className="qc-btn qc-btn-secondary"
-                    disabled={!canExportReviewResult || Boolean(reviewExportBusy)}
-                    onClick={handleReviewPrint}
-                  >
-                    <Printer size={14} aria-hidden="true" /> Print
-                  </button>
-                  <button
-                    type="button"
-                    className="qc-btn qc-btn-secondary"
-                    disabled={!canExportReviewResult || Boolean(reviewExportBusy)}
-                    onClick={handleReviewShare}
-                  >
-                    <Share2 size={14} aria-hidden="true" />
-                    {reviewExportBusy === 'share' ? 'Sharing…' : 'Share'}
-                  </button>
-                </div>
-              </section>
             </div>
 
             <footer className="qc-review-modal__footer">
-              <div
-                className="qc-review-modal__share-flags"
-                role="group"
-                aria-label="Share detection reports with student"
-                style={{
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  gap: '12px 16px',
-                  alignItems: 'center',
-                  width: '100%',
-                  marginBottom: '8px',
-                }}
-              >
-                <label
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, cursor: 'pointer' }}
-                >
-                  <input
-                    type="checkbox"
-                    checked={shareAiReport}
-                    disabled={savingEval}
-                    onChange={(e) => setShareAiReport(e.target.checked)}
-                  />
-                  Share AI detection report with student
-                </label>
-                {(selectedReview?.aiPublished ||
-                  selectedReview?.teacherMarksPublished ||
-                  selectedReview?.teacherFeedbackPublished ||
-                  String(selectedReview?.status || '').toUpperCase() === 'PUBLISHED') ? (
-                  <button
-                    type="button"
-                    className="qc-btn qc-btn-secondary"
-                    disabled={savingEval}
-                    onClick={async () => {
-                      if (!selectedReview?._id || savingEval) return;
-                      try {
-                        setSavingEval(true);
-                        const result = await teacherService.updateReportShareFlags(
-                          selectedReview._id,
-                          {
-                            aiReportShared: shareAiReport,
-                          }
-                        );
-                        setSelectedReview((prev) =>
-                          prev
-                            ? {
-                                ...prev,
-                                aiReportShared: result?.aiReportShared === true,
-                                plagiarismReportShared:
-                                  result?.plagiarismReportShared === true,
-                              }
-                            : prev
-                        );
-                        alert('✅ Report sharing updated for the student.');
-                        fetchAllData();
-                      } catch (err) {
-                        alert(
-                          '❌ Failed to update report sharing: ' +
-                            (err?.response?.data?.message || err.message)
-                        );
-                      } finally {
-                        setSavingEval(false);
-                      }
-                    }}
-                    title="Update report sharing without re-publishing marks"
-                  >
-                    Update report sharing
-                  </button>
-                ) : null}
-              </div>
               <button
                 type="button"
                 onClick={handleSaveEvaluation}

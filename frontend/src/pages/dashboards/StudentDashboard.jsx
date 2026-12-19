@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 
 import {
 
@@ -28,7 +28,16 @@ import {
   assertAcademicFile,
   uploadDurableFile,
 } from '../../services/r2UploadService';
+import { getAuthToken } from '../../utils/authToken';
 import './StudentDashboard.css';
+import StudentPagination from './StudentPagination';
+import {
+  submissionsTotalPages,
+  clampSubmissionPage,
+  goToPreviousSubmissionPage,
+  goToNextSubmissionPage,
+  submissionPageMeta,
+} from '../../utils/submissionsPagination';
 
 import SidebarControls from '../../components/common/SidebarControls';
 
@@ -76,10 +85,6 @@ import {
   studentResultHasExportableReport,
 } from '../../utils/studentCheckedResultExport';
 import InlineStudentReportPanel from "../../components/detection/InlineStudentReportPanel";
-import {
-  StudentAiDetectionReportPanel,
-  StudentPlagiarismReportPanel,
-} from "../../components/detection/StudentDetectionReportPanels";
 import StatusBadge from "../../components/ui/StatusBadge";
 import { getAuthHeader } from "../../utils/authToken";
 
@@ -88,12 +93,24 @@ import { getAuthHeader } from "../../utils/authToken";
 export default function StudentDashboard() {
 
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const [loading, setLoading] = useState(true);
 
   const [activeTab, setActiveTab] = useState('Overview');
 
-  const [shellView, setShellView] = useState('main');
+  const [shellView, setShellView] = useState(() =>
+    searchParams.get('view') === 'settings' ? 'settings' : 'main'
+  );
+
+  useEffect(() => {
+    if (searchParams.get('view') !== 'settings') return;
+    setShellView('settings');
+    const next = new URLSearchParams(searchParams);
+    next.delete('view');
+    // Keep tab=account for SettingsPage; drop view after applying.
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams]);
 
   const [selectedAsgn, setSelectedAsgn] = useState(null);
 
@@ -138,11 +155,17 @@ export default function StudentDashboard() {
 
   const [checkedResults, setCheckedResults] = useState([]);
 
-
+  const STUDENT_PAGE_SIZE = 10;
+  const [overviewPage, setOverviewPage] = useState(1);
+  const [assignmentPage, setAssignmentPage] = useState(1);
+  const [checkedPage, setCheckedPage] = useState(1);
+  const overviewListRef = useRef(null);
+  const assignmentsListRef = useRef(null);
+  const checkedListRef = useRef(null);
 
   useEffect(() => {
 
-    const token = localStorage.getItem('token');
+    const token = getAuthToken();
 
     if (!token) {
 
@@ -359,7 +382,7 @@ export default function StudentDashboard() {
       return;
     }
 
-    if (!localStorage.getItem('token')) {
+    if (!getAuthToken()) {
 
       alert("Session expired. Please login again.");
 
@@ -467,6 +490,7 @@ export default function StudentDashboard() {
   const handleLogout = () => {
 
     localStorage.clear();
+    sessionStorage.clear();
 
     navigate('/login');
 
@@ -496,6 +520,78 @@ export default function StudentDashboard() {
     }),
     assignmentSort
   );
+
+  const overviewTotalPages = submissionsTotalPages(assignments.length, STUDENT_PAGE_SIZE);
+  const safeOverviewPage = clampSubmissionPage(overviewPage, overviewTotalPages);
+  const overviewRange = submissionPageMeta(
+    safeOverviewPage,
+    STUDENT_PAGE_SIZE,
+    assignments.length
+  );
+  const pagedOverviewAssignments = assignments.slice(
+    (safeOverviewPage - 1) * STUDENT_PAGE_SIZE,
+    safeOverviewPage * STUDENT_PAGE_SIZE
+  );
+
+  const assignmentTotalPages = submissionsTotalPages(
+    filteredSortedAssignments.length,
+    STUDENT_PAGE_SIZE
+  );
+  const safeAssignmentPage = clampSubmissionPage(assignmentPage, assignmentTotalPages);
+  const assignmentRange = submissionPageMeta(
+    safeAssignmentPage,
+    STUDENT_PAGE_SIZE,
+    filteredSortedAssignments.length
+  );
+  const pagedAssignments = filteredSortedAssignments.slice(
+    (safeAssignmentPage - 1) * STUDENT_PAGE_SIZE,
+    safeAssignmentPage * STUDENT_PAGE_SIZE
+  );
+
+  const checkedTotalPages = submissionsTotalPages(
+    checkedAssignments.length,
+    STUDENT_PAGE_SIZE
+  );
+  const safeCheckedPage = clampSubmissionPage(checkedPage, checkedTotalPages);
+  const checkedRange = submissionPageMeta(
+    safeCheckedPage,
+    STUDENT_PAGE_SIZE,
+    checkedAssignments.length
+  );
+  const pagedCheckedAssignments = checkedAssignments.slice(
+    (safeCheckedPage - 1) * STUDENT_PAGE_SIZE,
+    safeCheckedPage * STUDENT_PAGE_SIZE
+  );
+
+  const scrollStudentListTop = (ref) => {
+    const node = ref?.current;
+    if (!node) return;
+    if (typeof node.scrollIntoView === "function") {
+      node.scrollIntoView({ block: "start", behavior: "smooth" });
+    }
+  };
+
+  // If the current page becomes empty (filters / fewer rows), clamp to a valid page.
+  useEffect(() => {
+    if (overviewPage !== safeOverviewPage) setOverviewPage(safeOverviewPage);
+  }, [overviewPage, safeOverviewPage]);
+
+  useEffect(() => {
+    if (assignmentPage !== safeAssignmentPage) setAssignmentPage(safeAssignmentPage);
+  }, [assignmentPage, safeAssignmentPage]);
+
+  useEffect(() => {
+    if (checkedPage !== safeCheckedPage) setCheckedPage(safeCheckedPage);
+  }, [checkedPage, safeCheckedPage]);
+
+  useEffect(() => {
+    if (!selectedAsgn) return undefined;
+    const onKeyDown = (event) => {
+      if (event.key === "Escape") setSelectedAsgn(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selectedAsgn]);
 
   const totalAssignmentCount = assignments.length;
   // Must match ACTIVE badges on cards (schedule window), not submission status.
@@ -588,9 +684,32 @@ export default function StudentDashboard() {
           onLogout={handleLogout}
           onOpenProfile={() => setShellView('profile')}
           onOpenSettings={() => setShellView('settings')}
-          onDetectionReportNotificationClick={() => {
+          onDetectionReportNotificationClick={(item) => {
             setShellView('main');
             setActiveTab('Checked');
+            const submissionId = item?.meta?.submissionId;
+            const reportType = item?.meta?.reportType;
+            if (!submissionId) {
+              setCheckedPage(1);
+              return;
+            }
+            const idx = checkedAssignments.findIndex(
+              (row) => String(row.submissionId || row._id) === String(submissionId)
+            );
+            if (idx < 0) {
+              setCheckedPage(1);
+              return;
+            }
+            setCheckedPage(Math.floor(idx / STUDENT_PAGE_SIZE) + 1);
+            const kind =
+              reportType === "plagiarism"
+                ? "plagiarism"
+                : reportType === "ai"
+                  ? "ai"
+                  : null;
+            if (kind) {
+              setOpenReport({ submissionId, kind });
+            }
           }}
         />
       }
@@ -609,11 +728,11 @@ export default function StudentDashboard() {
 
           <nav className="qc-sidebar-nav space-y-1" aria-label="Student navigation">
 
-            <DashboardNavItem icon={<Layout size={18}/>} label="Overview" active={shellView === 'main' && activeTab === 'Overview'} onClick={() => { setShellView('main'); setActiveTab('Overview'); }} />
+            <DashboardNavItem icon={<Layout size={18}/>} label="Overview" active={shellView === 'main' && activeTab === 'Overview'} onClick={() => { setShellView('main'); setActiveTab('Overview'); setOverviewPage(1); }} />
 
-            <DashboardNavItem icon={<FileText size={18}/>} label="My Assignments" active={shellView === 'main' && activeTab === 'Assignments'} onClick={() => { setShellView('main'); setActiveTab('Assignments'); }} />
+            <DashboardNavItem icon={<FileText size={18}/>} label="My Assignments" active={shellView === 'main' && activeTab === 'Assignments'} onClick={() => { setShellView('main'); setActiveTab('Assignments'); setAssignmentPage(1); }} />
 
-            <DashboardNavItem icon={<CheckCircle size={18}/>} label="Checked Results" active={shellView === 'main' && activeTab === 'Checked'} onClick={() => { setShellView('main'); setActiveTab('Checked'); }} />
+            <DashboardNavItem icon={<CheckCircle size={18}/>} label="Checked Results" active={shellView === 'main' && activeTab === 'Checked'} onClick={() => { setShellView('main'); setActiveTab('Checked'); setCheckedPage(1); }} />
 
             <DashboardNavItem icon={<TrendingUp size={18}/>} label="Performance" active={shellView === 'main' && activeTab === 'Analytics'} onClick={() => { setShellView('main'); setActiveTab('Analytics'); }} />
 
@@ -680,11 +799,11 @@ export default function StudentDashboard() {
 
                 <h2 className="text-base font-semibold flex items-center gap-2 mb-3 shrink-0"><FileUp size={18} className="accent-text"/> Recent Assignments</h2>
 
-                <div className="qc-overview__list qc-asgn-box-list">
+                <div className="qc-overview__list qc-asgn-box-list student-list-panel" ref={overviewListRef}>
 
                   {assignments.length > 0 ? (
 
-                    assignments.slice(0, 5).map(asgn => (
+                    pagedOverviewAssignments.map(asgn => (
 
                       <AssignmentCard
                         key={asgn._id}
@@ -703,6 +822,26 @@ export default function StudentDashboard() {
                     <p className="text-slate-500 text-xs italic">No assignments found.</p>
 
                   )}
+
+                  <StudentPagination
+                    from={overviewRange.from}
+                    to={overviewRange.to}
+                    total={overviewRange.total}
+                    page={safeOverviewPage}
+                    totalPages={overviewTotalPages}
+                    onPrevious={() => {
+                      setOverviewPage((p) =>
+                        goToPreviousSubmissionPage(p, overviewTotalPages)
+                      );
+                      scrollStudentListTop(overviewListRef);
+                    }}
+                    onNext={() => {
+                      setOverviewPage((p) =>
+                        goToNextSubmissionPage(p, overviewTotalPages)
+                      );
+                      scrollStudentListTop(overviewListRef);
+                    }}
+                  />
 
                 </div>
 
@@ -731,8 +870,8 @@ export default function StudentDashboard() {
             </div>
 
             {checkedAssignments.length ? (
-              <div className="qc-checked-results-list">
-                {checkedAssignments.map((asgn) => {
+              <div className="qc-checked-results-list qc-asgn-box-list" ref={checkedListRef}>
+                {pagedCheckedAssignments.map((asgn) => {
                   const submissionKey = String(asgn.submissionId || asgn._id);
                   const reportOpen =
                     openReport &&
@@ -761,6 +900,25 @@ export default function StudentDashboard() {
                     />
                   );
                 })}
+                <StudentPagination
+                  from={checkedRange.from}
+                  to={checkedRange.to}
+                  total={checkedRange.total}
+                  page={safeCheckedPage}
+                  totalPages={checkedTotalPages}
+                  onPrevious={() => {
+                    setCheckedPage((p) =>
+                      goToPreviousSubmissionPage(p, checkedTotalPages)
+                    );
+                    scrollStudentListTop(checkedListRef);
+                  }}
+                  onNext={() => {
+                    setCheckedPage((p) =>
+                      goToNextSubmissionPage(p, checkedTotalPages)
+                    );
+                    scrollStudentListTop(checkedListRef);
+                  }}
+                />
               </div>
             ) : (
               <p className="theme-muted text-sm py-12 text-center qc-checked-results-empty border rounded-3xl">
@@ -782,7 +940,7 @@ export default function StudentDashboard() {
 
                 <div className="qc-card qc-performance-card">
 
-                    <h2 className="text-lg font-black uppercase italic text-white mb-4">Workload Distribution</h2>
+                    <h2 className="text-lg font-black uppercase text-white mb-4">Workload Distribution</h2>
 
                     <div className="qc-performance-chart">
 
@@ -812,7 +970,7 @@ export default function StudentDashboard() {
 
                 <div className="qc-card qc-performance-card">
 
-                    <h2 className="text-lg font-black uppercase italic text-white mb-4">Real Score Trend</h2>
+                    <h2 className="text-lg font-black uppercase text-white mb-4">Real Score Trend</h2>
 
                     <div className="qc-performance-chart">
 
@@ -846,7 +1004,7 @@ export default function StudentDashboard() {
 
                 <div className="qc-card qc-performance-card">
 
-                    <h2 className="text-lg font-black uppercase italic text-white mb-4">Grading Progress</h2>
+                    <h2 className="text-lg font-black uppercase text-white mb-4">Grading Progress</h2>
 
                     <div className="qc-performance-chart">
 
@@ -924,7 +1082,10 @@ export default function StudentDashboard() {
              <div className="qc-assignments-toolbar mb-4">
                <SearchField
                  value={searchTerm}
-                 onChange={setSearchTerm}
+                 onChange={(value) => {
+                   setSearchTerm(value);
+                   setAssignmentPage(1);
+                 }}
                  placeholder="Search by title..."
                  label="Search by title..."
                />
@@ -934,7 +1095,10 @@ export default function StudentDashboard() {
                    <select
                      className="qc-toolbar-select"
                      value={assignmentSort}
-                     onChange={(event) => setAssignmentSort(event.target.value)}
+                     onChange={(event) => {
+                       setAssignmentSort(event.target.value);
+                       setAssignmentPage(1);
+                     }}
                      aria-label="Sort by due date"
                    >
                      <option value="due-asc">Due date: Earliest first</option>
@@ -946,7 +1110,10 @@ export default function StudentDashboard() {
                    <select
                      className="qc-toolbar-select"
                      value={assignmentStatusFilter}
-                     onChange={(event) => setAssignmentStatusFilter(event.target.value)}
+                     onChange={(event) => {
+                       setAssignmentStatusFilter(event.target.value);
+                       setAssignmentPage(1);
+                     }}
                      aria-label="Status filter"
                    >
                      {STUDENT_STATUS_OPTIONS.map((option) => (
@@ -959,8 +1126,8 @@ export default function StudentDashboard() {
                </div>
              </div>
 
-             <div className="qc-assignment-list qc-asgn-box-list">
-               {filteredSortedAssignments.map((asgn) => (
+             <div className="qc-assignment-list qc-asgn-box-list student-list-panel" ref={assignmentsListRef}>
+               {pagedAssignments.map((asgn) => (
                  <AssignmentCard
                    key={asgn._id}
                    asgn={asgn}
@@ -976,6 +1143,25 @@ export default function StudentDashboard() {
                    No assignments found
                  </p>
                )}
+               <StudentPagination
+                 from={assignmentRange.from}
+                 to={assignmentRange.to}
+                 total={assignmentRange.total}
+                 page={safeAssignmentPage}
+                 totalPages={assignmentTotalPages}
+                 onPrevious={() => {
+                   setAssignmentPage((p) =>
+                     goToPreviousSubmissionPage(p, assignmentTotalPages)
+                   );
+                   scrollStudentListTop(assignmentsListRef);
+                 }}
+                 onNext={() => {
+                   setAssignmentPage((p) =>
+                     goToNextSubmissionPage(p, assignmentTotalPages)
+                   );
+                   scrollStudentListTop(assignmentsListRef);
+                 }}
+               />
              </div>
 
           </div>
@@ -1034,17 +1220,102 @@ export default function StudentDashboard() {
           );
 
           return (
-          <div className="qc-student-detail-overlay" role="dialog" aria-modal="true" aria-label="Assignment details">
-             <div className="qc-student-detail-modal">
-                <button type="button" onClick={() => setSelectedAsgn(null)} className="qc-student-detail-modal__close" aria-label="Close assignment details"><X size={18}/></button>
-
-                <header className="qc-student-detail-modal__header">
-                  <h2 className="qc-student-detail-modal__title">{selectedAsgn.title}</h2>
-                  <StatusBadge status={detailStatus} />
-                </header>
+          <div
+            className={`qc-student-detail-overlay${isCheckedResultView ? " qc-student-detail-overlay--view-result" : ""}`}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Assignment details"
+            onClick={(event) => {
+              if (event.target === event.currentTarget) setSelectedAsgn(null);
+            }}
+          >
+             <div
+               className={`qc-student-detail-modal${
+                 isCheckedResultView ? " qc-student-detail-modal--view-result sv-modal" : ""
+               }`}
+               onClick={(event) => event.stopPropagation()}
+             >
+                {isCheckedResultView ? (
+                  <header className="qc-student-detail-modal__header qc-student-view-result-header">
+                    <h2 className="qc-student-detail-modal__title">{selectedAsgn.title}</h2>
+                    <div className="qc-student-view-result-header__actions">
+                      <StatusBadge status={detailStatus} />
+                      {canExportResult ? (
+                        <>
+                          <button
+                            type="button"
+                            className="qc-btn qc-btn-secondary qc-detection-report__action-btn"
+                            onClick={async () => {
+                              try {
+                                await downloadStudentCheckedResultPdf(selectedAsgn, studentMeta);
+                              } catch (err) {
+                                alert(err?.message || "Unable to download PDF.");
+                              }
+                            }}
+                          >
+                            <Download size={14} aria-hidden="true" /> Download
+                          </button>
+                          <button
+                            type="button"
+                            className="qc-btn qc-btn-secondary qc-detection-report__action-btn"
+                            onClick={() => {
+                              try {
+                                printStudentCheckedResult(selectedAsgn, studentMeta);
+                              } catch (err) {
+                                alert(err?.message || "Unable to print result.");
+                              }
+                            }}
+                          >
+                            <Printer size={14} aria-hidden="true" /> Print
+                          </button>
+                          <button
+                            type="button"
+                            className="qc-btn qc-btn-secondary qc-detection-report__action-btn"
+                            onClick={async () => {
+                              try {
+                                const result = await shareStudentCheckedResult(
+                                  selectedAsgn,
+                                  studentMeta
+                                );
+                                if (result?.toast === "error" && result.message) {
+                                  alert(result.message);
+                                } else if (result?.mode === "downloaded" && result.message) {
+                                  alert(result.message);
+                                }
+                              } catch (err) {
+                                alert(err?.message || "Unable to share result.");
+                              }
+                            }}
+                          >
+                            <Share2 size={14} aria-hidden="true" /> Share
+                          </button>
+                        </>
+                      ) : null}
+                      <button
+                        type="button"
+                        className="qc-btn qc-btn-secondary qc-detection-report__action-btn qc-detection-report__action-btn--close"
+                        onClick={() => setSelectedAsgn(null)}
+                        aria-label="Close assignment details"
+                      >
+                        <X size={16} aria-hidden="true" />
+                      </button>
+                    </div>
+                  </header>
+                ) : (
+                  <>
+                    <button type="button" onClick={() => setSelectedAsgn(null)} className="qc-student-detail-modal__close" aria-label="Close assignment details"><X size={18}/></button>
+                    <header className="qc-student-detail-modal__header">
+                      <h2 className="qc-student-detail-modal__title">{selectedAsgn.title}</h2>
+                      <StatusBadge status={detailStatus} />
+                    </header>
+                  </>
+                )}
 
                 <div className="qc-student-detail-modal__body">
-                  <section className="qc-student-detail-modal__section" aria-label="Student Information">
+                  <section
+                    className={`qc-student-detail-modal__section${isCheckedResultView ? " sv-box" : ""}`}
+                    aria-label="Student Information"
+                  >
                     <p className="qc-student-detail-modal__stat-label">Student</p>
                     <p className="qc-student-detail-modal__stat-text">
                       {studentMeta.name}
@@ -1052,7 +1323,10 @@ export default function StudentDashboard() {
                     </p>
                   </section>
 
-                  <section className="qc-student-detail-modal__section" aria-label="Assignment Schedule">
+                  <section
+                    className={`qc-student-detail-modal__section${isCheckedResultView ? " sv-box" : ""}`}
+                    aria-label="Assignment Schedule"
+                  >
                     <p className="qc-student-detail-modal__stat-label">Schedule</p>
                     <div className="qc-student-detail-modal__meta-row">
                       <p className="qc-assignment-card__meta-item">
@@ -1065,11 +1339,14 @@ export default function StudentDashboard() {
                   </section>
 
                   {showResultsOverview ? (
-                    <section className="qc-student-detail-modal__section" aria-label="Results Overview">
+                    <section
+                      className={`qc-student-detail-modal__section${isCheckedResultView ? " sv-box" : ""}`}
+                      aria-label="Results Overview"
+                    >
                       <p className="qc-student-detail-modal__stat-label">Results Overview</p>
                       <div className="qc-student-detail-modal__marks-grid">
                         {showAiMarks ? (
-                          <div className="qc-student-detail-modal__mark-card">
+                          <div className={`qc-student-detail-modal__mark-card${isCheckedResultView ? " sv-box" : ""}`}>
                             <p className="qc-student-detail-modal__stat-label">
                               <Sparkles size={12} aria-hidden="true" /> AI Marks
                             </p>
@@ -1079,14 +1356,14 @@ export default function StudentDashboard() {
                             </p>
                           </div>
                         ) : showAiResult ? (
-                          <div className="qc-student-detail-modal__mark-card">
+                          <div className={`qc-student-detail-modal__mark-card${isCheckedResultView ? " sv-box" : ""}`}>
                             <p className="qc-student-detail-modal__stat-label">
                               <Sparkles size={12} aria-hidden="true" /> AI Marks
                             </p>
                             <p className="qc-student-detail-modal__stat-text">AI Marks Not Available</p>
                           </div>
                         ) : null}
-                        <div className="qc-student-detail-modal__mark-card">
+                        <div className={`qc-student-detail-modal__mark-card${isCheckedResultView ? " sv-box" : ""}`}>
                           <p className="qc-student-detail-modal__stat-label">
                             <UserRound size={12} aria-hidden="true" /> Teacher Marks
                           </p>
@@ -1108,7 +1385,10 @@ export default function StudentDashboard() {
                   ) : null}
 
                   {showAiFeedbackSection ? (
-                    <section className="qc-student-detail-modal__section qc-student-detail-modal__section--ai" aria-label="AI Feedback">
+                    <section
+                      className={`qc-student-detail-modal__section qc-student-detail-modal__section--ai${isCheckedResultView ? " sv-box" : ""}`}
+                      aria-label="AI Feedback"
+                    >
                       <p className="qc-student-detail-modal__stat-label">
                         <Sparkles size={12} aria-hidden="true" /> AI Feedback
                       </p>
@@ -1147,7 +1427,10 @@ export default function StudentDashboard() {
                   ) : null}
 
                   {showTeacherFeedbackSection ? (
-                    <section className="qc-student-detail-modal__section" aria-label="Teacher Feedback">
+                    <section
+                      className={`qc-student-detail-modal__section${isCheckedResultView ? " sv-box" : ""}`}
+                      aria-label="Teacher Feedback"
+                    >
                       <p className="qc-student-detail-modal__stat-label">
                         <UserRound size={12} aria-hidden="true" /> Teacher Feedback
                       </p>
@@ -1260,82 +1543,6 @@ export default function StudentDashboard() {
                     </>
                   ) : null}
 
-                  {/* View Result: separate genuine detection reports (no file sections). */}
-                  {isCheckedResultView && selectedAsgn.submissionId ? (
-                    <>
-                      {selectedAsgn.aiDetection != null ? (
-                        <StudentAiDetectionReportPanel
-                          submissionId={selectedAsgn.submissionId}
-                        />
-                      ) : null}
-                      {selectedAsgn.plagiarism != null ? (
-                        <StudentPlagiarismReportPanel
-                          submissionId={selectedAsgn.submissionId}
-                        />
-                      ) : null}
-                    </>
-                  ) : null}
-
-                  {isCheckedResultView ? (
-                    <section
-                      className="qc-student-detail-modal__section qc-student-result-actions"
-                      aria-label="Result report actions"
-                    >
-                      <p className="qc-student-detail-modal__stat-label">Result Report</p>
-                      <div className="qc-student-result-actions__row">
-                        <button
-                          type="button"
-                          className="qc-btn qc-btn-primary"
-                          disabled={!canExportResult}
-                          onClick={async () => {
-                            try {
-                              await downloadStudentCheckedResultPdf(selectedAsgn, studentMeta);
-                            } catch (err) {
-                              alert(err?.message || "Unable to download PDF.");
-                            }
-                          }}
-                        >
-                          <Download size={14} aria-hidden="true" /> Download PDF
-                        </button>
-                        <button
-                          type="button"
-                          className="qc-btn qc-btn-secondary"
-                          disabled={!canExportResult}
-                          onClick={() => {
-                            try {
-                              printStudentCheckedResult(selectedAsgn, studentMeta);
-                            } catch (err) {
-                              alert(err?.message || "Unable to print result.");
-                            }
-                          }}
-                        >
-                          <Printer size={14} aria-hidden="true" /> Print
-                        </button>
-                        <button
-                          type="button"
-                          className="qc-btn qc-btn-secondary"
-                          disabled={!canExportResult}
-                          onClick={async () => {
-                            try {
-                              const result = await shareStudentCheckedResult(
-                                selectedAsgn,
-                                studentMeta
-                              );
-                              if (result?.toast === "error" && result.message) {
-                                alert(result.message);
-                              } else if (result?.mode === "downloaded" && result.message) {
-                                alert(result.message);
-                              }
-                            } catch (err) {
-                              alert(err?.message || "Unable to share result.");
-                            }
-                          }}
-                        >
-                          <Share2 size={14} aria-hidden="true" /> Share
-                        </button>
-                      </div>
-                    </section>
-                  ) : null}
                 </div>
              </div>
           </div>
@@ -1490,7 +1697,7 @@ function CheckedResultCard({
                   onClick={() => toggleReportLink("ai")}
                   aria-expanded={openReportKind === "ai"}
                 >
-                  <FileBarChart size={12} aria-hidden="true" />
+                  <FileBarChart size={14} aria-hidden="true" />
                   View AI Report
                 </button>
               </div>
@@ -1509,7 +1716,7 @@ function CheckedResultCard({
                   onClick={() => toggleReportLink("plagiarism")}
                   aria-expanded={openReportKind === "plagiarism"}
                 >
-                  <FileBarChart size={12} aria-hidden="true" />
+                  <FileBarChart size={14} aria-hidden="true" />
                   View Plagiarism Report
                 </button>
               </div>
@@ -1630,7 +1837,7 @@ function AssignmentCard({
       if (uploadStatus.loading) return "Submitting…";
       if (uploadStatus.success) return "Submitted";
     }
-    if (canUpload) return "Submit Assignment";
+    if (canUpload) return "Submit";
     return availability || "Closed";
   })();
 
@@ -1901,19 +2108,17 @@ function AssignmentCard({
                 </div>
               </button>
             ) : (
-              <div className="qc-asgn-box__empty-stack min-w-0">
-                <p className="qc-asgn-box__empty">
-                  <CircleMinus size={13} aria-hidden="true" />
-                  <strong>Not Submitted</strong>
-                </p>
-                {submitControl}
-              </div>
+              <p className="qc-asgn-box__empty">
+                <CircleMinus size={13} aria-hidden="true" />
+                <strong>Not Submitted</strong>
+              </p>
             )}
           </div>
         </div>
 
         <div className="qc-asgn-box__status min-w-0">
           <div className="qc-asgn-box__badges">
+            {submitControl}
             <StatusBadge status={activityStatus} />
             <StatusBadge
               status={submissionStatus}

@@ -22,7 +22,7 @@ describe("Student assignment boxes shared layout", () => {
 
   it("keeps full Start/Due dates visible with wider title column", () => {
     expect(css).toMatch(
-      /grid-template-columns:\s*40px\s+minmax\(185px,\s*1\.1fr\)\s+minmax\(200px,\s*1\.4fr\)\s+minmax\(200px,\s*1\.4fr\)\s+164px\s+32px/
+      /grid-template-columns:\s*40px\s+minmax\(160px,\s*1\.5fr\)\s+minmax\(140px,\s*1fr\)\s+minmax\(140px,\s*1fr\)\s+max-content\s+32px/
     );
     expect(css).toMatch(/\.qc-asgn-box__date[\s\S]*?font-size:\s*10\.5px/);
     expect(css).toMatch(/\.qc-asgn-box__date[\s\S]*?white-space:\s*nowrap/);
@@ -51,12 +51,15 @@ describe("Student assignment boxes shared layout", () => {
     expect(dash).not.toContain('buttonLabel="Manage"');
   });
 
-  it("stacks Not Submitted above Submit Assignment", () => {
-    expect(dash).toContain("qc-asgn-box__empty-stack");
+  it("places Submit before status badges on the right", () => {
     expect(dash).toContain("CircleMinus");
     expect(dash).toContain("<FileUp size={13}");
-    expect(css).toMatch(/\.qc-asgn-box__empty-stack[\s\S]*?flex-direction:\s*column/);
+    expect(dash).toMatch(
+      /qc-asgn-box__badges[\s\S]*?\{submitControl\}[\s\S]*?<StatusBadge status=\{activityStatus\}/
+    );
+    expect(dash).toMatch(/const submitControl = canUpload \?/);
     expect(css).toMatch(/\.qc-asgn-box__submit[\s\S]*?height:\s*26px/);
+    expect(css).toMatch(/\.qc-asgn-box__badges[\s\S]*?align-items:\s*center/);
     expect(css).toMatch(/\.qc-asgn-box\s*\{[\s\S]*?min-height:\s*86px/);
   });
 });

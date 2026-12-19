@@ -127,7 +127,7 @@ describe("LMS dashboard redesign contracts", () => {
     expect(studentDash).toMatch(/My Assignments/);
     expect(studentDash).toMatch(/Search by title\.\.\./);
     expect(studentDash).toMatch(/meaningfulSubject/);
-    expect(studentDash).toMatch(/Submit Assignment/);
+    expect(studentDash).toMatch(/if \(canUpload\) return ["']Submit["']/);
     expect(studentDash).toMatch(/View File/);
     expect(studentDash).toMatch(/View Result/);
     expect(studentDash).not.toMatch(/label:\s*['"]View Details['"]/);

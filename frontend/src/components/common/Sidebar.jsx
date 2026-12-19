@@ -4,6 +4,7 @@ import { useTheme } from "../../context/ThemeContext";
 import api from "../../utils/api";
 import ProfileModal from "../profile/ProfileModal";
 import { getApiOrigin } from "../../utils/apiBase";
+import { getAuthToken, getAuthSessionItem } from "../../utils/authToken";
 
 const API_ORIGIN = getApiOrigin();
 
@@ -11,15 +12,15 @@ export default function SidebarControls({ role }) {
   const { theme, toggleTheme, accent, accents, setAccent } = useTheme();
   const [notifications, setNotifications] = useState([]);
   const [profile, setProfile] = useState({
-    name: localStorage.getItem("userName") || "User",
-    email: localStorage.getItem("userEmail") || "",
-    profilePicture: localStorage.getItem("userProfilePicture") || "",
+    name: getAuthSessionItem("userName") || "User",
+    email: getAuthSessionItem("userEmail") || "",
+    profilePicture: getAuthSessionItem("userProfilePicture") || "",
   });
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const notificationPanelRef = useRef(null);
-  const token = localStorage.getItem("token");
+  const token = getAuthToken();
 
   const loadProfile = async () => {
     try {

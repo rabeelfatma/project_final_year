@@ -19,6 +19,10 @@ export default function LearnMoreSection() {
       text: "Detects structural similarities between student assignments and generates similarity scores.",
     },
     {
+      strong: "AI Detection:",
+      text: "Identifies AI-generated content in student submissions to support authenticity checks during assignment review.",
+    },
+    {
       strong: "Grading & Feedback:",
       text: "Marks are assigned based on AI evaluation results, with feedback available to students and teachers.",
     },
@@ -33,10 +37,10 @@ export default function LearnMoreSection() {
   ];
 
   return (
-    <div className="bg-[var(--bg)] text-[var(--text)] min-h-screen transition-colors duration-300">
+    <div className="bg-transparent text-[var(--text-primary)] transition-colors duration-300">
       <div className="py-20 px-6 md:px-12 text-center">
 
-        <h1 className="text-4xl md:text-5xl font-bold text-sky-400 mb-8 animate-fadeInUp">
+        <h1 className="text-4xl md:text-5xl font-bold text-[var(--accent)] mb-8 animate-fadeInUp">
           Learn More About QuickCheck Hub
         </h1>
 
@@ -53,12 +57,12 @@ export default function LearnMoreSection() {
           {points.map((point, index) => (
             <li
               key={index}
-              className="animate-fadeInUp transition-colors duration-300 hover:text-sky-300 text-justify"
+              className="animate-fadeInUp transition-colors duration-300 hover:text-[var(--accent)] text-justify"
               style={{
                 animationDelay: `${150 + index * 80}ms`,
               }}
             >
-              <strong className="text-[var(--text)]">
+              <strong className="text-[var(--text-primary)]">
                 {point.strong}
               </strong>{" "}
               {point.text}
@@ -74,7 +78,7 @@ export default function LearnMoreSection() {
               .getElementById("home")
               ?.scrollIntoView({ behavior: "smooth" });
           }}
-          className="inline-block bg-sky-500 px-6 py-3 rounded-xl hover:bg-sky-400 hover:scale-105 transition-all duration-300 animate-fadeInUp cursor-pointer"
+          className="inline-block qc-btn qc-btn-primary !px-6 !min-h-11 rounded-xl transition-all duration-300 animate-fadeInUp cursor-pointer"
           style={{ animationDelay: "800ms" }}
         >
           Back to Home

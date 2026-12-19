@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { 
   Layout, Users, GraduationCap, FileText, Activity, 
   Trash2, X, UserRound, UsersRound, ClipboardList,
-  UserPlus, Check, Ban, ChevronLeft, ChevronRight, Eye
+  UserPlus, Check, Ban, Eye
 } from 'lucide-react';
 import { 
   AreaChart, Area, BarChart, Bar, LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, 
@@ -43,8 +43,10 @@ import {
 import { openProtectedPreview } from '../../services/fileService';
 import '../../styles/borderOnlyHover.css';
 import './AdminDashboard.css';
+import AdminPagination from './AdminPagination';
 
-const DIRECTORY_PAGE_SIZE = 8;
+const DIRECTORY_PAGE_SIZE = 10;
+const ADMIN_PAGE_SIZE = 10;
 
 function openAdminDetailModal(setter, payload) {
   // Drop focus from the opener so row :focus-within does not wash the dashboard blue.
@@ -142,6 +144,19 @@ export default function AdminDashboard() {
   const [directoryPage, setDirectoryPage] = useState(1);
   const [directoryTotal, setDirectoryTotal] = useState(0);
   const directoryRequestId = useRef(0);
+  const [registrationPage, setRegistrationPage] = useState(1);
+  const [assignmentPage, setAssignmentPage] = useState(1);
+  const directoryListRef = useRef(null);
+  const registrationListRef = useRef(null);
+  const assignmentsListRef = useRef(null);
+
+  const scrollAdminListTop = (ref) => {
+    const node = ref?.current;
+    if (!node) return;
+    if (typeof node.scrollIntoView === 'function') {
+      node.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    }
+  };
 
   const applyRegistrationCounts = (payload) => {
     const ready = Number(payload?.readyForApprovalCount ?? payload?.pendingCount ?? 0) || 0;
@@ -202,7 +217,13 @@ export default function AdminDashboard() {
     setDirectoryQuery('');
     setDebouncedQuery('');
     setDirectoryPage(1);
+    setRegistrationPage(1);
+    setAssignmentPage(1);
   }, [activeTab]);
+
+  useEffect(() => {
+    setRegistrationPage(1);
+  }, [registrationFilter]);
 
   useEffect(() => {
     fetchContent();
@@ -222,19 +243,64 @@ export default function AdminDashboard() {
     return params;
   };
 
-  const directoryTotalPages =
-    directoryTotal === 0
-      ? 0
-      : submissionsTotalPages(directoryTotal, DIRECTORY_PAGE_SIZE);
-  const safeDirectoryPage =
-    directoryTotalPages === 0
-      ? 1
-      : clampSubmissionPage(directoryPage, directoryTotalPages);
+  const directoryTotalPages = submissionsTotalPages(
+    directoryTotal,
+    DIRECTORY_PAGE_SIZE
+  );
+  const safeDirectoryPage = clampSubmissionPage(directoryPage, directoryTotalPages);
   const directoryRange = submissionPageMeta(
     safeDirectoryPage,
     DIRECTORY_PAGE_SIZE,
     directoryTotal
   );
+
+  const registrationTotalPages = submissionsTotalPages(
+    registrationRequests.length,
+    ADMIN_PAGE_SIZE
+  );
+  const safeRegistrationPage = clampSubmissionPage(
+    registrationPage,
+    registrationTotalPages
+  );
+  const registrationRange = submissionPageMeta(
+    safeRegistrationPage,
+    ADMIN_PAGE_SIZE,
+    registrationRequests.length
+  );
+  const pagedRegistrationRequests = registrationRequests.slice(
+    (safeRegistrationPage - 1) * ADMIN_PAGE_SIZE,
+    safeRegistrationPage * ADMIN_PAGE_SIZE
+  );
+
+  const filteredAssignments = filterAdminAssignments(viewData, assignmentSearch);
+  const assignmentTotalPages = submissionsTotalPages(
+    filteredAssignments.length,
+    ADMIN_PAGE_SIZE
+  );
+  const safeAssignmentPage = clampSubmissionPage(assignmentPage, assignmentTotalPages);
+  const assignmentRange = submissionPageMeta(
+    safeAssignmentPage,
+    ADMIN_PAGE_SIZE,
+    filteredAssignments.length
+  );
+  const pagedAssignments = filteredAssignments.slice(
+    (safeAssignmentPage - 1) * ADMIN_PAGE_SIZE,
+    safeAssignmentPage * ADMIN_PAGE_SIZE
+  );
+
+  useEffect(() => {
+    if (directoryPage !== safeDirectoryPage) setDirectoryPage(safeDirectoryPage);
+  }, [directoryPage, safeDirectoryPage]);
+
+  useEffect(() => {
+    if (registrationPage !== safeRegistrationPage) {
+      setRegistrationPage(safeRegistrationPage);
+    }
+  }, [registrationPage, safeRegistrationPage]);
+
+  useEffect(() => {
+    if (assignmentPage !== safeAssignmentPage) setAssignmentPage(safeAssignmentPage);
+  }, [assignmentPage, safeAssignmentPage]);
 
   const fetchContent = async () => {
     setLoading(true);
@@ -281,11 +347,11 @@ export default function AdminDashboard() {
         setDirectoryTotal(Number(payload.total) || 0);
         const nextTotal = Number(payload.total) || 0;
         const nextPages =
-          nextTotal === 0 ? 0 : submissionsTotalPages(nextTotal, DIRECTORY_PAGE_SIZE);
-        const nextPage =
-          nextPages === 0
-            ? 1
-            : clampSubmissionPage(Number(payload.page) || directoryPage, nextPages);
+          submissionsTotalPages(nextTotal, DIRECTORY_PAGE_SIZE);
+        const nextPage = clampSubmissionPage(
+          Number(payload.page) || directoryPage,
+          nextPages
+        );
         if (nextPage !== directoryPage) setDirectoryPage(nextPage);
       } else if (activeTab === 'Assignments') {
         const data = await adminService.getAllAssignments();
@@ -442,6 +508,7 @@ export default function AdminDashboard() {
 
   const handleLogout = () => {
     localStorage.clear();
+    sessionStorage.clear();
     navigate('/admin');
   };
 
@@ -705,7 +772,10 @@ export default function AdminDashboard() {
                   type="button"
                   role="tab"
                   aria-selected={registrationFilter === status}
-                  onClick={() => setRegistrationFilter(status)}
+                  onClick={() => {
+                    setRegistrationFilter(status);
+                    setRegistrationPage(1);
+                  }}
                   className={`qc-filter-chip admin-reg-tab ${registrationFilter === status ? 'is-active' : ''}`}
                 >
                   {status === 'pending'
@@ -716,25 +786,49 @@ export default function AdminDashboard() {
                 </button>
               ))}
             </div>
-            <RegistrationRequestsTable
-              data={registrationRequests}
-              filter={registrationFilter}
-              actionId={registrationActionId}
-              onApprove={(id) => handleRegistrationAction(id, 'approve')}
-              onReject={(item) => openRejectModal(item)}
-              onViewHistory={async (item) => {
-                openAdminDetailModal(setHistoryModal, item);
-                if (!item?.id) return;
-                try {
-                  const detail = await adminService.getRegistrationRequest(item.id);
-                  if (detail && detail.id) {
-                    setHistoryModal(detail);
+            <div
+              className="admin-list-panel admin-list-panel--registration"
+              ref={registrationListRef}
+            >
+              <RegistrationRequestsTable
+                data={pagedRegistrationRequests}
+                filter={registrationFilter}
+                actionId={registrationActionId}
+                onApprove={(id) => handleRegistrationAction(id, 'approve')}
+                onReject={(item) => openRejectModal(item)}
+                onViewHistory={async (item) => {
+                  openAdminDetailModal(setHistoryModal, item);
+                  if (!item?.id) return;
+                  try {
+                    const detail = await adminService.getRegistrationRequest(item.id);
+                    if (detail && detail.id) {
+                      setHistoryModal(detail);
+                    }
+                  } catch (err) {
+                    console.error('Failed to refresh registration details:', err);
                   }
-                } catch (err) {
-                  console.error('Failed to refresh registration details:', err);
-                }
-              }}
-            />
+                }}
+              />
+              <AdminPagination
+                from={registrationRange.from}
+                to={registrationRange.to}
+                total={registrationRange.total}
+                page={safeRegistrationPage}
+                totalPages={registrationTotalPages}
+                onPrevious={() => {
+                  setRegistrationPage((p) =>
+                    goToPreviousSubmissionPage(p, registrationTotalPages)
+                  );
+                  scrollAdminListTop(registrationListRef);
+                }}
+                onNext={() => {
+                  setRegistrationPage((p) =>
+                    goToNextSubmissionPage(p, registrationTotalPages)
+                  );
+                  scrollAdminListTop(registrationListRef);
+                }}
+              />
+            </div>
           </div>
         ) : activeTab === 'Students' || activeTab === 'Teachers' ? (
           <DirectoryManagementPanel
@@ -748,6 +842,8 @@ export default function AdminDashboard() {
             query={directoryQuery}
             onQueryChange={setDirectoryQuery}
             onPageChange={setDirectoryPage}
+            listRef={directoryListRef}
+            onScrollListTop={() => scrollAdminListTop(directoryListRef)}
             onDelete={handleDelete}
             onBulkDelete={handleBulkDeleteUsers}
             onViewDetails={(item) =>
@@ -762,7 +858,10 @@ export default function AdminDashboard() {
             <div className="flex flex-col sm:flex-row sm:items-center gap-3">
               <SearchField
                 value={assignmentSearch}
-                onChange={setAssignmentSearch}
+                onChange={(value) => {
+                  setAssignmentSearch(value);
+                  setAssignmentPage(1);
+                }}
                 placeholder="Search assignments…"
                 label="Search assignments"
                 className="max-w-md w-full"
@@ -775,15 +874,16 @@ export default function AdminDashboard() {
                     type="checkbox"
                     className="qc-check"
                     checked={
-                      filterAdminAssignments(viewData, assignmentSearch).length > 0 &&
-                      filterAdminAssignments(viewData, assignmentSearch).every((row) =>
+                      filteredAssignments.length > 0 &&
+                      filteredAssignments.every((row) =>
                         adminAssignmentSelectedIds.map(String).includes(String(row._id))
                       )
                     }
                     onChange={(e) => {
-                      const visible = filterAdminAssignments(viewData, assignmentSearch);
                       if (e.target.checked) {
-                        setAdminAssignmentSelectedIds(visible.map((row) => String(row._id)));
+                        setAdminAssignmentSelectedIds(
+                          filteredAssignments.map((row) => String(row._id))
+                        );
                       } else {
                         setAdminAssignmentSelectedIds([]);
                       }
@@ -794,7 +894,7 @@ export default function AdminDashboard() {
                 </label>
                 <span className="qc-admin-assignment-toolbar__count">
                   {adminAssignmentSelectedIds.length} selected ·{' '}
-                  {filterAdminAssignments(viewData, assignmentSearch).length} in Admin scope
+                  {filteredAssignments.length} in Admin scope
                 </span>
                 <button
                   type="button"
@@ -817,7 +917,7 @@ export default function AdminDashboard() {
                 <button
                   type="button"
                   className="qc-btn qc-btn-danger"
-                  disabled={!filterAdminAssignments(viewData, assignmentSearch).length}
+                  disabled={!filteredAssignments.length}
                   onClick={() => handleAdminAssignmentBulkHide({ scope: 'all' })}
                 >
                   Delete All
@@ -831,23 +931,47 @@ export default function AdminDashboard() {
                 </button>
               </div>
             ) : null}
-            <DataTable
-              data={filterAdminAssignments(viewData, assignmentSearch)}
-              onDelete={handleDelete}
-              selectedIds={adminAssignmentSelectedIds}
-              selectMode={adminAssignmentSelectMode}
-              onEnterSelectMode={() => setAdminAssignmentSelectMode(true)}
-              onToggleSelect={(id) => {
-                const key = String(id);
-                setAdminAssignmentSelectedIds((prev) =>
-                  prev.map(String).includes(key)
-                    ? prev.filter((x) => String(x) !== key)
-                    : [...prev, key]
-                );
-              }}
-              onViewAssignmentFile={openAdminAssignmentFile}
-              type={activeTab}
-            />
+            <div
+              className="admin-list-panel admin-list-panel--assignments"
+              ref={assignmentsListRef}
+            >
+              <DataTable
+                data={pagedAssignments}
+                onDelete={handleDelete}
+                selectedIds={adminAssignmentSelectedIds}
+                selectMode={adminAssignmentSelectMode}
+                onEnterSelectMode={() => setAdminAssignmentSelectMode(true)}
+                onToggleSelect={(id) => {
+                  const key = String(id);
+                  setAdminAssignmentSelectedIds((prev) =>
+                    prev.map(String).includes(key)
+                      ? prev.filter((x) => String(x) !== key)
+                      : [...prev, key]
+                  );
+                }}
+                onViewAssignmentFile={openAdminAssignmentFile}
+                type={activeTab}
+              />
+              <AdminPagination
+                from={assignmentRange.from}
+                to={assignmentRange.to}
+                total={assignmentRange.total}
+                page={safeAssignmentPage}
+                totalPages={assignmentTotalPages}
+                onPrevious={() => {
+                  setAssignmentPage((p) =>
+                    goToPreviousSubmissionPage(p, assignmentTotalPages)
+                  );
+                  scrollAdminListTop(assignmentsListRef);
+                }}
+                onNext={() => {
+                  setAssignmentPage((p) =>
+                    goToNextSubmissionPage(p, assignmentTotalPages)
+                  );
+                  scrollAdminListTop(assignmentsListRef);
+                }}
+              />
+            </div>
           </div>
         )}
         </div>
@@ -1422,6 +1546,8 @@ function DirectoryManagementPanel({
   query,
   onQueryChange,
   onPageChange,
+  listRef,
+  onScrollListTop,
   onDelete,
   onBulkDelete,
   onViewDetails,
@@ -1429,8 +1555,8 @@ function DirectoryManagementPanel({
   const isStudent = type === 'Students';
   const noun = isStudent ? 'student' : 'teacher';
   const hasSearch = Boolean(String(query || '').trim());
-  const showPagination = total > 0 && totalPages > 1;
   const rows = Array.isArray(data) ? data : [];
+  const pages = Math.max(1, Number(totalPages) || 1);
 
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState(() => new Set());
@@ -1575,61 +1701,46 @@ function DirectoryManagementPanel({
         </div>
       ) : null}
 
-      <DirectoryTable
-        type={type}
-        data={rows}
-        loading={loading}
-        total={total}
-        hasSearch={hasSearch}
-        selectionMode={selectionMode}
-        selectedIds={selectedIds}
-        allPageSelected={allPageSelected}
-        onActivateSelection={activateSelectionMode}
-        onToggleSelectAll={toggleSelectAllPage}
-        onToggleRow={toggleRowSelected}
-        onDelete={onDelete}
-        onViewDetails={onViewDetails}
-        onToast={showToast}
-      />
+      <div className="admin-list-panel" ref={listRef}>
+        <DirectoryTable
+          type={type}
+          data={rows}
+          loading={loading}
+          total={total}
+          hasSearch={hasSearch}
+          selectionMode={selectionMode}
+          selectedIds={selectedIds}
+          allPageSelected={allPageSelected}
+          onActivateSelection={activateSelectionMode}
+          onToggleSelectAll={toggleSelectAllPage}
+          onToggleRow={toggleRowSelected}
+          onDelete={onDelete}
+          onViewDetails={onViewDetails}
+          onToast={showToast}
+        />
 
-      {showPagination ? (
-        <div className="qc-submissions-pagination !border-0 !px-0">
-          <p className="qc-submissions-pagination__meta">
-            Showing {range.from}–{range.to} of {range.total}
-          </p>
-          <div className="qc-submissions-pagination__controls">
-            <button
-              type="button"
-              className="qc-btn qc-btn-ghost"
-              disabled={page <= 1 || loading || bulkBusy}
-              onClick={() =>
-                onPageChange((current) =>
-                  goToPreviousSubmissionPage(current, totalPages)
-                )
-              }
-              aria-label="Previous page"
-            >
-              <ChevronLeft size={14} aria-hidden="true" /> Previous
-            </button>
-            <span className="qc-submissions-pagination__page" aria-current="page">
-              {page} / {totalPages}
-            </span>
-            <button
-              type="button"
-              className="qc-btn qc-btn-ghost"
-              disabled={page >= totalPages || loading || bulkBusy}
-              onClick={() =>
-                onPageChange((current) =>
-                  goToNextSubmissionPage(current, totalPages)
-                )
-              }
-              aria-label="Next page"
-            >
-              Next <ChevronRight size={14} aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-      ) : null}
+        <AdminPagination
+          from={range?.from ?? 0}
+          to={range?.to ?? 0}
+          total={range?.total ?? total}
+          page={page}
+          totalPages={pages}
+          onPrevious={() => {
+            if (loading || bulkBusy) return;
+            onPageChange((current) =>
+              goToPreviousSubmissionPage(current, pages)
+            );
+            onScrollListTop?.();
+          }}
+          onNext={() => {
+            if (loading || bulkBusy) return;
+            onPageChange((current) =>
+              goToNextSubmissionPage(current, pages)
+            );
+            onScrollListTop?.();
+          }}
+        />
+      </div>
     </div>
   );
 }

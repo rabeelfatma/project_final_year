@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  STUDENT_STATUS_OPTIONS,
   assignmentMatchesStatusFilter,
   collectStudentAssignmentStatusIds,
   getActivityStatus,
@@ -7,6 +8,20 @@ import {
 } from "./studentStatusBadge";
 
 describe("studentStatusBadge mapping", () => {
+  it("omits In Progress and Completed from the status filter dropdown", () => {
+    const ids = STUDENT_STATUS_OPTIONS.map((option) => option.id);
+    expect(ids).toEqual([
+      "all",
+      "submitted",
+      "published",
+      "active",
+      "deactive",
+      "pending",
+    ]);
+    expect(ids).not.toContain("in_progress");
+    expect(ids).not.toContain("completed");
+  });
+
   it("marks active + pending for an open unsubmitted assignment", () => {
     const asgn = {
       startDate: new Date(Date.now() - 86_400_000).toISOString(),

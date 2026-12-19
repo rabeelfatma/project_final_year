@@ -1453,14 +1453,46 @@ input[type="time"]::-webkit-calendar-picker-indicator {
 
   padding: 1rem;
 
-  /* Neutral dark scrim only ? no blue/slate tint on the dashboard behind. */
-  background: rgba(0, 0, 0, 0.48);
+  /* Neutral dark scrim only — never blur the dashboard behind. */
+  background: rgba(0, 0, 0, 0.22) !important;
 
-  backdrop-filter: none;
+  backdrop-filter: none !important;
 
-  -webkit-backdrop-filter: none;
+  -webkit-backdrop-filter: none !important;
+
+  filter: none !important;
 
 }
+
+/* Notifications: light scrim, zero blur, dashboard stays opaque/sharp. */
+.qc-utility-overlay--notifications {
+  background: rgba(0, 0, 0, 0.18) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  filter: none !important;
+  opacity: 1 !important;
+}
+
+.qc-utility-overlay--notifications,
+.qc-utility-overlay--notifications *,
+body:has(.qc-utility-overlay--notifications) .qc-dashboard-frame,
+body:has(.qc-utility-overlay--notifications) .qc-dashboard-frame *,
+body:has(.qc-utility-overlay--notifications) .qc-dashboard-sidebar,
+body:has(.qc-utility-overlay--notifications) .qc-dashboard-main,
+body:has(.qc-utility-overlay--notifications) .qc-dashboard-content,
+body:has(.qc-utility-overlay--notifications) .qc-dashboard-frame > header {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  filter: none !important;
+}
+
+body:has(.qc-utility-overlay--notifications) .qc-dashboard-frame,
+body:has(.qc-utility-overlay--notifications) .qc-dashboard-sidebar,
+body:has(.qc-utility-overlay--notifications) .qc-dashboard-main,
+body:has(.qc-utility-overlay--notifications) .qc-dashboard-content {
+  opacity: 1 !important;
+}
+
 
 .qc-utility-panel {
 
@@ -1470,7 +1502,16 @@ input[type="time"]::-webkit-calendar-picker-indicator {
 
   max-height: min(80vh, 640px);
 
-  overflow: auto;
+  display: flex;
+
+  flex-direction: column;
+
+  /* Outer panel never scrolls — only .qc-notifications-list does. */
+  overflow: hidden !important;
+
+  overflow-x: hidden !important;
+
+  overflow-y: hidden !important;
 
   overscroll-behavior: contain;
 
@@ -1491,134 +1532,298 @@ input[type="time"]::-webkit-calendar-picker-indicator {
 
 }
 
-/* Notifications popup (shared Admin/Teacher/Student): border-only hover. */
-.qc-utility-panel .qc-filter-chip,
-.qc-utility-panel .qc-filter-chip--compact {
-  background: var(--bg);
-  color: var(--muted);
-  border-color: var(--border);
+/* Match dashboard sidebar dark chrome (not page --bg / blue-grey). */
+.qc-utility-panel--notifications {
+  background: var(--sidebar-bg) !important;
+  color: var(--sidebar-text) !important;
+  border: 1px solid var(--sidebar-border) !important;
+}
+
+/* Notifications popup (shared Admin/Teacher/Student): sidebar dark + border-only hover. */
+.qc-utility-panel--notifications .qc-filter-chip,
+.qc-utility-panel--notifications .qc-filter-chip--compact {
+  background: var(--sidebar-bg);
+  color: var(--sidebar-muted);
+  border-color: var(--sidebar-border);
   transition: border-color 0.2s ease;
 }
 
-.qc-utility-panel .qc-filter-chip:not(.is-active):hover,
-.qc-utility-panel .qc-filter-chip:not(.is-active):focus-visible {
+.qc-utility-panel--notifications .qc-filter-chip:not(.is-active):hover,
+.qc-utility-panel--notifications .qc-filter-chip:not(.is-active):focus-visible {
   border-color: var(--accent);
-  background: var(--bg);
-  color: var(--muted);
+  background: var(--sidebar-bg);
+  color: var(--sidebar-muted);
   box-shadow: none;
 }
 
-.qc-utility-panel .qc-filter-chip.is-active {
+.qc-utility-panel--notifications .qc-filter-chip.is-active {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--on-accent);
 }
 
-.qc-utility-panel .qc-filter-chip.is-active:hover,
-.qc-utility-panel .qc-filter-chip.is-active:focus-visible {
+.qc-utility-panel--notifications .qc-filter-chip.is-active:hover,
+.qc-utility-panel--notifications .qc-filter-chip.is-active:focus-visible {
   border-color: var(--accent);
   background: var(--accent);
   color: var(--on-accent);
   box-shadow: none;
 }
 
-.qc-utility-panel .qc-toolbar-select {
-  background: var(--bg) !important;
-  color: var(--text) !important;
-  border-color: var(--border) !important;
+.qc-utility-panel--notifications .qc-toolbar-select {
+  background: var(--sidebar-bg) !important;
+  color: var(--sidebar-text) !important;
+  border-color: var(--sidebar-border) !important;
   box-shadow: none !important;
   transition: border-color 0.2s ease !important;
 }
 
-.qc-utility-panel .qc-toolbar-select:hover,
-.qc-utility-panel .qc-toolbar-select:focus,
-.qc-utility-panel .qc-toolbar-select:focus-visible {
+.qc-utility-panel--notifications .qc-toolbar-select:hover,
+.qc-utility-panel--notifications .qc-toolbar-select:focus,
+.qc-utility-panel--notifications .qc-toolbar-select:focus-visible {
   border-color: var(--accent) !important;
-  background: var(--bg) !important;
-  color: var(--text) !important;
+  background: var(--sidebar-bg) !important;
+  color: var(--sidebar-text) !important;
   box-shadow: none !important;
 }
 
-.qc-utility-panel .qc-chat-toolbar-btn {
-  border: 1px solid var(--border);
+.qc-utility-panel--notifications .qc-chat-toolbar-btn {
+  border: 1px solid var(--sidebar-border);
   background: transparent;
+  color: var(--sidebar-muted);
   transition: border-color 0.2s ease;
 }
 
-.qc-utility-panel .qc-chat-toolbar-btn:hover:not(:disabled),
-.qc-utility-panel .qc-chat-toolbar-btn:focus-visible {
+.qc-utility-panel--notifications .qc-chat-toolbar-btn:hover:not(:disabled),
+.qc-utility-panel--notifications .qc-chat-toolbar-btn:focus-visible {
   border-color: var(--accent);
   background: transparent;
-  color: var(--muted);
+  color: var(--sidebar-muted);
   box-shadow: none;
 }
 
-.qc-utility-panel .qc-chat-toolbar-btn.accent {
+.qc-utility-panel--notifications .qc-chat-toolbar-btn.accent {
   color: var(--accent);
 }
 
-.qc-utility-panel .qc-chat-toolbar-btn.accent:hover:not(:disabled),
-.qc-utility-panel .qc-chat-toolbar-btn.accent:focus-visible {
+.qc-utility-panel--notifications .qc-chat-toolbar-btn.accent:hover:not(:disabled),
+.qc-utility-panel--notifications .qc-chat-toolbar-btn.accent:focus-visible {
   border-color: var(--accent);
   background: transparent;
   color: var(--accent);
 }
 
-.qc-utility-panel .qc-icon-btn {
-  background: var(--bg);
-  color: var(--muted);
-  border-color: var(--border);
+.qc-utility-panel--notifications .qc-icon-btn {
+  background: var(--sidebar-bg);
+  color: var(--sidebar-muted);
+  border-color: var(--sidebar-border);
   transition: border-color 0.2s ease;
 }
 
-.qc-utility-panel .qc-icon-btn:hover:not(:disabled),
-.qc-utility-panel .qc-icon-btn:focus-visible {
+.qc-utility-panel--notifications .qc-icon-btn:hover:not(:disabled),
+.qc-utility-panel--notifications .qc-icon-btn:focus-visible {
   border-color: var(--accent);
-  background: var(--bg);
-  color: var(--muted);
+  background: var(--sidebar-bg);
+  color: var(--sidebar-muted);
   box-shadow: none;
 }
 
-.qc-utility-panel .qc-overflow-trigger {
-  background: var(--bg);
-  color: var(--muted);
-  border-color: var(--border);
-  transition: border-color 0.2s ease;
-}
-
-.qc-utility-panel .qc-overflow-trigger:hover:not(:disabled),
-.qc-utility-panel .qc-overflow-trigger:focus-visible {
-  border-color: var(--accent);
-  background: var(--bg);
-  color: var(--muted);
+.qc-utility-panel--notifications .qc-overflow-trigger {
+  background: var(--sidebar-bg) !important;
+  color: var(--sidebar-muted);
+  border: 1px solid var(--sidebar-border);
+  border-color: var(--sidebar-border);
   box-shadow: none;
+  transition: color 0.15s ease, border-color 0.15s ease;
 }
 
-.qc-utility-panel .qc-notification-card {
-  background: var(--bg);
-  border-color: var(--border);
-  transition: border-color 0.2s ease;
-}
-
-.qc-utility-panel .qc-notification-card:hover,
-.qc-utility-panel .qc-notification-card:focus-visible,
-.qc-utility-panel .qc-notification-card:focus-within {
-  border-color: var(--accent);
-  background: var(--bg);
-  box-shadow: none;
+.qc-utility-panel--notifications .qc-overflow-trigger:hover:not(:disabled),
+.qc-utility-panel--notifications .qc-overflow-trigger:focus-visible {
+  border-color: var(--accent) !important;
+  background: var(--sidebar-bg) !important;
+  color: var(--accent) !important;
+  box-shadow: none !important;
   outline: none;
 }
 
-.qc-utility-panel .qc-notification-card.is-unread {
-  background: var(--bg);
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+.qc-utility-panel--notifications .qc-notifications-header,
+.qc-utility-panel--notifications .qc-notifications-toolbar {
+  flex: 0 0 auto;
 }
 
-.qc-utility-panel .qc-notification-card.is-unread:hover,
-.qc-utility-panel .qc-notification-card.is-unread:focus-visible,
-.qc-utility-panel .qc-notification-card.is-unread:focus-within {
-  border-color: var(--accent);
-  background: var(--bg);
+.qc-utility-panel--notifications .qc-notifications-header p,
+.qc-utility-panel--notifications .qc-notification-card__body p,
+.qc-utility-panel--notifications .qc-notification-card__body .font-bold {
+  color: var(--sidebar-text);
+}
+
+.qc-utility-panel--notifications .theme-muted,
+.qc-utility-panel--notifications .qc-notification-card__time,
+.qc-utility-panel--notifications .qc-empty-panel {
+  color: var(--sidebar-muted) !important;
+}
+
+/* UNREAD | All types | Mark all read | ⋮ — one centered row */
+.qc-utility-panel--notifications .qc-notifications-toolbar {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.4rem;
+  width: 100%;
+  min-width: 0;
+}
+
+.qc-utility-panel--notifications .qc-notifications-toolbar .qc-filter-chip--compact {
+  flex: 0 0 auto;
+  min-height: 2.25rem;
+  height: 2.25rem;
+  box-sizing: border-box;
+}
+
+.qc-utility-panel--notifications .qc-notifications-toolbar .qc-toolbar-select {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 7rem;
+  min-height: 2.25rem !important;
+  height: 2.25rem;
+  box-sizing: border-box;
+}
+
+.qc-utility-panel--notifications .qc-notifications-toolbar__actions {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.qc-utility-panel--notifications .qc-notifications-mark-read.qc-chat-toolbar-btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  min-height: 2.25rem;
+  height: 2.25rem;
+  padding: 0 0.55rem;
+  font-size: 0.6875rem;
+  border: 1px solid var(--sidebar-border);
+  box-sizing: border-box;
+}
+
+.qc-utility-panel--notifications .qc-notifications-toolbar__menu.qc-overflow-menu,
+.qc-utility-panel--notifications .qc-notifications-toolbar__actions .qc-overflow-menu {
+  flex: 0 0 auto;
+  align-self: center;
+}
+
+.qc-utility-panel--notifications .qc-notifications-toolbar__actions .qc-overflow-trigger {
+  width: 2.25rem;
+  height: 2.25rem;
+  min-height: 2.25rem;
+  box-sizing: border-box;
+}
+
+@media (max-width: 380px) {
+  .qc-utility-panel--notifications .qc-notifications-toolbar {
+    flex-wrap: wrap;
+  }
+}
+
+.qc-utility-panel--notifications .qc-notifications-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  /* Fill remaining panel height only — no second max-height (that caused dual scroll). */
+  max-height: none;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  background: var(--sidebar-bg) !important;
+  /* Reserve gutter so the thumb never covers cards / ⋮ */
+  scrollbar-gutter: stable;
+  padding-right: 2px;
+  scrollbar-width: thin;
+  scrollbar-color: #64748b var(--sidebar-bg);
+}
+
+.qc-utility-panel--notifications .qc-notifications-list::-webkit-scrollbar {
+  width: 6px;
+  height: 0;
+}
+
+.qc-utility-panel--notifications .qc-notifications-list::-webkit-scrollbar-track {
+  background: var(--sidebar-bg);
+  border-radius: 999px;
+}
+
+.qc-utility-panel--notifications .qc-notifications-list::-webkit-scrollbar-thumb {
+  background: #64748b;
+  border-radius: 999px;
+}
+
+.qc-utility-panel--notifications .qc-notifications-list::-webkit-scrollbar-thumb:hover {
+  background: var(--accent, #1683F8);
+}
+
+.qc-utility-panel--notifications .qc-notification-card,
+.qc-utility-panel--notifications .qc-notification-card.is-unread {
+  position: relative;
+  align-items: flex-start;
+  /* Exact sidebar black — no grey/charcoal lift on unread or hover */
+  background: var(--sidebar-bg) !important;
+  border: 1px solid var(--sidebar-border);
+  border-color: var(--sidebar-border) !important;
+  color: var(--sidebar-text);
+  box-shadow: none !important;
+  transition: border-color 0.2s ease;
+  padding-right: 2.65rem;
+  margin-right: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+/* Accent border only — background stays sidebar dark */
+.qc-utility-panel--notifications .qc-notification-card:hover,
+.qc-utility-panel--notifications .qc-notification-card.is-unread:hover {
+  border-color: var(--accent) !important;
+  background: var(--sidebar-bg) !important;
+  box-shadow: none !important;
+}
+
+.qc-utility-panel--notifications .qc-notification-card:focus-visible,
+.qc-utility-panel--notifications .qc-notification-card.is-unread:focus-visible,
+.qc-utility-panel--notifications .qc-notification-card:focus-within,
+.qc-utility-panel--notifications .qc-notification-card.is-unread:focus-within {
+  border-color: var(--accent) !important;
+  background: var(--sidebar-bg) !important;
+  box-shadow: none !important;
+  outline: none;
+}
+
+.qc-utility-panel--notifications .qc-notification-card__menu {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  z-index: 1;
+  flex-shrink: 0;
+}
+
+.qc-utility-panel--notifications .qc-notification-card .qc-overflow-menu {
+  opacity: 1;
+}
+
+.qc-utility-panel--notifications .qc-notification-card__menu .qc-overflow-trigger {
+  background: var(--sidebar-bg) !important;
+  color: var(--sidebar-muted);
+  border-color: var(--sidebar-border);
+}
+
+.qc-utility-panel--notifications .qc-notification-card__menu .qc-overflow-trigger:hover:not(:disabled),
+.qc-utility-panel--notifications .qc-notification-card__menu .qc-overflow-trigger:focus-visible {
+  border-color: var(--accent) !important;
+  color: var(--accent) !important;
+  background: var(--sidebar-bg) !important;
+  box-shadow: none !important;
 }
 
 
@@ -4126,6 +4331,107 @@ button,
   background: var(--bg);
 }
 
+/* Split-screen auth — sticky left visual (57%) + centred form card (43%) */
+.qc-auth-shell--split {
+  padding: 0;
+  align-items: stretch;
+  justify-content: stretch;
+  width: 100%;
+  min-height: 100vh;
+  min-height: 100dvh;
+  height: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
+  background: var(--bg);
+}
+
+.auth-layout {
+  display: grid;
+  grid-template-columns: 1fr;
+  width: 100%;
+  min-height: 100vh;
+  min-height: 100dvh;
+  align-items: stretch;
+}
+
+.auth-visual {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  height: 260px;
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+  background: #05070d;
+  border-radius: 0;
+  border: 0;
+  box-shadow: none;
+}
+
+.auth-visual__image {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  object-fit: cover;
+  object-position: 50% 55%;
+}
+
+.auth-visual__overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(
+    0deg,
+    rgba(4, 7, 13, 0.88) 0%,
+    rgba(4, 7, 13, 0) 42%
+  );
+}
+
+.auth-visual__copy {
+  position: absolute;
+  left: 20px;
+  bottom: 20px;
+  z-index: 2;
+  margin: 0;
+  max-width: calc(100% - 40px);
+  color: #f8fafc;
+  pointer-events: none;
+}
+
+.auth-visual__brand {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: #f8fafc;
+}
+
+.auth-visual__text {
+  margin: 0.25rem 0 0;
+  font-size: 0.7rem;
+  line-height: 1.35;
+  color: rgba(248, 250, 252, 0.82);
+  max-width: 100%;
+}
+
+.qc-auth-split__panel {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 32px;
+  background: var(--bg);
+}
+
 .qc-auth-card {
   width: 100%;
   max-width: 28rem;
@@ -4142,6 +4448,470 @@ button,
   box-sizing: border-box;
   min-width: 0;
   overflow: visible;
+}
+
+.qc-auth-card--split {
+  width: 100%;
+  max-width: 27.5rem;
+  margin-inline: 0;
+  padding: 1.35rem 1.15rem 1.4rem;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
+  box-shadow:
+    0 12px 36px color-mix(in srgb, #000 28%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--accent) 8%, transparent);
+  backdrop-filter: blur(14px) saturate(1.05);
+  -webkit-backdrop-filter: blur(14px) saturate(1.05);
+  max-height: none;
+  overflow: visible;
+}
+
+.qc-auth-card--split .qc-auth-header {
+  text-align: center;
+  margin-bottom: 1rem;
+}
+
+.qc-auth-card--split .qc-auth-title {
+  font-size: 1.25rem;
+}
+
+.qc-auth-card--split .qc-auth-subtitle {
+  margin-top: 0.3rem;
+  font-size: 0.8rem;
+}
+
+.qc-auth-role-list {
+  display: grid;
+  gap: 1.05rem;
+  width: 100%;
+}
+
+.qc-auth-card--split .qc-auth-role-card,
+.qc-auth-card--split .qc-selectable-card {
+  padding: 1.3rem 1.05rem;
+  min-height: 5.95rem;
+}
+
+.qc-auth-card--split .qc-selectable-card__icon {
+  width: 2.75rem;
+  height: 2.75rem;
+}
+
+.qc-auth-card--split .qc-field {
+  min-height: 2.45rem;
+  margin-bottom: 0.55rem;
+  padding: 0.55rem 0.65rem;
+}
+
+.qc-auth-card--split .qc-btn {
+  min-height: 2.5rem;
+}
+
+.qc-auth-card--split .qc-auth-form--login {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.qc-auth-card--split .qc-auth-footer-note {
+  margin-top: 1.15rem;
+  margin-bottom: 0.15rem;
+  text-align: center;
+  color: var(--text-faint);
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  line-height: 1.45;
+}
+
+.qc-auth-recaptcha {
+  margin: 0.25rem 0 0.7rem;
+  min-height: 76px;
+}
+
+.qc-auth-recaptcha__widget {
+  transform-origin: left center;
+}
+
+.qc-auth-recaptcha__hint {
+  margin: 0 0 0.4rem;
+  font-size: 0.7rem;
+  color: var(--muted);
+}
+
+.qc-auth-recaptcha__hint--error {
+  color: #f87171;
+}
+
+.qc-auth-remember {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  user-select: none;
+}
+
+.qc-auth-remember input {
+  width: 0.95rem;
+  height: 0.95rem;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.qc-auth-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.85rem;
+  margin: 0.1rem 0 0.65rem;
+}
+
+.qc-auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  margin: 0.75rem 0 0.55rem;
+  color: var(--muted);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.qc-auth-divider::before,
+.qc-auth-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: color-mix(in srgb, var(--border) 90%, transparent);
+}
+
+.qc-auth-social-wrap {
+  width: 100%;
+}
+
+.qc-auth-social {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+}
+
+.qc-auth-social__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  width: 100%;
+  min-height: 2.55rem;
+  padding: 0.55rem 0.85rem;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  transition:
+    border-color 0.18s ease,
+    background-color 0.18s ease,
+    color 0.18s ease;
+}
+
+.qc-auth-social__btn:hover,
+.qc-auth-social__btn:focus-visible {
+  border-color: var(--accent);
+  outline: none;
+}
+
+.qc-auth-social__btn:disabled {
+  opacity: 0.7;
+  cursor: wait;
+}
+
+.qc-auth-social__btn svg {
+  width: 1.15rem;
+  height: 1.15rem;
+  flex-shrink: 0;
+}
+
+.qc-auth-social__short {
+  display: none;
+}
+
+.qc-auth-social__full {
+  display: inline;
+}
+
+.qc-auth-social__btn--google:hover,
+.qc-auth-social__btn--google:focus-visible {
+  border-color: #4285f4;
+}
+
+.qc-auth-change-role {
+  margin-top: 0.7rem;
+  margin-bottom: 0.1rem;
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  color: var(--text-faint);
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  transition: color 0.18s ease;
+}
+
+.qc-auth-change-role:hover {
+  color: var(--accent);
+}
+
+.qc-auth-signup-line {
+  margin: 0.7rem 0 0;
+  text-align: center;
+  color: var(--text-faint);
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+/* Forgot Password spacing inside split card */
+.qc-auth-card--split .qc-auth-forgot__title {
+  margin-bottom: 8px;
+}
+
+.qc-auth-card--split .qc-auth-forgot__desc {
+  margin-top: 0;
+  margin-bottom: 20px;
+}
+
+.qc-auth-card--split .qc-auth-forgot__label {
+  display: block;
+  margin: 0 0 0.35rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+}
+
+.qc-auth-card--split .qc-auth-forgot__field {
+  margin-bottom: 16px;
+}
+
+.qc-auth-card--split .qc-auth-forgot__submit {
+  margin-top: 0;
+}
+
+.qc-auth-card--split .qc-auth-forgot__back {
+  display: block;
+  width: 100%;
+  margin-top: 16px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: center;
+  color: var(--accent);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.qc-auth-card--split .qc-auth-forgot__back:hover {
+  text-decoration: underline;
+}
+
+@media (min-width: 900px) {
+  .qc-auth-shell--split {
+    height: auto;
+    min-height: 100vh;
+    min-height: 100dvh;
+    overflow-x: hidden;
+    overflow-y: auto;
+    background: var(--bg);
+  }
+
+  .auth-layout {
+    grid-template-columns: 1fr 1fr;
+    min-height: 100vh;
+    min-height: 100dvh;
+    align-items: stretch;
+    overflow: visible;
+  }
+
+  .auth-visual {
+    position: sticky;
+    top: 0;
+    width: 100%;
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    background: #05070d;
+  }
+
+  .auth-visual__image {
+    object-fit: cover;
+    object-position: 50% 50%;
+  }
+
+  .auth-visual__copy {
+    left: 40px;
+    bottom: 40px;
+    max-width: calc(100% - 80px);
+  }
+
+  .auth-visual__brand {
+    font-size: 1.45rem;
+  }
+
+  .auth-visual__text {
+    font-size: 0.875rem;
+  }
+
+  .qc-auth-split__panel {
+    min-height: 100vh;
+    min-height: 100dvh;
+    height: auto;
+    align-self: stretch;
+    overflow: visible;
+    padding: 32px;
+    align-items: center;
+    justify-content: center;
+    background: var(--bg);
+  }
+
+  .qc-auth-card--split {
+    max-width: 27.5rem;
+    width: 100%;
+    max-height: none;
+    overflow: visible;
+  }
+}
+
+@media (min-width: 1200px) {
+  .auth-layout {
+    grid-template-columns: minmax(0, 57fr) minmax(0, 43fr);
+  }
+}
+
+/*
+ * Signup registration: pin the left QuickCheck Hub image while the form scrolls.
+ * Shell overflow was collapsing/stealing the sticky visual on long university forms.
+ */
+@media (min-width: 900px) {
+  .qc-auth-shell--split-signup {
+    height: 100vh;
+    height: 100dvh;
+    min-height: 100vh;
+    min-height: 100dvh;
+    overflow: hidden;
+  }
+
+  .qc-auth-shell--split-signup .auth-layout {
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .qc-auth-shell--split-signup .auth-visual {
+    position: relative;
+    top: auto;
+    height: 100%;
+    min-height: 100%;
+    align-self: stretch;
+  }
+
+  .qc-auth-shell--split-signup .qc-auth-split__panel {
+    height: 100%;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    align-items: flex-start;
+    padding-top: 1.5rem;
+    padding-bottom: 1.5rem;
+  }
+
+  .qc-auth-shell--split-signup .qc-auth-card--split.qc-auth-card--signup-wide {
+    max-width: min(40rem, calc(100% - 0.5rem));
+    margin-block: 0.25rem auto;
+  }
+}
+
+/* Short laptop heights — compress vertical rhythm so the full form fits */
+@media (min-width: 900px) and (max-height: 860px) {
+  .qc-auth-card--split {
+    padding: 1.05rem 1.15rem 1.15rem;
+  }
+
+  .qc-auth-card--split .qc-auth-header {
+    margin-bottom: 0.75rem;
+  }
+
+  .qc-auth-card--split .qc-auth-title {
+    font-size: 1.15rem;
+  }
+
+  .qc-auth-card--split .qc-auth-role-card,
+  .qc-auth-card--split .qc-selectable-card {
+    padding: 1.15rem 1rem;
+    min-height: 5.55rem;
+  }
+
+  .qc-auth-role-list {
+    gap: 0.9rem;
+  }
+
+  .qc-auth-card--split .qc-field {
+    min-height: 2.3rem;
+    margin-bottom: 0.45rem;
+    padding: 0.5rem 0.65rem;
+  }
+
+  .qc-auth-card--split .qc-btn {
+    min-height: 2.4rem;
+  }
+
+  .qc-auth-divider {
+    margin: 0.55rem 0 0.45rem;
+  }
+
+  .qc-auth-social__btn {
+    min-height: 2.25rem;
+  }
+
+  .qc-auth-actions-row {
+    margin-bottom: 0.5rem;
+  }
+
+  .qc-auth-recaptcha {
+    margin: 0.15rem 0 0.55rem;
+    min-height: 72px;
+  }
+
+  .qc-auth-signup-line {
+    margin-top: 0.55rem;
+  }
+
+  .qc-auth-change-role {
+    margin-top: 0.55rem;
+  }
+
+  .qc-auth-split__panel {
+    padding: 0.75rem 1.15rem;
+  }
 }
 
 /* Role / selectable cards: dark surface + primary border (no washed blue fill) */
@@ -4649,9 +5419,9 @@ button,
   min-width: 0;
 }
 
-/* Signup: consistent vertical rhythm via flex gap (not stacked one-off margins).
- * Must beat `.qc-auth-card form { display: block }` specificity. */
-.qc-auth-card form.qc-auth-form--signup {
+/* Signup: consistent vertical rhythm via flex gap (not stacked one-off margins). */
+.qc-auth-card form.qc-auth-form--signup,
+.auth-form__body form.qc-auth-form--signup {
   display: flex;
   flex-direction: column;
   gap: 0.9375rem; /* 15px between form sections */
@@ -4661,16 +5431,20 @@ button,
   min-width: 0;
 }
 
-.qc-auth-card form.qc-auth-form--signup .qc-field {
+.qc-auth-card form.qc-auth-form--signup .qc-field,
+.auth-form__body form.qc-auth-form--signup .qc-field {
   margin-bottom: 0;
 }
 
-.qc-auth-card form.qc-auth-form--signup .qc-field-error-text {
+.qc-auth-card form.qc-auth-form--signup .qc-field-error-text,
+.auth-form__body form.qc-auth-form--signup .qc-field-error-text {
   margin: 0;
 }
 
 .qc-auth-card .qc-auth-password-hint,
-.qc-auth-card form.qc-auth-form--signup .qc-auth-password-hint {
+.qc-auth-card form.qc-auth-form--signup .qc-auth-password-hint,
+.auth-form__body .qc-auth-password-hint,
+.auth-form__body form.qc-auth-form--signup .qc-auth-password-hint {
   margin: 0;
   font-size: 0.6875rem;
   line-height: 1.35;
@@ -4679,7 +5453,8 @@ button,
   word-break: normal;
 }
 
-.qc-auth-card form.qc-auth-form--signup .qc-auth-role-fieldset {
+.qc-auth-card form.qc-auth-form--signup .qc-auth-role-fieldset,
+.auth-form__body form.qc-auth-form--signup .qc-auth-role-fieldset {
   margin: 0;
   padding: 0;
   border: 0;
@@ -4687,18 +5462,21 @@ button,
 }
 
 /* Extra air above CTA (~20px total with form gap). */
-.qc-auth-card form.qc-auth-form--signup > .qc-auth-submit {
+.qc-auth-card form.qc-auth-form--signup > .qc-auth-submit,
+.auth-form__body form.qc-auth-form--signup > .qc-auth-submit {
   margin-top: 0.3125rem;
 }
 
-/* Extra air below CTA before login link (~16â€“18px total with form gap). */
-.qc-auth-card form.qc-auth-form--signup > .qc-auth-footer-link {
+/* Extra air below CTA before login link. */
+.qc-auth-card form.qc-auth-form--signup > .qc-auth-footer-link,
+.auth-form__body form.qc-auth-form--signup > .qc-auth-footer-link {
   margin-top: 0.125rem;
   margin-bottom: 0;
 }
 
 /* Submit/actions share the same content-box width as .qc-field inputs. */
-.qc-auth-card .qc-auth-submit {
+.qc-auth-card .qc-auth-submit,
+.auth-form__body .qc-auth-submit {
   display: block;
   width: 100%;
   max-width: 100%;
@@ -4708,7 +5486,10 @@ button,
 
 .qc-auth-card .qc-auth-submit .qc-btn,
 .qc-auth-card .qc-btn.qc-btn-block,
-.qc-auth-card .qc-btn-block {
+.qc-auth-card .qc-btn-block,
+.auth-form__body .qc-auth-submit .qc-btn,
+.auth-form__body .qc-btn.qc-btn-block,
+.auth-form__body .qc-btn-block {
   display: flex;
   width: 100%;
   max-width: 100%;
@@ -4716,10 +5497,11 @@ button,
   min-width: 0;
 }
 
-.qc-auth-card .qc-auth-submit .qc-btn {
+.qc-auth-card .qc-auth-submit .qc-btn,
+.auth-form__body .qc-auth-submit .qc-btn {
   height: auto;
   min-height: 2.5rem;
-  padding: 0.875rem 1.25rem; /* 14px 20px â€” no fixed height overflow */
+  padding: 0.875rem 1.25rem;
 }
 
 @media (min-width: 640px) {
@@ -5379,15 +6161,15 @@ button.qc-field.qc-select-trigger {
 
 .qc-notification-card:hover,
 .qc-notification-card:focus-visible {
-  border-color: var(--accent);
+  border-color: var(--border);
   background: var(--qc-card-bg, var(--surface));
   box-shadow: none;
   outline: none;
 }
 
 .qc-notification-card.is-unread {
-  background: var(--qc-card-bg, var(--surface));
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: color-mix(in srgb, var(--text) 4%, var(--qc-card-bg, var(--surface)));
+  border-color: var(--border);
   box-shadow: none;
 }
 
@@ -6150,6 +6932,31 @@ button.qc-field.qc-select-trigger {
   inset: 0 !important;
   width: 100% !important;
   height: 100% !important;
+}
+
+/* Dashboard charts: titles/labels use normal (non-italic) font style. */
+.qc-admin-dashboard .qc-overview__panel .qc-section-title,
+.qc-admin-dashboard .qc-overview__panel > h3,
+.qc-admin-dashboard .qc-overview__panel > p,
+.qc-teacher-dashboard .qc-overview__panel > h3,
+.qc-teacher-dashboard .qc-overview__panel > p,
+.qc-student-dashboard .qc-performance-card > h2,
+.qc-student-dashboard .qc-performance-card > h3,
+.qc-dashboard-frame .qc-overview__panel .qc-section-title,
+.qc-dashboard-frame .qc-overview__panel > h2,
+.qc-dashboard-frame .qc-overview__panel > h3,
+.qc-dashboard-frame .qc-overview__panel > p,
+.qc-dashboard-frame .qc-performance-card > h2,
+.qc-dashboard-frame .qc-performance-card > h3,
+.qc-dashboard-frame .recharts-text,
+.qc-dashboard-frame .recharts-label,
+.qc-dashboard-frame .recharts-cartesian-axis-tick-value,
+.qc-dashboard-frame .recharts-legend-item-text,
+.qc-dashboard-frame .recharts-default-legend,
+.qc-dashboard-frame .recharts-pie-label-text,
+.qc-dashboard-frame .recharts-tooltip-label,
+.qc-dashboard-frame .recharts-tooltip-item {
+  font-style: normal !important;
 }
 
 .qc-overview__list,
@@ -9555,6 +10362,104 @@ button.qc-detection-report__passage-card .qc-detection-report__flagged-head {
   color: var(--muted);
 }
 
+.qc-settings-login-methods {
+  margin-top: 0.85rem;
+}
+
+.qc-settings-login-methods__flash {
+  margin: 0.65rem 0 0;
+  padding: 0.65rem 0.75rem;
+  border-radius: var(--radius);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+.qc-settings-login-methods__flash.is-success {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  color: var(--text);
+}
+
+.qc-settings-login-methods__flash.is-error {
+  background: color-mix(in srgb, #ef4444 12%, transparent);
+  border: 1px solid color-mix(in srgb, #ef4444 35%, transparent);
+  color: var(--text);
+}
+
+.qc-login-method {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  padding: 0.15rem 0;
+}
+
+.qc-login-method__copy {
+  min-width: 0;
+}
+
+.qc-login-method__name {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.qc-login-method__meta {
+  margin: 0.2rem 0 0;
+  font-size: 0.75rem;
+  color: var(--text-faint);
+  word-break: break-word;
+}
+
+.qc-login-method__badge {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.5rem;
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.qc-login-method__badge.is-active,
+.qc-login-method__badge.is-connected {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.qc-login-method__badge.is-idle {
+  color: var(--text-faint);
+}
+
+.qc-login-method__actions {
+  margin-top: 0.85rem;
+}
+
+.qc-login-method__stepup {
+  display: grid;
+  gap: 0.55rem;
+  max-width: 28rem;
+}
+
+.qc-login-method__label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--text-faint);
+}
+
+.qc-login-method__stepup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.15rem;
+}
+
 .qc-settings-divider {
   height: 1px;
   background: var(--border);
@@ -11061,8 +11966,10 @@ input.qc-check[type="checkbox"]:disabled,
   text-transform: uppercase;
 }
 
-.qc-review-modal__sublabel.is-strength { color: #34d399; }
-.qc-review-modal__sublabel.is-improve { color: #fbbf24; }
+.qc-review-modal__sublabel.is-strength,
+.qc-review-modal__sublabel.is-improve {
+  color: var(--accent, #1683F8);
+}
 
 .qc-review-modal__bullets {
   margin: 0;
@@ -11883,7 +12790,7 @@ input.qc-check[type="checkbox"]:disabled,
 .qc-checked-result-card__metrics-row {
   grid-area: metrics;
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.35fr);
   column-gap: 12px;
   align-items: start;
   width: 100%;
@@ -12002,9 +12909,10 @@ input.qc-check[type="checkbox"]:disabled,
 .qc-checked-result-card__report-link {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  justify-content: flex-start;
+  gap: 6px;
   margin-top: 2px;
-  margin-left: 24px;
+  margin-left: 0;
   padding: 0;
   border: 0;
   background: transparent;
@@ -12012,6 +12920,8 @@ input.qc-check[type="checkbox"]:disabled,
   font-size: 11px;
   font-weight: 600;
   line-height: 1.2;
+  white-space: nowrap;
+  text-align: left;
   cursor: pointer;
   width: fit-content;
   align-self: flex-start;
@@ -12073,7 +12983,7 @@ input.qc-check[type="checkbox"]:disabled,
 
   .qc-checked-result-card__metrics-row {
     grid-area: metrics;
-    grid-template-columns: 1fr 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.35fr);
   }
 }
 
@@ -13431,10 +14341,10 @@ input.qc-check[type="checkbox"]:disabled,
 /* Wide (>= 860px): single compact row ? covers 1280px with sidebar */
 @container asgn-box (min-width: 860px) {
   .qc-asgn-box__grid {
-    /* status fixed at 164px so Question/Submitted columns share the same edges on every card */
-    grid-template-columns: 40px minmax(185px, 1.1fr) minmax(200px, 1.4fr) minmax(200px, 1.4fr) 164px 32px;
+    /* title absorbs spare width; status is max-content so Submit sits next to Submitted File */
+    grid-template-columns: 40px minmax(160px, 1.5fr) minmax(140px, 1fr) minmax(140px, 1fr) max-content 32px;
     grid-template-areas: "icon title qfile sfile status menu";
-    column-gap: 12px;
+    column-gap: 10px;
     row-gap: 0;
     align-items: center;
     min-height: 56px;
@@ -13586,6 +14496,20 @@ input.qc-check[type="checkbox"]:disabled,
   border-color: var(--border);
 }
 
+/* Notifications must match sidebar dark — beat generic panel --bg override. */
+.qc-utility-panel.qc-utility-panel--notifications {
+  background: var(--sidebar-bg) !important;
+  color: var(--sidebar-text) !important;
+  border-color: var(--sidebar-border) !important;
+}
+
+/* Reinforce: notifications shell never scrolls itself */
+.qc-utility-panel {
+  overflow: hidden !important;
+  overflow-x: hidden !important;
+  overflow-y: hidden !important;
+}
+
 .ai-chat-sidebar,
 .message-conversation-list,
 .message-composer,
@@ -13625,9 +14549,47 @@ input.qc-check[type="checkbox"]:disabled,
 }
 
 .qc-utility-panel .qc-notification-card,
+.qc-utility-panel .qc-notifications-list,
 .qc-utility-panel .qc-search-field,
 .qc-utility-panel .settings-row {
-  background: var(--bg);
+  background: var(--bg) !important;
+}
+
+.qc-utility-panel--notifications .qc-notification-card,
+.qc-utility-panel--notifications .qc-notification-card.is-unread,
+.qc-utility-panel--notifications .qc-notifications-list,
+.qc-utility-panel--notifications .qc-search-field,
+.qc-utility-panel--notifications .settings-row {
+  background: var(--sidebar-bg) !important;
+  color: var(--sidebar-text);
+}
+
+.qc-utility-panel--notifications .qc-notification-card,
+.qc-utility-panel--notifications .qc-notification-card.is-unread {
+  border-color: var(--sidebar-border) !important;
+}
+
+.qc-utility-panel--notifications .qc-notification-card:hover,
+.qc-utility-panel--notifications .qc-notification-card.is-unread:hover,
+.qc-utility-panel--notifications .qc-notification-card:focus-visible,
+.qc-utility-panel--notifications .qc-notification-card.is-unread:focus-visible,
+.qc-utility-panel--notifications .qc-notification-card:focus-within,
+.qc-utility-panel--notifications .qc-notification-card.is-unread:focus-within {
+  border-color: var(--accent) !important;
+  background: var(--sidebar-bg) !important;
+}
+
+.qc-utility-panel--notifications .qc-notification-card__menu .qc-overflow-trigger {
+  background: var(--sidebar-bg) !important;
+  color: var(--sidebar-muted) !important;
+  border-color: var(--sidebar-border) !important;
+}
+
+.qc-utility-panel--notifications .qc-notification-card__menu .qc-overflow-trigger:hover:not(:disabled),
+.qc-utility-panel--notifications .qc-notification-card__menu .qc-overflow-trigger:focus-visible {
+  border-color: var(--accent) !important;
+  color: var(--accent) !important;
+  background: var(--sidebar-bg) !important;
 }
 
 .settings-row {

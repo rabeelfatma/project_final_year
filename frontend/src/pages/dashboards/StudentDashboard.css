@@ -11,3 +11,214 @@
   box-shadow: none !important;
   cursor: default;
 }
+
+/*
+ * List panels: cards at top, pagination pinned to the bottom of the wrapper
+ * (margin-top: auto) even when only a few records are present.
+ */
+.qc-student-dashboard .student-list-panel {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  min-height: calc(100dvh - 16rem);
+}
+
+.qc-student-dashboard .qc-overview .student-list-panel {
+  min-height: calc(100dvh - 22rem);
+}
+
+.qc-student-dashboard .qc-student-assignments .student-list-panel {
+  min-height: calc(100dvh - 20rem);
+}
+
+/* Student list pagination — mirrors TeacherPagination look with student-only classes. */
+.qc-student-dashboard .student-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: auto;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.qc-student-dashboard .student-pagination__meta,
+.qc-student-dashboard .student-pagination__page {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.qc-student-dashboard .student-pagination__controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.qc-student-dashboard .student-pagination__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 32px;
+  padding: 0 12px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+  cursor: default;
+  transition: border-color 0.2s ease;
+  box-shadow: none;
+}
+
+.qc-student-dashboard .student-pagination__btn:hover:not(:disabled) {
+  border-color: var(--accent, #1683F8);
+  background: transparent;
+  color: var(--text);
+  box-shadow: none;
+}
+
+.qc-student-dashboard .student-pagination__btn:focus-visible:not(:disabled) {
+  outline: 2px solid var(--accent, #1683F8);
+  outline-offset: 2px;
+}
+
+.qc-student-dashboard .student-pagination__btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+  pointer-events: none;
+}
+
+/*
+ * Checked Results only: same list+footer placement as My Assignments.
+ * No min-height stretch; footer sits directly under the last card.
+ */
+.qc-student-dashboard .qc-checked-results-list.qc-asgn-box-list {
+  min-height: 0;
+}
+
+.qc-student-dashboard .qc-checked-results-list.qc-asgn-box-list > .student-pagination {
+  margin-top: 0;
+}
+
+/*
+ * View Result popup: dedicated sv-modal / sv-box hover (border colour only).
+ * Nested sv-box wins via :not(:has(.sv-box:hover)).
+ */
+.sv-modal .sv-box {
+  border: 1px solid var(--border);
+  box-sizing: border-box;
+  cursor: default;
+  transition: border-color 0.2s ease;
+}
+
+/* AI Feedback: same neutral bg/border as Schedule / Results Overview */
+.sv-modal .qc-student-detail-modal__section--ai,
+.sv-modal .sv-box.qc-student-detail-modal__section--ai {
+  background: var(--surface-2);
+  border-color: var(--border);
+}
+
+.sv-modal:hover {
+  border-color: var(--border) !important;
+}
+
+.sv-modal .qc-student-detail-modal__header:hover {
+  border-bottom-color: var(--border) !important;
+}
+
+.sv-modal .sv-box:hover:not(:has(.sv-box:hover)) {
+  border-color: var(--accent, #1683F8) !important;
+  box-shadow: none !important;
+  transform: none !important;
+  filter: none !important;
+  cursor: default;
+}
+
+/* View Result: transparent overlay like detection report popups */
+.qc-student-dashboard .qc-student-detail-overlay--view-result {
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  filter: none !important;
+}
+
+/* View Result header: title | Published + Download/Print/Share + X */
+.qc-student-dashboard .qc-student-view-result-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem 0.85rem;
+  padding-right: 0;
+}
+
+.qc-student-dashboard .qc-student-view-result-header .qc-student-detail-modal__title {
+  flex: 1 1 10rem;
+  min-width: 0;
+  margin: 0;
+  padding-right: 0;
+}
+
+.qc-student-dashboard .qc-student-view-result-header__actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.qc-student-dashboard
+  .qc-student-view-result-header__actions
+  .qc-detection-report__action-btn.qc-btn-secondary {
+  cursor: default;
+  transition: border-color 0.2s ease;
+}
+
+.qc-student-dashboard
+  .qc-student-view-result-header__actions
+  .qc-detection-report__action-btn.qc-btn-secondary:hover:not(:disabled) {
+  border-color: var(--accent, #1683F8) !important;
+  background: transparent !important;
+  color: inherit !important;
+  box-shadow: none !important;
+  filter: none !important;
+  transform: none !important;
+}
+
+/* Checked Results: report links one line, icon beside text */
+.qc-student-dashboard .qc-checked-result-card__report-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 0;
+  white-space: nowrap;
+  text-align: left;
+  justify-content: flex-start;
+}
+
+.qc-student-dashboard .qc-checked-result-card__metrics-row {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.35fr);
+}
+
+/*
+ * My Assignments / Recent: keep Submit + badges flush after Submitted File
+ * (no reserved empty status track; shrinks when Submit is hidden).
+ */
+@container asgn-box (min-width: 860px) {
+  .qc-asgn-box:not(.qc-checked-result-card) .qc-asgn-box__status {
+    align-items: flex-start;
+  }
+
+  .qc-asgn-box:not(.qc-checked-result-card) .qc-asgn-box__badges {
+    justify-content: flex-start;
+  }
+}

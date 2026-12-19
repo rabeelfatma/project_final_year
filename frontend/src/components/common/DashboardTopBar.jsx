@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import api from "../../utils/api";
 import { getApiOrigin } from "../../utils/apiBase";
+import { getAuthToken } from "../../utils/authToken";
 import {
   getInAppNotificationsEnabled,
   IN_APP_NOTIFICATIONS_EVENT,
@@ -71,7 +72,7 @@ function NotificationsPanel({
 
   return createPortal(
     <div
-      className="qc-utility-overlay"
+      className="qc-utility-overlay qc-utility-overlay--notifications"
       role="presentation"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
@@ -79,7 +80,7 @@ function NotificationsPanel({
     >
       <div
         ref={panelRef}
-        className="qc-utility-panel"
+        className="qc-utility-panel qc-utility-panel--notifications"
         role="dialog"
         aria-modal="true"
         aria-label="Notifications"
@@ -87,7 +88,7 @@ function NotificationsPanel({
         id="qc-notifications-panel"
       >
         <div
-          className="flex items-center justify-between border-b pb-3 mb-3 gap-2"
+          className="qc-notifications-header flex items-center justify-between border-b pb-3 mb-3 gap-2"
           style={{ borderColor: "var(--border)" }}
         >
           <div>
@@ -130,33 +131,36 @@ function NotificationsPanel({
                 </option>
               ))}
             </select>
-            <button
-              type="button"
-              className="qc-chat-toolbar-btn accent"
-              onClick={onMarkAllRead}
-              disabled={status !== "ready"}
-            >
-              <CheckCheck size={13} aria-hidden="true" />
-              Mark all read
-            </button>
-            <OverflowMenu
-              label="Notification actions"
-              disabled={!notifications.length}
-              items={[
-                {
-                  id: "clear-all",
-                  label: "Clear all",
-                  danger: true,
-                  icon: <Trash2 size={14} />,
-                  disabled: !notifications.length,
-                  onSelect: onClearAll,
-                },
-              ]}
-            />
+            <div className="qc-notifications-toolbar__actions">
+              <button
+                type="button"
+                className="qc-chat-toolbar-btn accent qc-notifications-mark-read"
+                onClick={onMarkAllRead}
+                disabled={status !== "ready"}
+              >
+                <CheckCheck size={13} aria-hidden="true" />
+                Mark all read
+              </button>
+              <OverflowMenu
+                className="qc-notifications-toolbar__menu"
+                label="Notification actions"
+                disabled={!notifications.length}
+                items={[
+                  {
+                    id: "clear-all",
+                    label: "Clear all",
+                    danger: true,
+                    icon: <Trash2 size={14} />,
+                    disabled: !notifications.length,
+                    onSelect: onClearAll,
+                  },
+                ]}
+              />
+            </div>
           </div>
         )}
 
-        <div className="max-h-[min(24rem,55vh)] overflow-y-auto space-y-2">
+        <div className="qc-notifications-list">
           {!enabled && (
             <p className="qc-empty-panel px-2">
               The notification centre is turned off in Settings. Turn it on to
@@ -210,18 +214,20 @@ function NotificationsPanel({
                       : ""}
                   </p>
                 </button>
-                <OverflowMenu
-                  label={`Actions for ${item.title || "notification"}`}
-                  items={[
-                    {
-                      id: `delete-${item._id}`,
-                      label: "Delete",
-                      danger: true,
-                      icon: <Trash2 size={14} />,
-                      onSelect: () => onDelete(item._id),
-                    },
-                  ]}
-                />
+                <div className="qc-notification-card__menu">
+                  <OverflowMenu
+                    label={`Actions for ${item.title || "notification"}`}
+                    items={[
+                      {
+                        id: `delete-${item._id}`,
+                        label: "Delete",
+                        danger: true,
+                        icon: <Trash2 size={14} />,
+                        onSelect: () => onDelete(item._id),
+                      },
+                    ]}
+                  />
+                </div>
               </div>
             ))}
         </div>
@@ -258,7 +264,7 @@ export default function DashboardTopBar({
   const menuRef = useRef(null);
   const notificationPanelRef = useRef(null);
   const previousUnread = useRef(null);
-  const token = localStorage.getItem("token");
+  const token = getAuthToken();
 
   const loadProfile = async () => {
     try {

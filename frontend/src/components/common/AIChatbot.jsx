@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import api from "../../utils/api";
 import { getApiOrigin } from "../../utils/apiBase";
+import { getAuthToken } from "../../utils/authToken";
 import { buildArtifactDownloadRequest } from "../../utils/artifactDownloadUrl";
 import OverflowMenu from "../ui/OverflowMenu";
 import SearchField from "../ui/SearchField";
@@ -84,7 +85,7 @@ export default function AIChatbot({ role, showTrigger = true }) {
   useEffect(() => {
     let cancelled = false;
     const loadServerChats = async () => {
-      if (!localStorage.getItem("token")) {
+      if (!getAuthToken()) {
         setServerReady(true);
         return;
       }
@@ -125,7 +126,7 @@ export default function AIChatbot({ role, showTrigger = true }) {
   // Persist the active conversation after every message/chat update. The API
   // scopes every write to the authenticated user and their own role.
   useEffect(() => {
-    if (!serverReady || !activeChatId || !localStorage.getItem("token")) return;
+    if (!serverReady || !activeChatId || !getAuthToken()) return;
     const chat = conversations.find((item) => item.id === activeChatId);
     if (!chat) return;
     const timer = setTimeout(() => {
@@ -168,7 +169,7 @@ export default function AIChatbot({ role, showTrigger = true }) {
     if (nextTitle == null) return;
     const title = String(nextTitle).trim().slice(0, 120) || "New chat";
     try {
-      if (localStorage.getItem("token")) {
+      if (getAuthToken()) {
         await api.patch(`/ai-chats/${encodeURIComponent(chat.id)}/meta`, { title });
       }
       setConversations((previous) =>
@@ -184,7 +185,7 @@ export default function AIChatbot({ role, showTrigger = true }) {
   const togglePinChat = async (chat) => {
     const pinned = !chat.pinned;
     try {
-      if (localStorage.getItem("token")) {
+      if (getAuthToken()) {
         await api.patch(`/ai-chats/${encodeURIComponent(chat.id)}/meta`, { pinned });
       }
       setConversations((previous) =>
@@ -212,7 +213,7 @@ export default function AIChatbot({ role, showTrigger = true }) {
   const deleteChat = async (id) => {
     if (!window.confirm("Delete this chat?")) return;
     try {
-      if (localStorage.getItem("token")) await api.delete(`/ai-chats/${encodeURIComponent(id)}`);
+      if (getAuthToken()) await api.delete(`/ai-chats/${encodeURIComponent(id)}`);
     } catch (error) {
       // A locally cached chat may not have been migrated to the server yet.
       if (error.response?.status !== 404) console.error("Could not delete database chat:", error.response?.data || error.message);
@@ -243,7 +244,7 @@ export default function AIChatbot({ role, showTrigger = true }) {
     if (!selectedVisibleIds.length) return;
     if (!window.confirm(`Delete ${selectedVisibleIds.length} selected chat${selectedVisibleIds.length === 1 ? "" : "s"}?`)) return;
     try {
-      if (localStorage.getItem("token")) await api.post("/ai-chats/bulk-delete", { ids: selectedVisibleIds });
+      if (getAuthToken()) await api.post("/ai-chats/bulk-delete", { ids: selectedVisibleIds });
     } catch (error) {
       console.error("Could not delete selected database chats:", error.response?.data || error.message);
       alert("Some chats could not be deleted from the database. Please refresh and try again.");
@@ -262,7 +263,7 @@ export default function AIChatbot({ role, showTrigger = true }) {
     const request = buildArtifactDownloadRequest(
       artifact?.downloadUrl,
       getApiOrigin(),
-      localStorage.getItem("token")
+      getAuthToken()
     );
     if (!request) return alert("Generated file download failed.");
     const response = await fetch(request.url, { headers: request.headers });

@@ -7,10 +7,8 @@ import { studentActivityState } from "./studentAssignmentActivity";
 
 export const STUDENT_STATUS_OPTIONS = [
   { id: "all", label: "All statuses" },
-  { id: "completed", label: "Completed" },
   { id: "submitted", label: "Submitted" },
   { id: "published", label: "Published" },
-  { id: "in_progress", label: "In progress" },
   { id: "active", label: "Active" },
   { id: "deactive", label: "Deactive" },
   { id: "pending", label: "Pending" },

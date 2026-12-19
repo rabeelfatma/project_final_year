@@ -4,6 +4,7 @@ import { Camera, ChevronDown, Eye, EyeOff, Plus, Trash2, UserCircle } from "luci
 import InputFieldBase from "../../components/ui/InputField";
 import Button from "../../components/ui/Button";
 import Alert from "../../components/ui/Alert";
+import AuthSplitLayout from "../../components/auth/AuthSplitLayout";
 import "../../styles/borderOnlyHover.css";
 
 /** Auth signup fields: border-only hover via .auth-field */
@@ -45,6 +46,11 @@ import {
   validateProfilePictureFile,
   validateProfilePictureFileDeep,
 } from "../../utils/deferredProfilePicture";
+import {
+  clearGoogleRegistrationSession,
+  readGoogleRegistrationPrefill,
+  readGoogleRegistrationTicket,
+} from "../../utils/googleRegistrationTicket";
 
 function normalizeSignupRole(value) {
   const role = String(value || "").trim().toLowerCase();
@@ -491,6 +497,26 @@ export default function PublicSignup() {
   const [profilePictureFile, setProfilePictureFile] = useState(null);
   const [profilePicturePreview, setProfilePicturePreview] = useState("");
   const [profilePictureError, setProfilePictureError] = useState("");
+  const [googleTicket, setGoogleTicket] = useState(() =>
+    readGoogleRegistrationTicket()
+  );
+  const [googleEmailVerifiedOnCreate, setGoogleEmailVerifiedOnCreate] =
+    useState(false);
+  const googleSignup = Boolean(googleTicket);
+
+  // Prefill verified Google name/email once (server-verified via registration ticket).
+  useEffect(() => {
+    const ticket = readGoogleRegistrationTicket();
+    if (!ticket) return;
+    setGoogleTicket(ticket);
+    const prefill =
+      location.state?.googlePrefill || readGoogleRegistrationPrefill();
+    setForm((prev) => ({
+      ...prev,
+      name: String(prefill?.name || prev.name || "").trim() || prev.name,
+      email: String(prefill?.email || prev.email || "").trim() || prev.email,
+    }));
+  }, [location.state]);
 
   useEffect(() => {
     if (!profilePictureFile) {
@@ -574,6 +600,11 @@ export default function PublicSignup() {
 
   const handleChange = (e) => {
     const { name, value } = e.target;
+
+    // Google-verified identity fields stay locked on the registration form.
+    if (googleSignup && (name === "email" || name === "name")) {
+      return;
+    }
 
     if (name === "universityOption") {
       setForm((prev) => ({
@@ -676,13 +707,27 @@ export default function PublicSignup() {
     }
     const emailMessage = emailValidationMessage(form.email);
     if (emailMessage) next.email = emailMessage;
-    const passwordMessage = passwordValidationMessage(form.password);
-    if (passwordMessage) next.password = passwordMessage;
-    const confirmMessage = confirmPasswordMessage(
-      form.password,
-      form.confirmPassword
-    );
-    if (confirmMessage) next.confirmPassword = confirmMessage;
+    if (googleSignup) {
+      // Password optional when registering via verified Google identity.
+      const hasPassword = String(form.password || "").trim() !== "";
+      if (hasPassword) {
+        const passwordMessage = passwordValidationMessage(form.password);
+        if (passwordMessage) next.password = passwordMessage;
+        const confirmMessage = confirmPasswordMessage(
+          form.password,
+          form.confirmPassword
+        );
+        if (confirmMessage) next.confirmPassword = confirmMessage;
+      }
+    } else {
+      const passwordMessage = passwordValidationMessage(form.password);
+      if (passwordMessage) next.password = passwordMessage;
+      const confirmMessage = confirmPasswordMessage(
+        form.password,
+        form.confirmPassword
+      );
+      if (confirmMessage) next.confirmPassword = confirmMessage;
+    }
     if (activeRole !== "teacher" && activeRole !== "student") {
       next.role = "Select Teacher or Student from the login screen.";
     }
@@ -767,6 +812,9 @@ export default function PublicSignup() {
           payload.accountId = lockedAccountId || reapplication.accountId;
         }
       }
+      if (!reapplyMode && googleTicket) {
+        payload.googleRegistrationTicket = googleTicket;
+      }
 
       const res = await fetch(`${getApiBaseUrl()}${endpoint}`, {
         method: "POST",
@@ -793,10 +841,19 @@ export default function PublicSignup() {
       created = true;
       const submitted = form.email.trim();
       setSubmittedEmail(submitted);
-      setEmailSent(data.verificationEmailSent !== false);
+      setEmailSent(data.verificationEmailSent === true);
+      setGoogleEmailVerifiedOnCreate(
+        data.emailVerified === true ||
+          data.code === "GOOGLE_REGISTRATION_PENDING_APPROVAL" ||
+          data.status === "pending_approval"
+      );
       setMsg("");
       if (profilePictureFile) {
         await stashDeferredProfilePicture(submitted, profilePictureFile);
+      }
+      if (googleTicket) {
+        clearGoogleRegistrationSession();
+        setGoogleTicket("");
       }
 
       if (reapplyMode) {
@@ -835,10 +892,21 @@ export default function PublicSignup() {
     return <Navigate to="/login" replace />;
   }
 
+  const mediaSubtitle = googleSignup
+    ? activeRole === "teacher"
+      ? "Teacher registration — complete university details after Google."
+      : "Student registration — complete university details after Google."
+    : activeRole === "teacher"
+      ? "Teacher access — secure email and password sign-in."
+      : "Student access — secure email and password sign-in.";
+
   return (
-    <div className="qc-auth-shell qc-auth-shell--signup">
-      <div className="qc-auth-card qc-auth-card--signup-wide">
-        <div className="text-center mb-3">
+    <AuthSplitLayout
+      variant="signup"
+      mediaTitle="QuickCheck Hub"
+      mediaSubtitle={mediaSubtitle}
+    >
+        <div className="qc-auth-header">
           <p className="qc-auth-brand">QuickCheck Hub</p>
           <h1 className="qc-auth-title">
             {reapplyMode
@@ -852,6 +920,8 @@ export default function PublicSignup() {
               ? "Correct your information and request approval again"
               : showBlockingStatusPanel
                 ? "Review your registration status"
+                : googleSignup
+                ? "Complete university fields, then wait for Admin approval"
                 : "Verify your email, then wait for Admin approval"}
           </p>
         </div>
@@ -902,7 +972,14 @@ export default function PublicSignup() {
             <p className="text-sm text-[var(--text)] text-center font-semibold">
               Account created successfully.
             </p>
-            {emailSent ? (
+            {googleEmailVerifiedOnCreate ? (
+              <p className="text-sm text-[var(--text-faint)] text-center">
+                Your Google email{" "}
+                <span className="text-sky-400 break-words">{submittedEmail}</span>{" "}
+                is verified. Wait for Admin approval before signing in with
+                Google.
+              </p>
+            ) : emailSent ? (
               <p className="text-sm text-[var(--text-faint)] text-center">
                 Verify your email at{" "}
                 <span className="text-sky-400 break-words">{submittedEmail}</span>
@@ -917,17 +994,19 @@ export default function PublicSignup() {
                 contact an administrator.
               </p>
             )}
-            <Button
-              text="Resend Verification Email"
-              type="button"
-              className="auth-field"
-              onClick={() =>
-                navigate(
-                  `/verify-email?email=${encodeURIComponent(submittedEmail)}`
-                )
-              }
-              aria-label="Resend verification email"
-            />
+            {!googleEmailVerifiedOnCreate && (
+              <Button
+                text="Resend Verification Email"
+                type="button"
+                className="auth-field"
+                onClick={() =>
+                  navigate(
+                    `/verify-email?email=${encodeURIComponent(submittedEmail)}`
+                  )
+                }
+                aria-label="Resend verification email"
+              />
+            )}
             <Button
               text="Back to Login"
               type="button"
@@ -1138,6 +1217,8 @@ export default function PublicSignup() {
                     value={form.name}
                     onChange={handleChange}
                     autoComplete="name"
+                    readOnly={googleSignup}
+                    aria-readonly={googleSignup ? "true" : undefined}
                   />
                   {fieldErrors.name && (
                     <p className="qc-field-error-text" role="alert">
@@ -1157,7 +1238,14 @@ export default function PublicSignup() {
                     value={form.email}
                     onChange={handleChange}
                     autoComplete="email"
+                    readOnly={googleSignup}
+                    aria-readonly={googleSignup ? "true" : undefined}
                   />
+                  {googleSignup && (
+                    <p className="text-[11px] text-[var(--text-faint)] mt-1">
+                      Verified with Google — email cannot be changed here.
+                    </p>
+                  )}
                   {fieldErrors.email && (
                     <p className="qc-field-error-text" role="alert">
                       {fieldErrors.email}
@@ -1166,8 +1254,8 @@ export default function PublicSignup() {
                 </FormField>
 
                 <FormField className={`relative ${fieldErrorClass(Boolean(fieldErrors.password))}`}>
-                  <FieldLabel htmlFor="password" required>
-                    Password
+                  <FieldLabel htmlFor="password" required={!googleSignup}>
+                    {googleSignup ? "Password (optional)" : "Password"}
                   </FieldLabel>
                   <InputField
                     name="password"
@@ -1197,8 +1285,8 @@ export default function PublicSignup() {
                 </FormField>
 
                 <FormField className={fieldErrorClass(Boolean(fieldErrors.confirmPassword))}>
-                  <FieldLabel htmlFor="confirmPassword" required>
-                    Confirm Password
+                  <FieldLabel htmlFor="confirmPassword" required={!googleSignup}>
+                    {googleSignup ? "Confirm Password (optional)" : "Confirm Password"}
                   </FieldLabel>
                   <InputField
                     name="confirmPassword"
@@ -1857,7 +1945,6 @@ export default function PublicSignup() {
             </p>
           </form>
         )}
-      </div>
-    </div>
+    </AuthSplitLayout>
   );
 }

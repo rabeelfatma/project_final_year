@@ -117,7 +117,7 @@ describe("Checked Results dashboard wiring", () => {
     expect(dash).toContain("View Result");
     expect(dash).toContain("aiDetection: s.aiDetection ?? null");
     expect(dash).toContain("InlineStudentReportPanel");
-    expect(dash).toContain("AI report");
+    expect(dash).toContain("View AI Report");
   });
 
   it("removes assignment files from View Result but keeps them for My Assignments", () => {
@@ -126,15 +126,15 @@ describe("Checked Results dashboard wiring", () => {
       "utf8"
     );
     expect(dash).toContain("!isCheckedResultView");
-    expect(dash).toContain("StudentAiDetectionReportPanel");
-    expect(dash).toContain("StudentPlagiarismReportPanel");
-    expect(dash).toContain("AI Detection Report");
-    expect(dash).toContain("Plagiarism Report");
+    expect(dash).not.toContain("StudentAiDetectionReportPanel");
+    expect(dash).not.toContain("StudentPlagiarismReportPanel");
     expect(dash).toContain("Question File");
     expect(dash).toContain("Submitted File");
     expect(dash).toContain("qc-asgn-box__file-label");
     expect(dash).toContain("downloadStudentCheckedResultPdf");
     expect(dash).toContain("printStudentCheckedResult");
+    expect(dash).toContain("InlineStudentReportPanel");
+    expect(dash).toContain("qc-student-detail-modal--view-result");
 
     // File sections must only render when NOT viewing a checked result.
     const viewGuardIdx = dash.indexOf("{!isCheckedResultView ? (");

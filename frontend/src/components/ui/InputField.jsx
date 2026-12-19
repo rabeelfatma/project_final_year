@@ -6,6 +6,7 @@ export default function InputField({
   onChange,
   id,
   disabled = false,
+  readOnly = false,
   autoComplete,
   maxLength,
   inputMode,
@@ -13,6 +14,7 @@ export default function InputField({
   autoCorrect,
   autoCapitalize,
   className = "",
+  "aria-readonly": ariaReadonly,
   "data-lpignore": dataLpIgnore,
   "data-1p-ignore": data1pIgnore,
   "data-form-type": dataFormType,
@@ -26,12 +28,14 @@ export default function InputField({
       placeholder={placeholder}
       onChange={onChange}
       disabled={disabled}
+      readOnly={readOnly}
       autoComplete={autoComplete}
       maxLength={maxLength}
       inputMode={inputMode}
       spellCheck={spellCheck}
       autoCorrect={autoCorrect}
       autoCapitalize={autoCapitalize}
+      aria-readonly={ariaReadonly}
       data-lpignore={dataLpIgnore}
       data-1p-ignore={data1pIgnore}
       data-form-type={dataFormType}

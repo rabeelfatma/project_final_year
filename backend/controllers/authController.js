@@ -22,6 +22,7 @@ const {
   validateRegistrationProfile,
   applyRegistrationProfile,
 } = require("../utils/registrationProfileValidation");
+const { verifyRecaptchaToken } = require("../utils/recaptchaVerify");
 
 function clientIp(req) {
   const resolved = req.ip || req.socket?.remoteAddress || "unknown";
@@ -82,6 +83,13 @@ function duplicateKeyMessage(error) {
     return {
       message: "This Faculty/Employee ID is already registered.",
       code: "FACULTY_ID_IN_USE",
+    };
+  }
+  if (key === "googleSub") {
+    return {
+      message:
+        "This Google account is already linked to a registration. Sign in with Google instead.",
+      code: "GOOGLE_ALREADY_LINKED",
     };
   }
   return {
@@ -216,7 +224,7 @@ exports.registerUser = async (req, res) => {
 // ==========================================
 exports.loginUser = async (req, res) => {
   try {
-    const { email, password, role } = req.body;
+    const { email, password, role, captchaToken, recaptchaToken } = req.body;
     const emailEmpty =
       email == null || (typeof email === "string" && email.trim() === "");
     const passwordEmpty =
@@ -240,6 +248,18 @@ exports.loginUser = async (req, res) => {
 
     const normalizedEmail = emailCheck.email;
     const ip = clientIp(req);
+
+    // When RECAPTCHA_SECRET_KEY is set, require a valid Google reCAPTCHA v2 token.
+    const captcha = await verifyRecaptchaToken(
+      captchaToken || recaptchaToken || req.body["g-recaptcha-response"],
+      ip
+    );
+    if (!captcha.ok) {
+      return res.status(400).json({
+        message: captcha.message || "CAPTCHA verification failed.",
+        code: "RECAPTCHA_FAILED",
+      });
+    }
     const noteFailure = async () => {
       const ipLimit = await assertWithinRateLimit(
         AuthRateLimit,
@@ -330,7 +350,8 @@ exports.loginUser = async (req, res) => {
 // ==========================================
 exports.requestPublicSignup = async (req, res) => {
   try {
-    const { name, email, password, confirmPassword, role } = req.body || {};
+    const { name, email, password, confirmPassword, role, googleRegistrationTicket } =
+      req.body || {};
     const {
       getEmailConfig,
     } = require("../services/transactionalEmail");
@@ -338,9 +359,42 @@ exports.requestPublicSignup = async (req, res) => {
       issueEmailVerificationToken,
       sendSignupVerificationEmail,
     } = require("../services/emailVerificationService");
+    const { verifyRegistrationTicket } = require("../utils/googleOAuth");
+
+    // Google registration ticket proves identity server-side (sub + verified email).
+    // Browser-submitted email/name are never trusted as identity proof.
+    let googleIdentity = null;
+    if (
+      googleRegistrationTicket != null &&
+      String(googleRegistrationTicket).trim() !== ""
+    ) {
+      const ticketCheck = verifyRegistrationTicket(
+        String(googleRegistrationTicket).trim()
+      );
+      if (!ticketCheck.ok) {
+        return res.status(400).json({
+          message: ticketCheck.message,
+          code: ticketCheck.code || "INVALID_GOOGLE_TICKET",
+        });
+      }
+      googleIdentity = ticketCheck.identity;
+
+      const existingGoogle = await User.findOne({
+        googleSub: googleIdentity.googleSub,
+      });
+      if (existingGoogle) {
+        return res.status(409).json({
+          message:
+            "This Google account is already linked to a registration. Sign in with Google instead.",
+          code: "GOOGLE_ALREADY_LINKED",
+        });
+      }
+    }
 
     const emailConfig = getEmailConfig();
-    if (!emailConfig.configured) {
+    // Password signups require transactional email for ownership verification.
+    // Google path already proved email via verified ID token — skip delivery gate.
+    if (!googleIdentity && !emailConfig.configured) {
       // Fail closed before creating an account when delivery cannot run.
       // Operator must set RESEND_API_KEY, PASSWORD_RESET_FROM_EMAIL, and PUBLIC_APP_URL
       // (FRONTEND_URL / CLIENT_ORIGIN accepted as public URL fallback). Never log secrets.
@@ -352,14 +406,36 @@ exports.requestPublicSignup = async (req, res) => {
       });
     }
 
-    const trimmedName = typeof name === "string" ? name.trim().slice(0, 120) : "";
+    // Prefer server-verified Google name; fall back to form only when no ticket.
+    const trimmedName = googleIdentity
+      ? String(googleIdentity.name || "").trim().slice(0, 120)
+      : typeof name === "string"
+        ? name.trim().slice(0, 120)
+        : "";
     if (!trimmedName || trimmedName.length < 2) {
       return res.status(400).json({ message: "Full name is required" });
     }
 
-    const emailCheck = validateEmailInput(email);
+    const emailCheck = validateEmailInput(
+      googleIdentity ? googleIdentity.email : email
+    );
     if (!emailCheck.ok) {
       return res.status(400).json({ message: emailCheck.message });
+    }
+
+    // Reject client attempts to swap email when a Google ticket is present.
+    if (googleIdentity) {
+      const clientEmail = validateEmailInput(email);
+      if (
+        clientEmail.ok &&
+        clientEmail.email !== googleIdentity.email
+      ) {
+        return res.status(400).json({
+          message:
+            "Email must match the verified Google account used for this registration.",
+          code: "GOOGLE_EMAIL_MISMATCH",
+        });
+      }
     }
 
     const userRole = normalizeRole(role);
@@ -369,19 +445,44 @@ exports.requestPublicSignup = async (req, res) => {
       });
     }
 
-    const passwordCheck = validatePasswordInput(password);
-    if (!passwordCheck.ok) {
-      return res.status(400).json({ message: passwordCheck.message });
-    }
-    const confirmCheck = validatePasswordConfirmation(
-      passwordCheck.password,
-      confirmPassword
-    );
-    if (!confirmCheck.ok) {
-      return res.status(400).json({
-        message: confirmCheck.message,
-        code: confirmCheck.code,
-      });
+    let hashedPassword = null;
+    if (googleIdentity) {
+      // Password optional for Google-linked registration (sign-in via Google).
+      const hasPassword =
+        password != null && String(password).trim() !== "";
+      if (hasPassword) {
+        const passwordCheck = validatePasswordInput(password);
+        if (!passwordCheck.ok) {
+          return res.status(400).json({ message: passwordCheck.message });
+        }
+        const confirmCheck = validatePasswordConfirmation(
+          passwordCheck.password,
+          confirmPassword
+        );
+        if (!confirmCheck.ok) {
+          return res.status(400).json({
+            message: confirmCheck.message,
+            code: confirmCheck.code,
+          });
+        }
+        hashedPassword = await hashPassword(passwordCheck.password);
+      }
+    } else {
+      const passwordCheck = validatePasswordInput(password);
+      if (!passwordCheck.ok) {
+        return res.status(400).json({ message: passwordCheck.message });
+      }
+      const confirmCheck = validatePasswordConfirmation(
+        passwordCheck.password,
+        confirmPassword
+      );
+      if (!confirmCheck.ok) {
+        return res.status(400).json({
+          message: confirmCheck.message,
+          code: confirmCheck.code,
+        });
+      }
+      hashedPassword = await hashPassword(passwordCheck.password);
     }
 
     const profileCheck = validateRegistrationProfile(userRole, req.body || {});
@@ -480,10 +581,10 @@ exports.requestPublicSignup = async (req, res) => {
       });
     }
 
-    const hashedPassword = await hashPassword(passwordCheck.password);
-
     const submittedAt = new Date();
+    const googleVerified = Boolean(googleIdentity);
     // Public registration: no department default and no auto-generated Roll Number.
+    // Google path: emailVerified from Google claim; still pending Admin approval — no JWT.
     const newUserPayload = {
       name: trimmedName,
       email: normalizedEmail,
@@ -491,8 +592,8 @@ exports.requestPublicSignup = async (req, res) => {
       role: userRole,
       approvalStatus: "pending",
       isAllowedLogin: false,
-      emailVerified: false,
-      emailVerifiedAt: null,
+      emailVerified: googleVerified,
+      emailVerifiedAt: googleVerified ? submittedAt : null,
       adminNotifiedAt: null,
       approvedAt: null,
       approvedBy: null,
@@ -504,6 +605,9 @@ exports.requestPublicSignup = async (req, res) => {
       lastSubmittedAt: submittedAt,
       applicationHistory: [],
       profilePicture: "",
+      ...(googleIdentity
+        ? { googleSub: googleIdentity.googleSub }
+        : {}),
     };
 
     applyRegistrationProfile(newUserPayload, profileCheck.profile, userRole);
@@ -513,13 +617,30 @@ exports.requestPublicSignup = async (req, res) => {
     try {
       const {
         notifyAdminsOfRegistrationRequest,
+        notifyAdminsOfVerifiedRegistration,
       } = require("../services/registrationNotificationService");
       await notifyAdminsOfRegistrationRequest(created);
+      if (googleVerified) {
+        await notifyAdminsOfVerifiedRegistration(created);
+      }
     } catch (notifyErr) {
       console.error(
         "PUBLIC SIGNUP ADMIN NOTIFY FAILED:",
         notifyErr?.message || notifyErr
       );
+    }
+
+    if (googleVerified) {
+      // Ownership proven by Google verified-email claim. Admin approval still required.
+      // Never issue a session JWT from registration.
+      return res.status(201).json({
+        message:
+          "Account created successfully. Your email was verified with Google. Wait for Admin approval before signing in.",
+        status: "pending_approval",
+        verificationEmailSent: false,
+        emailVerified: true,
+        code: "GOOGLE_REGISTRATION_PENDING_APPROVAL",
+      });
     }
 
     const issued = await issueEmailVerificationToken(created);

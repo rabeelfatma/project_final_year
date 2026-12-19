@@ -9,6 +9,7 @@ import {
   confirmPasswordMessage,
   PASSWORD_HINT,
 } from "../../utils/validators";
+import AuthSplitLayout from "../../components/auth/AuthSplitLayout";
 import { getApiBaseUrl } from "../../utils/apiBase";
 import "../../styles/borderOnlyHover.css";
 
@@ -127,10 +128,15 @@ export default function ResetPassword() {
   };
 
   return (
-    <div className="qc-auth-shell">
-      <form className="qc-auth-card" onSubmit={handleSubmit} noValidate>
-        <p className="qc-auth-brand text-center">QuickCheck Hub</p>
-        <h2 className="qc-auth-title text-center mb-5">Reset Password</h2>
+    <AuthSplitLayout
+      mediaTitle="QuickCheck Hub"
+      mediaSubtitle="Choose a new password for your account."
+    >
+      <form className="qc-auth-form--login" onSubmit={handleSubmit} noValidate>
+        <div className="qc-auth-header">
+          <p className="qc-auth-brand">QuickCheck Hub</p>
+          <h1 className="qc-auth-title">Reset Password</h1>
+        </div>
 
         {msg && <Alert message={msg} />}
 
@@ -214,12 +220,12 @@ export default function ResetPassword() {
           <button
             type="button"
             onClick={() => navigate("/login")}
-            className="w-full mt-4 text-center text-sky-400 text-[11px] font-bold uppercase tracking-[0.2em] hover:underline"
+            className="qc-auth-forgot__back"
           >
-            Back to Login
+            ← Back to login
           </button>
         )}
       </form>
-    </div>
+    </AuthSplitLayout>
   );
 }

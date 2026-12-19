@@ -6,58 +6,67 @@ export default function FeaturesSection() {
   const features = [
     {
       title: "Role-Based Authentication",
-      desc: "Secure login with dedicated dashboards and access levels for Students, Teachers, and Admins.",
+      desc: "Secure login with dedicated dashboards for Students, Teachers, and Admins.",
     },
     {
       title: "Assignment Management",
-      desc: "Teachers create and manage assignments; students submit programming or text-based work securely.",
+      desc: "Teachers create assignments; students submit programming or text-based work securely.",
     },
     {
       title: "AI-Powered Evaluation",
-      desc: "Gemini AI analyzes code logic, structure, and text quality to generate accurate evaluation results.",
+      desc: "Gemini AI analyzes code logic, structure, and text quality for accurate results.",
     },
     {
       title: "Structural Plagiarism Detection",
-      desc: "Peer similarity analysis compares extracted text from submissions on the same assignment and scores overlap for teacher review.",
+      desc: "Compares same-assignment submissions and scores peer similarity for teacher review.",
+    },
+    {
+      title: "AI Detection",
+      desc: "Identifies AI-generated content so teachers can review authenticity with evaluations.",
     },
     {
       title: "Automated Grading & Feedback",
-      desc: "Marks are assigned based on AI evaluation, with instant feedback available to students and teachers.",
+      desc: "Assigns marks from AI evaluation with feedback for students and teachers.",
     },
     {
       title: "Detailed Evaluation Reports",
-      desc: "Teachers can generate and download in-depth evaluation reports for any assignment.",
+      desc: "Generate and download in-depth evaluation reports for any assignment.",
     },
     {
       title: "Performance Analytics & Trends",
-      desc: "Teacher dashboards show class and student performance through graphs and trend analysis.",
+      desc: "Teacher dashboards show class and student performance with graphs and trends.",
     },
     {
       title: "Secure MongoDB Data Management",
-      desc: "Users, assignments, submissions, evaluations, and reports are securely stored and managed in the database.",
+      desc: "Users, assignments, submissions, evaluations, and reports stored securely.",
     },
   ];
 
   return (
-    <div className="bg-[var(--bg)] text-[var(--text-primary)] min-h-screen">
-      <div className="py-20 px-8">
-        <h2 className="text-3xl text-center text-sky-400 mb-12 animate-fadeInUp">
-          Key Features of QuickCheck Hub
+    <div className="bg-transparent text-[var(--text-primary)]">
+      <div className="py-14 md:py-16 px-6 md:px-8">
+        <h2 className="qc-features-heading text-2xl md:text-3xl text-center font-semibold mb-8 md:mb-10 animate-fadeInUp">
+          Key Features of <span>QuickCheck Hub</span>
         </h2>
 
-        <div className="grid md:grid-cols-3 gap-8 max-w-6xl mx-auto">
+        <div className="qc-features-grid">
           {features.map((feature, index) => (
             <div
-              key={index}
+              key={feature.title}
               onClick={() => setActiveIndex(index)}
               style={{ animationDelay: `${index * 80}ms` }}
-              className={`p-6 rounded-xl cursor-pointer transition-all duration-300 ease-out animate-fadeInUp
-              ${activeIndex === index
-                ? "bg-sky-500 scale-105 shadow-qc-md ring-2 ring-sky-300"
-                : "bg-[var(--card-bg)] hover:scale-105 hover:bg-[var(--card-bg-hover)]"}`}
+              className={`qc-feature-card qc-features-card rounded-xl cursor-pointer animate-fadeInUp ${
+                activeIndex === index ? "is-active" : ""
+              }`}
             >
-              <h3 className="text-xl font-semibold mb-2">{feature.title}</h3>
-              <p className={`text-sm transition-colors duration-300 text-justify ${activeIndex === index ? "text-slate-100" : "text-[var(--text-muted)]"}`}>
+              <h3 title={feature.title}>{feature.title}</h3>
+              <p
+                className={`transition-colors duration-300 text-left ${
+                  activeIndex === index
+                    ? "text-[var(--text-primary)]"
+                    : "text-[var(--muted)]"
+                }`}
+              >
                 {feature.desc}
               </p>
             </div>
